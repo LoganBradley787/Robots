@@ -11,7 +11,6 @@ import { placeCommand } from './commands/place';
 import { mirrorCommand } from './commands/mirror';
 import { formatParts, partRows } from './commands/parts';
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
 import { defaultRegistry, isRotation, orientRaw, parseReplay, type ReplayFile, type Rotation } from '@robots/sim-core';
 import { parseTeam } from './spawnSpec';
@@ -20,7 +19,8 @@ import { flagProblem } from './flags';
 import { bench, BENCH_SCENES, formatBench, type BenchScene } from './commands/bench';
 import { duel, formatDuel, parseAdd, SpawnRefused, type Bounds, type DuelAdd, type DuelEntry } from './commands/duel';
 import { cachedDuels } from './commands/duelCache';
-import { childDuel, formatResults, parseRoster, rankingTable, runTournament, speedTable } from './commands/tournament';
+import { defaultWorkers, DuelPool } from './duelPool';
+import { formatResults, parseRoster, rankingTable, runTournament, speedTable } from './commands/tournament';
 import { compareTickHashes, formatTickHashes, HASH_SCENES, readTickHashes, sceneReplay, tickHashes, type HashScene, type TickHashes } from './commands/hashes';
 
 const USAGE = `robots sim <command> <blueprint> [flags]
@@ -84,10 +84,12 @@ commands
                      main robots, so they are not robots 1 and 2. Repeat it for more. Added robots never
                      decide the match and are left out of the sides' counts; the report lists each:
                      --add enemy-gun-drone@-700,30,team=b,at=60
-  tournament <roster.json> [--seeds 1,2,3] [--seconds 240] [--jobs <n>] [--out <dir>] [--only <name>]
+  tournament <roster.json> [--seeds 1,2,3] [--seconds 240] [--workers <n>] [--out <dir>] [--only <name>]
                      [--world <path>] [--bounds <x>,<y>] [--speed-seconds <n>] [--add <as for duel>] [--fresh]
                      every pair of the roster's titans ({ "titans": [{ "name": "titan-x", "y": 40 }] }, y
-                     optional) duels on each seed, both ways round, --jobs at once (default: cores minus 2).
+                     optional) duels on each seed, both ways round, --workers at once on worker threads
+                     (default: cores minus 1, at most 4; --jobs is its old name). Results are the same for any
+                     --workers.
                      First each titan meets a copy of itself, one at a time, as its speed check (average at
                      most 16 ms per tick; a 95th percentile over 33 is a warning). Writes results.json and
                      results.md (ranking with 1 point a win and a half a draw, pair by pair, speed, what beat
@@ -397,9 +399,13 @@ async function tournamentCommand(positional: string[], flags: Map<string, string
     return 2;
   }
   const seconds = numberFlag(flags, 'seconds', 240);
-  const jobs = numberFlag(flags, 'jobs', Math.max(1, availableParallelism() - 2));
+  if (flags.has('workers') && flags.has('jobs')) {
+    console.error('--jobs is the old name of --workers: give one of them');
+    return 2;
+  }
+  const jobs = numberFlag(flags, flags.has('jobs') ? 'jobs' : 'workers', defaultWorkers());
   if (seconds <= 0 || !Number.isInteger(jobs) || jobs < 1) {
-    console.error('--seconds must be more than 0 and --jobs a whole number of at least 1');
+    console.error('--seconds must be more than 0 and --workers a whole number of at least 1');
     return 2;
   }
   const speedSeconds = flags.has('speed-seconds') ? numberFlag(flags, 'speed-seconds', seconds) : undefined;
@@ -417,7 +423,13 @@ async function tournamentCommand(positional: string[], flags: Map<string, string
   addFlags(adds);
   const out = flags.has('out') ? resolveUserPath(flags.get('out') ?? '') : resolve(REPO_ROOT, 'tournaments/out');
   const opts = { seeds, seconds, jobs, ...(speedSeconds !== undefined ? { speedSeconds } : {}), ...(only !== undefined ? { only } : {}), ...(world !== undefined ? { world } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(adds.length > 0 ? { add: [...adds] } : {}) };
-  const result = await runTournament(titans, opts, cachedDuels(childDuel, { fresh: flags.has('fresh') }));
+  const pool = new DuelPool(jobs);
+  let result;
+  try {
+    result = await runTournament(titans, opts, cachedDuels(pool.run, { fresh: flags.has('fresh') }));
+  } finally {
+    await pool.close();
+  }
   mkdirSync(out, { recursive: true });
   writeFileSync(resolve(out, 'results.json'), `${JSON.stringify(result, null, 2)}\n`);
   writeFileSync(resolve(out, 'results.md'), formatResults(result));
