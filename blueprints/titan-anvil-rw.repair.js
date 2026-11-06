@@ -44,7 +44,8 @@
 // s, it sells the keep's plates, the outermost first and the bottom first, never the ring of `keepRing` round the core;
 // none of those left, its reactors, the furthest from the core first, keeping enough to run the lift it needs (a
 // reactor gives 1200 W, a lift booster at full draws 60). A keep plate it sold comes back once it is up, ahead of the
-// rest, as far as its lift has room for it.
+// rest, as far as its lift has room for it; with an enemy at its front, those within `armorRing` whatever the room,
+// down to `armorLift` times its weight.
 // In the air with a push side all but gone (`steerAt`) and nothing else to sell, it sells the keep's plates and then
 // batteries for it, as on the ground (it cannot steer: it leans to go anywhere, and only one way leaned well).
 // Meanwhile it makes none of the keep's plates past `keepRing` (it sold one and made another with it).
@@ -81,6 +82,8 @@ const ramClose = param('ramClose', 6, { min: 0, max: 100 }); // m/s it and that 
 const backAt = param('backAt', -0.2, { min: -1, max: 1 }); // lean, a plate or gun facing the front less than this is not made
 const bareAt = param('bareAt', 6, { min: 0, max: 60 }); // s grounded with nothing else sold before it sells its keep's plates, then reactors
 const keepRing = param('keepRing', 1, { min: 0, max: 6 }); // cells round the core whose plates it never sells, even then
+const armorRing = param('armorRing', 3, { min: 0, max: 6 }); // cells round the core whose plates, with an enemy at its front, come back whatever the room
+const armorLift = param('armorLift', 1.1, { min: 1, max: 3 }); // its lift over its weight those plates may take it down to
 const bridgeMax = param('bridgeMax', 12, { min: 0, max: 60 }); // cells it builds through, grounded, to reach a lost lift booster
 const liftEnough = param('liftEnough', 1.6, { min: 1, max: 5 }); // its lift over its weight past which a hurt lift half is no longer first
 const leanMargin = param('leanMargin', 1.6, { min: 1, max: 3 }); // the lift over its weight it builds no further than with its push sides gone
@@ -667,7 +670,8 @@ function sellToSteer(short, free, busy) {
   const back = backbone(new Set());
   const ok = (p) => !state.sold[p.id] && !busy.has(p.id) && !state.bridge[p.id] && !back.hold.has(p.id) && time - (state.held[p.id] ?? -1000) >= 5;
   const far = (p) => fromCore(cellOf(p.id).x, cellOf(p.id).y);
-  const plates = parts.filter((p) => p.type === 'armorplate' && ok(p) && far(p) > keepRing).sort((a, b) => far(b) - far(a) || cellOf(a.id).y - cellOf(b.id).y);
+  const ring = state.front ? armorRing : keepRing; // with an enemy at its front, the plates it would make again are not sold
+  const plates = parts.filter((p) => p.type === 'armorplate' && ok(p) && far(p) > ring).sort((a, b) => far(b) - far(a) || cellOf(a.id).y - cellOf(b.id).y);
   const cells = parts.filter((p) => p.type === 'densebattery' && ok(p) && far(p) > keepRing).sort((a, b) => far(b) - far(a));
   const head = plates.concat(cells).slice(0, 200);
   if (head.length === 0) return;
@@ -803,15 +807,20 @@ function think() {
   const cantSteer = !grounded && push < steerAt;
   const wish = wants(gone, g, cells(), front, lean, grounded, lift < Math.max(liftEnough, margin) * self.mass)
     .filter((w) => !busy.has(w.id) && (!grounded || w.lift || (w.why === 'keep' && !w.shed) || w.why === 'bridge'))
-    .filter((w) => !(cantSteer && w.why === 'keep' && w.type === 'armorplate' && w.far > keepRing));
+    .filter((w) => !(cantSteer && w.why === 'keep' && w.type === 'armorplate' && w.far > (front ? armorRing : keepRing)));
   const made = {};
   let need = 0;
   let hard = false;
   let why = '';
   const built = new Set();
+  // With an enemy at its front, the plates of the keep within `armorRing` come back whatever room its lift has, down
+  // to `armorLift` times its weight: up again on the keep plates it had sold, it rebuilt lift and push, and a cannon
+  // took its bare core in one shot (Logan's stripped Anvil, 2026-11-05).
+  let addedKg = 0;
+  const armor = (w) => front && w.why === 'keep' && w.type === 'armorplate' && w.far <= armorRing && lift >= armorLift * (self.mass + addedKg + w.kg);
   const make = (list) => {
     for (const w of list) {
-      if (!w.lift && (w.why !== 'keep' || w.shed) && w.why !== 'bridge' && w.kg > room) continue;
+      if (!w.lift && (w.why !== 'keep' || w.shed) && w.why !== 'bridge' && w.kg > room && !armor(w)) continue;
       if (free > 0 && money >= w.cost) {
         const done = build(w.id);
         if (done.ok) {
@@ -821,6 +830,7 @@ function think() {
           if (w.lift || w.why === 'bridge') state.fresh[w.id] = true;
           money -= w.cost;
           room += w.lift ? BOOST_N / 9.81 / margin - w.kg : -w.kg;
+          addedKg += w.kg;
           free--;
           made[w.why] = (made[w.why] ?? 0) + 1;
         } else if (done.why === 'blocked') state.blocked[w.id] = time;
