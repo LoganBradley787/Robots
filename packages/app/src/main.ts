@@ -390,6 +390,7 @@ async function boot(): Promise<void> {
     clearDebris: () => worldScreen.clearDebris(),
     toggleRemoving: () => worldScreen.toggleRemoving(),
     toggleMoving: () => worldScreen.toggleMoving(),
+    toggleStripping: () => worldScreen.toggleStripping(),
     removeFar: () => {
       const n = worldScreen.removeFar();
       notify(store, n === 0 ? 'Nothing is that far from the camera.' : `Removed ${robotsText(n)} far from the camera.`);
@@ -410,6 +411,7 @@ async function boot(): Promise<void> {
       worldScreen.cancelPlacing();
       worldScreen.stopRemoving();
       worldScreen.stopMoving();
+      worldScreen.stopStripping();
       setMode(toggleMode({ ...modes, paused: worldScreen.time.paused }));
     },
     setBindings: (bindings) => editControls((c) => ({ ...c, bindings })),
@@ -847,6 +849,7 @@ async function boot(): Promise<void> {
       worldScreen.cancelPlacing();
       worldScreen.stopRemoving();
       worldScreen.stopMoving();
+      worldScreen.stopStripping();
       builder.endGesture();
       setMode(toggleMode({ ...modes, paused: worldScreen.time.paused }));
       return;
@@ -857,6 +860,10 @@ async function boot(): Promise<void> {
     }
     if (modes.mode === 'world' && e.code === 'Escape' && worldScreen.isRemoving) {
       worldScreen.stopRemoving();
+      return;
+    }
+    if (modes.mode === 'world' && e.code === 'Escape' && worldScreen.isStripping) {
+      worldScreen.stopStripping();
       return;
     }
     if (modes.mode === 'world' && e.code === 'Escape' && worldScreen.isMoving) {
