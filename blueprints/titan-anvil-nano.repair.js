@@ -1368,12 +1368,12 @@ function shield(gone, orders) {
   const lines = [...outer.keys()].sort((a, b) => Math.abs(a - (flat ? state.mid.y : state.mid.x)) - Math.abs(b - (flat ? state.mid.y : state.mid.x)));
   for (const line of lines) {
     const o = outer.get(line);
-    if (o.p.type === 'armorplate') {
-      plates.push(o.p.id);
-      continue;
-    }
-    if (o.p.type === 'gun' || o.p.type === 'core' || isLoadout(o.p)) continue;
     const was = back.get(line);
+    // A gun shot off that face comes back first, whatever is behind it: its side guns sit outside a plate, and with
+    // them gone that face never fired again (the Anvil it chased stayed on that side, 200 m off, and shot it up).
+    const gunBack = was?.type === 'gun';
+    if (o.p.type === 'armorplate') plates.push(o.p.id);
+    if (!gunBack && (o.p.type === 'armorplate' || o.p.type === 'gun' || o.p.type === 'core' || isLoadout(o.p))) continue;
     if (made >= shieldMakes || free <= 0 || orders <= 0 || (room < kg && was?.type !== 'gun')) continue;
     const spec = was ? null : { part: 'armorplate', x: flat ? o.c.x + sd : o.c.x, y: flat ? o.c.y : o.c.y + sd, tags: ['shield'] };
     const cost = was ? was.create : (COST.armorplate ?? 2.6);
