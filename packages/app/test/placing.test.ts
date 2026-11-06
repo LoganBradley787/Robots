@@ -6,7 +6,7 @@ import carJson from '../../../blueprints/car.json';
 import { controlCores, controlsOf, withControls } from '../src/builder/coreControls';
 import { placeStamp, stampGhost, type Stamp } from '../src/builder/stamp';
 import { initialEditor, reduce, type EditorEvent } from '../src/builder/editorState';
-import { placePress, placingLine } from '../src/world/placing';
+import { outsideArenaNotice, placePress, placingLine } from '../src/world/placing';
 
 const reg = defaultRegistry();
 const bp = (raw: unknown): Blueprint => {
@@ -178,5 +178,13 @@ describe('placing robots in the world', () => {
     expect(r.world.robots.map((x) => x.team)).toEqual([1, 1, 1]);
     r.world.dispose();
     w.dispose();
+  });
+
+  it('warns when the drop point is outside the arena, and only then', () => {
+    expect(placingLine({ name: 'anvil', team: 1, flip: false, rot: 0, ok: true, outside: true })).toMatch(/^PLACING anvil as Enemy: fits here, but OUTSIDE THE ARENA: out of play   click drops/);
+    const arena = { x: 1000, y: 250 };
+    expect(outsideArenaNotice('anvil', 1, arena, { x: -1000, y: 250 })).toBeUndefined();
+    expect(outsideArenaNotice('anvil', 1, arena, { x: 1300.4, y: 3 })).toBe('anvil (Enemy) is outside the arena, 1300 m from the middle, past its 1000 m edge: out of play in a match, and robots inside may never see or chase it.');
+    expect(outsideArenaNotice('drone', 0, arena, { x: 0, y: 400 })).toMatch(/^drone \(Yours\) is outside the arena, 400 m up, over its 250 m ceiling/);
   });
 });

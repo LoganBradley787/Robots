@@ -21,7 +21,7 @@ import { TERRAIN } from '../render/assetKeys';
 import type { GameTextures } from '../render/assets';
 import { createCamera, followTarget, panByPixels, screenToWorld, setFollow, zoomBy, type CameraState } from '../render/camera';
 import { SpawnGhost } from './SpawnGhost';
-import { placePress, placingLine } from './placing';
+import { outsideArenaNotice, placePress, placingLine } from './placing';
 import { snapDrop } from '../builder/deployFlow';
 import { applyCamera } from '../render/cameraView';
 import { PIXELS_PER_METER, toScreen } from '../render/units';
@@ -37,7 +37,7 @@ import { msText, ScriptCosts } from '../app/scriptCosts';
 import { FramePace, frameSimBudget, loadSmooth, saveSmooth, ScriptScheduler, scriptBudget, ticksPerWindow } from '../app/scriptScheduler';
 import { placeGrid, surfaceAt, type StressGrid } from './stress';
 import { flipped, loadDeploySettings, nextTeam, saveDeploySettings, teamName, turned, type DeploySettings, type SettingsStore } from './deploySettings';
-import { AUTO_KEYS, buildReplay, type Arena, type ReplayFile, type RobotInput, type ScriptHost } from '@robots/sim-core';
+import { AUTO_KEYS, buildReplay, inArena, type Arena, type ReplayFile, type RobotInput, type ScriptHost } from '@robots/sim-core';
 import { buildReadout, type ReadoutView } from './readout';
 import { buildInspect, type InspectView } from './inspect';
 import { breakNotice } from './breakNotice';
@@ -1034,6 +1034,8 @@ export class WorldScreen {
       if ((press === 'drop' || press === 'drop-and-keep') && p.at) {
         if (press === 'drop') this.cancelPlacing();
         this.spawn(p.ghost.raw, p.at, this.deploy.team);
+        const outside = this.arena ? outsideArenaNotice(p.ghost.name, this.deploy.team, this.arena, p.at) : undefined;
+        if (outside) this.onNotice?.(outside);
         if (press === 'drop-and-keep') {
           // Still placing: the camera stays where it is, so the next drop lands where the cursor points. The ghost
           // turns red now, on top of the robot just dropped.
@@ -1251,7 +1253,7 @@ export class WorldScreen {
     const heldRobot = this.held ? this.world.robotById(this.held.id) : undefined;
     const name = (r: Robot): string => `${r.name} (${teamName(r.team)}${r.brokeFrom !== undefined ? ', a piece' : ''})`;
     const placingLines = p
-      ? [placingLine({ name: p.ghost.name, team: this.deploy.team, flip: this.deploy.flip, rot: this.deploy.rot, ok: p.ok, ...(p.reason !== undefined ? { reason: p.reason } : {}) })]
+      ? [placingLine({ name: p.ghost.name, team: this.deploy.team, flip: this.deploy.flip, rot: this.deploy.rot, ok: p.ok, ...(p.reason !== undefined ? { reason: p.reason } : {}), ...(this.arena && p.at && !inArena(this.arena, p.at) ? { outside: true } : {}) })]
       : this.removeArmed
         ? [`REMOVING: click a robot to take it out of the world   Esc or right click stops   ${hovered ? name(hovered) : 'point at a robot'}`]
         : this.held && heldRobot
