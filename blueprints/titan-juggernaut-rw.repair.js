@@ -4,9 +4,11 @@
 //
 // A sled of 3609 plates round a core 50 cells deep, so what ends a Juggernaut is a beam, not a hit: its guns all point
 // up, and a ram breaks a few plates of a face 80 cells thick. Its own two beams sit outside the armor (the front one on
-// a perch above the nose), and a laser has 40 health and takes a beam in full (600 a second): 4 ticks. Two of them face
-// to face burn each other's lasers first (a laser is worth most per health to the pilot's pick), and the one left with a
-// beam burns a tunnel to the other's core. So, most wanted first:
+// a perch above the nose), and a laser has 40 health and takes a beam in full (600 a second): 4 ticks. Two of them
+// closing on flat ground burn each other's nose lasers at 19.4 s, the cores still 440 m apart (a laser is worth most per
+// health to the pilot's pick). The pilot with no beam on its nose stands back for good, and with no arena two r's sit
+// 1700 m apart to the end (a draw, seeds 1 and 2). One that keeps its nose beam chases the other and burns it down to
+// its core, about 180 s of beam (seed 1 on an 80 km ground: core gone at 202 s). So, most wanted first:
 // 1. Its beams: the lasers and their rotators healed every tick while an enemy is near (a heal adds 11 health a tick to
 //    a laser, a beam takes 10), made again at once when lost, and the perch that holds a rotator to the hull.
 // 2. The keep: the core, its radars (with no radar the pilot sees nothing to aim at) and what is round it.
@@ -43,11 +45,6 @@ const rayScans = param('rayScans', 2, { min: 0, max: 3 }); // enemies scanned fo
 const frontR = param('frontR', 600, { min: 0, max: 2000 }); // m: the nearest enemy core within this is its front
 const frontAt = param('frontAt', 0.3, { min: -1, max: 1 }); // how square to the front a plate faces before it is not sold first
 const bridgeMax = param('bridgeMax', 12, { min: 0, max: 60 }); // cells it builds through to reach a lost rotator or push bank
-// Cells it builds through to reach a lost rotator with no laser left at all. Stripped to its keep (hurt test "bare"),
-// the perches are 100 cells off and 12 never got there: it made all 528 boosters back and sat there with no beam, and
-// a Juggernaut without a beam ends nothing. A plate costs 2.5 to make: the way is about 250, a tenth of the boosters.
-const bridgeFar = param('bridgeFar', 140, { min: 0, max: 300 });
-const keepMade = param('keepMade', 30, { min: 0, max: 600 }); // s after it makes a part before it may sell it
 // 0: no heal between looks, the beams and what an enemy beam is on are healed twice a second like the rest. A test of
 // how much of its edge is the every-tick heal (repair is near instant: TIME_SCALE 0.03).
 const tickHeal = param('tickHeal', 1, { min: 0, max: 1 });
@@ -87,7 +84,6 @@ function setup() {
   state.seen = {}; // what was lost at the last look
   state.blocked = {}; // part: when its cell was last found blocked
   state.fresh = {}; // what it made, until it is healed to full
-  state.made = {}; // what it made: { why, t }
   state.held = {}; // part: when `spare` last turned it down
   state.watch = []; // ids healed every tick: the beams, and what an enemy beam is on
   state.rays = []; // enemy beams as last seen: { x, y, dx, dy }
@@ -118,8 +114,9 @@ function setup() {
   }
   // The plates a turret carries: beside its rotator and laser, off the side away from the hull. Never made again. They
   // fall off with the turret, and a part made goes on the body of the first live part it touches: two of the front
-  // turret's four came back on the hull, under the barrel, and held it from turning down past 0.05 rad (it asked for
-  // 0.2): 360 s chasing the r with both lasers up and nothing burnt (hurt test "turrets", seed 1).
+  // turret's four came back on the hull, welded under the barrel of a turret that turns. A turret made again does not
+  // turn down past 0.05 rad even without them (it asked for 0.2, and chased the r 360 s with nothing burnt, hurt test
+  // "turrets", seed 1: an open question in the engine), so they stay off rather than risk a second jam.
   state.rides = new Set();
   for (const p of parts) {
     if (p.type !== 'rotator' && p.type !== 'heavyrotator') continue;
@@ -286,14 +283,14 @@ function wants(gone, live, front) {
   const lostAt = new Map();
   for (const p of gone) if (p.type !== 'reactor') lostAt.set(key(p.x, p.y), p);
   // The way to a lost part that does not touch: the lost parts between it and the living robot, the nearest first.
-  const way = (targets, most = bridgeMax) => {
+  const way = (targets) => {
     const dist = new Map();
     let queue = [];
     for (const p of targets) {
       dist.set(key(p.x, p.y), 0);
       queue.push(p);
     }
-    for (let d = 1; d <= most && queue.length > 0; d++) {
+    for (let d = 1; d <= bridgeMax && queue.length > 0; d++) {
       const next = [];
       for (const p of queue) {
         for (const [dx, dy] of SIDES) {
@@ -311,7 +308,7 @@ function wants(gone, live, front) {
   // 1: the beams: rotators, then lasers, then the way to a rotator that hangs in the air.
   for (const t of ['rotF', 'rotB', 'laserF', 'laserB']) for (const p of reach.filter((q) => q.tags[0] === t)) add(p, 'beam', true);
   const rots = gone.filter((q) => (q.tags[0] === 'rotF' || q.tags[0] === 'rotB') && !q.touching);
-  if (rots.length > 0) for (const p of way(rots, live.lasers > 0 ? bridgeMax : bridgeFar)) add(p, 'perch', true);
+  if (rots.length > 0) for (const p of way(rots)) add(p, 'perch', true);
   // 2: the keep and the eyes, nearest the core first.
   for (const p of reach.filter((q) => q.type === 'radar')) add(p, 'eyes', true);
   for (const p of reach.filter((q) => fromCore(q.x, q.y) <= keepR).sort((a, b) => fromCore(a.x, a.y) - fromCore(b.x, b.y))) add(p, 'keep', true);
@@ -346,14 +343,7 @@ function wants(gone, live, front) {
 function offers(short, hard, live, front, busy) {
   const most = Math.min(200, Math.ceil((2 * short) / 5) + 12);
   const keepOut = new Set(state.watch);
-  // Never what it made on the way to a turret, nor anything made in the last `keepMade` s: the way out to a perch is the
-  // outermost plating furthest from the core, just what the order below sells first, and a stripped keep sold each
-  // step of it to pay for the next (124 looks of building it, never a rotator back, hurt test "bare").
-  const mine = (id) => {
-    const m = state.made[id];
-    return m !== undefined && (m.why === 'perch' || time - m.t < keepMade);
-  };
-  const ok = (p) => !state.sold[p.id] && !busy.has(p.id) && !keepOut.has(p.id) && !mine(p.id) && p.on === '' && time - (state.held[p.id] ?? -1000) >= 5;
+  const ok = (p) => !state.sold[p.id] && !busy.has(p.id) && !keepOut.has(p.id) && p.on === '' && time - (state.held[p.id] ?? -1000) >= 5;
   const plates = [];
   const rest = [];
   const keepPlates = [];
@@ -413,7 +403,7 @@ function think(ordered) {
   let free = work.free;
   let orders = ordered;
   // What lives now: cells, the core, the rotators, the push banks.
-  const live = { at: new Set(), core: null, rot: {}, bank: { fwd: 0, rev: 0 }, lasers: 0 };
+  const live = { at: new Set(), core: null, rot: {}, bank: { fwd: 0, rev: 0 } };
   const turrets = [];
   for (const p of parts) {
     live.at.add(key(cellOf(p.id).x, cellOf(p.id).y));
@@ -422,7 +412,6 @@ function think(ordered) {
     if (t) {
       turrets.push(p.id);
       if (t === 'rotF' || t === 'rotB') live.rot[t] = p;
-      else live.lasers++;
     }
     const k = bankOf(p);
     if (k) live.bank[k]++;
@@ -449,7 +438,6 @@ function think(ordered) {
       orders++;
       if (done.ok) {
         state.fresh[w.id] = w.why;
-        state.made[w.id] = { why: w.why, t: time };
         money -= w.cost;
         free--;
         made[w.why] = (made[w.why] ?? 0) + 1;
