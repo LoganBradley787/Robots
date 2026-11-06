@@ -101,6 +101,8 @@ const baseGap = param('baseGap', 3, { min: 0.5, max: 20 }); // m its underside k
 const giveUp = param('giveUp', 6, { min: 2, max: 100 }); // tries in a row that break nothing on a ground enemy before it regroups
 const regroup = param('regroup', 6, { min: 0, max: 120 }); // s it waits high, out of reach of ground guns, before trying again (titans round 6: was 20, Logan: never idle)
 const stuckTime = param('stuckTime', 3, { min: 1, max: 30 }); // s going nowhere before it climbs out and backs off
+const stuckPush = param('stuckPush', 0.5, { min: 0, max: 10 }); // m/s² its push boosters give the way it wants, under which going nowhere is no push, not stuck
+const leanUp = param('leanUp', 60, { min: 0, max: 300 }); // m over the floor it climbs to, with no push the way it wants, to lean there
 const tilt = param('tilt', 25, { min: 0, max: 40 }); // degrees it leans at most to speed up or slow down
 const keepLow = param('keepLow', 80, { min: 0, max: 250 }); // m over the floor under which levelling never costs height (anvil-hard, 2026-10-29)
 const forget = param('forget', 30, { min: 1, max: 10000 }); // s a main enemy that vanished alive is kept, with no arena
@@ -2257,12 +2259,17 @@ function tick() {
   // Going nowhere is reckoned by progress, not speed (titans round 7: rocking on a base's end at 1 to 6 m/s it never
   // read as still): it has not moved `free` m in `stuckTime` s while it wants to.
   const wants = Math.hypot(vx, vy) < 1.5 || Math.abs(wantVx - vx) > 6 || Math.abs(ramVy !== null ? ramVy : wantH - y) > 6;
+  // No push the way it wants (under `stuckPush`) and at the height it wants: nothing holds it, it has nothing to go
+  // with. Stripped of its push boosters it hovered, read as stuck, and cut its lift and dropped 30 m to work loose, over
+  // and over (Logan's replay, 2026-11-05). Its repair builds the push back; a lean still moves it.
+  const pushNone = (wantVx > vx ? state.pushRight : state.pushLeft) / m < stuckPush;
+  const pushless = pushNone && Math.abs(ramVy !== null ? ramVy : wantH - y) <= 6;
   // Pressed against a target too heavy to shove, it is carried along and goes nowhere all the same (2026-10-30): beside
   // one, it is reckoned from the target. Not a lighter one: moving with that is shoving it to the edge, which is the
   // point (a hive lodged on its face was let go three times, and the win at 114 s became a draw).
   const beside = target && target.m > heavy * m && Math.abs(target.x - x) < state.halfWidth + tReach0 + 30 && Math.abs(vx - target.vx) < 3;
   const px0 = beside ? x - target.x : x;
-  if (land || state.escape || state.righting || state.perched || !wants || !state.prog || state.prog.rel !== !!beside || Math.hypot(px0 - state.prog.x, y - state.prog.y) > 5) state.prog = { x: px0, y, t: time, rel: !!beside };
+  if (land || state.escape || state.righting || state.perched || !wants || pushless || !state.prog || state.prog.rel !== !!beside || Math.hypot(px0 - state.prog.x, y - state.prog.y) > 5) state.prog = { x: px0, y, t: time, rel: !!beside };
   if (time - state.prog.t > stuckTime) {
     {
       // Stuck again soon after: the other way first this time.
@@ -2317,6 +2324,9 @@ function tick() {
   const lagR = state.maimed && state.pushLeft < 0.25 * state.pushRight ? 3 * Math.max(vx, 0) : 0;
   const lagL = state.maimed && state.pushRight < 0.25 * state.pushLeft ? 3 * Math.max(-vx, 0) : 0;
   if ((lagR > 0 && limit - x < 400) || (lagL > 0 && limit + x < 400)) wantH = Math.max(wantH, floor + 45);
+  // No push the way it wants to go, it leans to go there, and a lean wants room under it (`clear`): low, it went at
+  // 8 m/s level and met a cannon late, where working loose had leaned it into a 40 m/s slide (Logan's replay).
+  if (!land && !state.escape && pushNone && Math.abs(wantVx - vx) > 6 && ramVy === null) wantH = Math.max(wantH, floor + leanUp);
   wantH = clamp(wantH, floor, ceiling);
   // What it can brake a fall by now (anvil r8): tilted, the lift rows hold up less (a lean at the start went on
   // sinking past the height it wanted and scraped the ground at 39 m/s). Room is to its lowest corner, and the sink
@@ -2346,8 +2356,10 @@ function tick() {
   // edge, the 12.9 t brick met 6.6 m/s² of its own lift against 3.8 of braking, and went out at x 1000). Half of what
   // the lean pushes is counted against the brake, never more than half the brake.
   const leanOn = (sg) => Math.max(0, 0.5 * m * 9.81 * Math.tan(clamp(-sg * self.angle, 0, 1)));
-  const brakeR = Math.max(0.7 * state.pushLeft, state.pushLeft < 0.25 * state.pushRight ? leanStop : 0); // stops it going right
-  const brakeL = Math.max(0.7 * state.pushRight, state.pushRight < 0.25 * state.pushLeft ? leanStop : 0);
+  // Both sides gone counts too (under `stuckPush` each): with nothing to brake by it held itself to 1 m/s, 450 m from
+  // a cannon it meant to ram (Logan's replay, 2026-11-05).
+  const brakeR = Math.max(0.7 * state.pushLeft, state.pushLeft < 0.25 * state.pushRight || state.pushLeft / m < stuckPush ? leanStop : 0); // stops it going right
+  const brakeL = Math.max(0.7 * state.pushRight, state.pushRight < 0.25 * state.pushLeft || state.pushRight / m < stuckPush ? leanStop : 0);
   const brakeRn = Math.max(0.5 * brakeR, brakeR - leanOn(1));
   const brakeLn = Math.max(0.5 * brakeL, brakeL - leanOn(-1));
   if (limit < Infinity) wantVx = clamp(wantVx, -stopFrom(brakeLn, x + limit - lagL), stopFrom(brakeRn, limit - x - lagR));
