@@ -69,7 +69,7 @@ describe('titan-anvil-nano', () => {
     const w = await World.create({ seed: 1, scripts: host }, flat);
     const r = w.spawnBlueprint(still, { x: -300, y: 8.5 });
     const b = w.spawnBlueprint(brick, { x: 200, y: 1 }, { team: 1 });
-    steps(w, 10);
+    steps(w, 16);
     // On the end of its roof toward the enemy (its right): from the middle its line down ran through its own roof.
     expect(tagged(r, 'ct2.cannon')).toBe(1);
     expect(tagged(r, 'ct2.rot')).toBe(1);
@@ -118,6 +118,18 @@ describe('titan-anvil-nano', () => {
     expect(laser?.x).toBeGreaterThan(76);
     expect(rot?.y).toBeGreaterThan(30);
     expect(tagged(r, 'sl1.laser')).toBe(0);
+    w.dispose();
+  }, 120000);
+
+  it('it sells blocks of batteries for reactors: power that lasts a long fight', async () => {
+    const w = await World.create({ seed: 1, scripts: host }, flat);
+    const r = w.spawnBlueprint(still, { x: -300, y: 8.5 });
+    steps(w, 60);
+    const made = [...r.parts.values()].filter((p) => p.def.id === 'reactor' && p.tags.includes('power'));
+    expect(made.length).toBeGreaterThan(2);
+    expect(count(r, 'reactor')).toBeLessThanOrEqual(27);
+    // Each in its own block of 3 by 3 cells, away from its core.
+    expect(made.every((p) => Math.max(Math.abs(p.x + 1 - 38), Math.abs(p.y + 1 - 8)) > 6)).toBe(true);
     w.dispose();
   }, 120000);
 
