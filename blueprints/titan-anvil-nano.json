@@ -208,6 +208,30 @@
     }
    }
   },
+  "sidelaser": {
+   "grid": [
+    "=",
+    "z",
+    "y"
+   ],
+   "legend": {
+    "z": {
+     "part": "laser",
+     "rot": 0,
+     "tags": [
+      "sl.laser"
+     ]
+    },
+    "y": {
+     "part": "rotator",
+     "rot": 0,
+     "tags": [
+      "sl.rot"
+     ],
+     "auto": false
+    }
+   }
+  },
   "cannon": {
    "grid": [
     "= =",

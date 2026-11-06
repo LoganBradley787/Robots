@@ -129,7 +129,7 @@ const groupOf = (p) => (p.type === 'booster' && p.tags.length > 0 && GROUPS.incl
 const isLift = (p) => p.type === 'booster' && (p.tags[0] === 'la' || p.tags[0] === 'lb');
 // What it makes for a fight and sells after (`loadout`): parts of these modules are its own to make and to sell, so the
 // rest of repair leaves them alone, and what of them is lost is forgotten (`module()` gives it back on demand).
-const LOADOUT = ['toplaser', 'cannon', 'bellyguns', 'sideguns'];
+const LOADOUT = ['toplaser', 'sidelaser', 'cannon', 'bellyguns', 'sideguns'];
 // And its shield plates (see shield): made, healed and forgotten by the shield alone.
 const NANO_TAGS = [...LOADOUT, 'shield'];
 const isLoadout = (p) => p.tags.some((t) => NANO_TAGS.includes(t));
@@ -169,6 +169,7 @@ function setup() {
   state.bareSince = -1; // since when shedding has found nothing else to sell
   state.bridge = {}; // what it built, grounded, to reach its lift: never shed
   state.fresh = {}; // lift boosters and bridge parts it made, until they are healed to full
+  state.keepFresh = {}; // of those, the keep's: healed first
   state.dense = minDense; // the batteries it keeps: its mini shape keeps a share of what it has then
   state.denseHard = minDenseHard;
   for (const p of parts) MASS[p.type] = p.mass;
@@ -842,6 +843,9 @@ function think() {
           delete state.shed[w.id];
           if (w.why === 'bridge') state.bridge[w.id] = true;
           if (w.lift || w.why === 'bridge') state.fresh[w.id] = true;
+          // The keep too, and it is healed first (see healFresh): made back at 1 percent, a plate over its core lasted
+          // nothing under a beam, and a pop-out laser 42 m off burnt through to its core.
+          if (w.why === 'keep') state.fresh[w.id] = state.keepFresh[w.id] = true;
           money -= w.cost;
           room += w.lift ? BOOST_N / 9.81 / margin - w.kg : -w.kg;
           free--;
@@ -898,13 +902,22 @@ function think() {
   }
   // What it made to fly, healed: the weakest first, with what is over the float. Gone or whole, it is crossed off.
   const healFresh = (most) => {
-    const ids = Object.keys(state.fresh).slice(0, 400);
+    const ids = [...Object.keys(state.keepFresh), ...Object.keys(state.fresh).filter((id) => !state.keepFresh[id])].slice(0, 400);
     if (ids.length === 0 || free <= 0 || most <= 0 || money <= float) return;
     const mine = own({ of: ids }) ?? [];
     const alive = new Set(mine.map((q) => q.id));
-    for (const id of ids) if (!alive.has(id) && !busy.has(id)) delete state.fresh[id];
-    const weak = mine.filter((q) => !busy.has(q.id) && q.health < q.maxHealth).sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
-    for (const q of mine) if (q.health >= q.maxHealth) delete state.fresh[q.id];
+    for (const id of ids) {
+      if (alive.has(id) || busy.has(id)) continue;
+      delete state.fresh[id];
+      delete state.keepFresh[id];
+    }
+    const keepFirst = (q) => (state.keepFresh[q.id] ? 0 : 1);
+    const weak = mine.filter((q) => !busy.has(q.id) && q.health < q.maxHealth).sort((a, b) => keepFirst(a) - keepFirst(b) || a.health / a.maxHealth - b.health / b.maxHealth);
+    for (const q of mine) {
+      if (q.health < q.maxHealth) continue;
+      delete state.fresh[q.id];
+      delete state.keepFresh[q.id];
+    }
     let n = 0;
     for (const q of weak) {
       if (free <= 0 || n >= most || money - float < 0.05) break;
@@ -1037,6 +1050,7 @@ const bombLow = param('bombLow', 40, { min: 0, max: 250 }); // m: an enemy core 
 const bombSlow = param('bombSlow', 4, { min: 0, max: 100 }); // m/s
 const bombUp = param('bombUp', 20, { min: 0, max: 1000 }); // guns and lasers pointing up on it past which it is raked, not bombed (the pilot's `bombGuns`)
 const sideFor = param('sideFor', 6, { min: 0, max: 60 }); // s an enemy is on the other side before the cannon moves to that end
+const levelBy = param('levelBy', 80, { min: 0, max: 500 }); // m up or down that still counts as level with it
 const memory = param('memory', 40, { min: 0, max: 600 }); // s it keeps an enemy in mind that its radar lost (a jammer hides one past 150 m)
 const powerAt = param('powerAt', 0.25, { min: 0, max: 1 }); // share of energy under which its lasers and cannon are sold
 const burnt = param('burnt', 3, { min: 1, max: 100 }); // parts of a module shot off within `burntIn` s that make it give the module up
@@ -1045,10 +1059,12 @@ const coolFor = param('coolFor', 40, { min: 0, max: 600 }); // s it gives it up 
 const shieldOn = param('shield', 1, { min: 0, max: 1 }); // 0: no shield (see shield)
 const shieldR = param('shieldR', 450, { min: 0, max: 2000 }); // m: an enemy core this near makes the face toward it its front
 const shieldMakes = param('shieldMakes', 8, { min: 0, max: 16 }); // plates it makes a half beat at most
+const shieldKeep = param('shieldKeep', 30, { min: 0, max: 600 }); // s a face stays shielded after it stopped being its front
 const shieldHeal = param('shieldHeal', 0.7, { min: 0, max: 1 }); // share of full under which a plate on that face is healed
 const loadOrders = param('loadOrders', 8, { min: 1, max: 16 }); // orders a half beat at most
 const miniOn = param('mini', 1, { min: 0, max: 1 }); // 0: it never makes itself into its mini shape
 const miniAt = param('miniAt', 0.45, { min: 0, max: 1 }); // share of its starting parts under which it does
+const miniGroundAt = param('miniGroundAt', 0.6, { min: 0, max: 1 }); // and under this share of its parts for the grounded one to count
 const miniGround = param('miniGround', 20, { min: 1, max: 600 }); // or s grounded and shedding
 
 // Its modules where they go: `inst` names one, `mod` the module, `spot` where its anchor goes (worked out once, from
@@ -1057,6 +1073,18 @@ let INST = [];
 let MINI = null; // the mini shape: specs for `make()`
 let MINI_AT = null; // its cells: which spec fills each
 const COST = {}; // what making a part of a type costs, as `canMake` said
+const PROBES = {}; // a module laid out at 0, 0 (and turned): its shape never changes, so it is asked once
+
+/** A module laid out at cell 0, 0, turned `rot`: asked once (a scan), then kept. Null when out of scans this tick. */
+function probe(name, rot) {
+  const k = name + '@' + (rot ?? 0);
+  if (PROBES[k] === undefined) {
+    const list = module(name, { x: 0, y: 0, rot: rot ?? 0 });
+    if (!list) return null;
+    PROBES[k] = list;
+  }
+  return PROBES[k];
+}
 
 
 function loadoutSetup(mini) {
@@ -1078,6 +1106,8 @@ function loadoutSetup(mini) {
         { inst: 'lt2', mod: 'toplaser', spot: (i) => roofSpot(i, c.x + 25, 'toplaser') },
         { inst: 'ct1', mod: 'cannon', side: -1, spot: (i) => roofSpot(i, c.x - 30, 'cannon') },
         { inst: 'ct2', mod: 'cannon', side: 1, spot: (i) => roofSpot(i, c.x + 30, 'cannon') },
+        { inst: 'sl1', mod: 'sidelaser', side: -1, spot: (i) => wallTurretSpot(i, -1) },
+        { inst: 'sl2', mod: 'sidelaser', side: 1, spot: (i) => wallTurretSpot(i, 1) },
         { inst: 'bl1', mod: 'bellyguns', spot: () => floorSpot(c.x - 36) },
         { inst: 'bl2', mod: 'bellyguns', spot: () => floorSpot(c.x + 20) },
         { inst: 'sg1', mod: 'sideguns', spot: () => wallSpot(-1) },
@@ -1115,11 +1145,11 @@ function occupancy() {
  * tick (it goes on from the same candidate next time).
  */
 function roofSpot(i, x, mod) {
-  const probe = module(mod, { x: 0, y: 0 });
-  if (!probe) return undefined;
-  if (probe.length === 0) return null;
-  let base = probe[0];
-  for (const q of probe) if (q.y < base.y) base = q;
+  const shape = probe(mod);
+  if (!shape) return undefined;
+  if (shape.length === 0) return null;
+  let base = shape[0];
+  for (const q of shape) if (q.y < base.y) base = q;
   const occ = occupancy();
   const free = (cx, y0, y1) => {
     for (let y = y0; y <= y1; y++) if (occ.at.has(key(cx, y))) return false;
@@ -1156,6 +1186,42 @@ function roofSpot(i, x, mod) {
   return null;
 }
 
+/**
+ * A laser turret on its wall toward `side`, pointing out, near the top of the wall (rams land low, on the core's row):
+ * its rotator on a wall plate, the laser outside it. The module is turned so the laser points that way, and where its
+ * rotator is from the anchor is asked of the module itself.
+ */
+function wallTurretSpot(i, side) {
+  const occ = occupancy();
+  const wall = side < 0 ? occ.x0 : occ.x1;
+  let turn = -1;
+  let shape = null;
+  for (const r of [90, 270]) {
+    const list = probe('sidelaser', r);
+    if (!list) return undefined;
+    const laser = list.find((q) => q.part === 'laser');
+    // A laser turned 90 points left (-x), 270 right.
+    if (laser && (laser.rot === 90 ? -1 : laser.rot === 270 ? 1 : 0) === side) {
+      turn = r;
+      shape = list;
+    }
+  }
+  if (!shape) return null;
+  const base = shape.find((q) => q.part === 'rotator');
+  let y = (occ.top.get(wall) ?? 0) - 2 - (i.tries ?? 0) * 2;
+  while (y > 0 && occ.at.get(key(wall, y))?.type !== 'armorplate') y--;
+  if (y <= state.c.y + 4) return null;
+  const at = { x: wall + side - base.x, y: y - base.y, rot: turn };
+  const list = module('sidelaser', at);
+  if (!list) return undefined;
+  if (list.some((q) => q.taken !== undefined)) {
+    i.tries = ((i.tries ?? 0) + 1) % 6;
+    return null;
+  }
+  const first = list.find((q) => q.part === 'rotator');
+  return { at, list: [first, ...list.filter((q) => q !== first)] };
+}
+
 /** A row of belly guns from column `x` on, under its floor there: flipped, the module grows the other way, so it is moved. */
 function floorSpot(x) {
   const occ = occupancy();
@@ -1175,9 +1241,9 @@ function floorSpot(x) {
  */
 function wallSpot(side) {
   const occ = occupancy();
-  const probe = (module('sideguns', { x: 0, y: 0 }) ?? [])[0];
-  if (!probe) return undefined;
-  const left = probe.rot === 90; // as drawn it points left
+  const first = (probe('sideguns') ?? [])[0];
+  if (!first) return undefined;
+  const left = first.rot === 90; // as drawn it points left
   const wall = side < 0 ? occ.x0 : occ.x1;
   const turn = (side < 0) === left ? 0 : 180;
   // The highest plate in the wall at least two cells under its roof; the column runs 36 cells down from it.
@@ -1201,7 +1267,7 @@ function specsOf(i) {
   i.specs = list.map((s, k) => {
     const { taken, ...spec } = s;
     // The turret scripts drive a turret by `<name>.rot` and `<name>.laser` (or `.cannon`): each its own name.
-    const tags = spec.tags.map((t) => t.replace(/^(lt|ct)\./, i.inst + '.'));
+    const tags = spec.tags.map((t) => t.replace(/^(lt|ct|sl)\./, i.inst + '.'));
     const own = tags.find((t) => t.startsWith(i.inst + '.')) ?? `${i.inst}.${k}`;
     if (!tags.includes(own)) tags.push(own);
     return { ...spec, tags, key: own };
@@ -1211,6 +1277,7 @@ function specsOf(i) {
 
 /** The fight as it is: what calls for which module, and why (for the log). */
 function callsNow() {
+  state.sideOf ??= { at: time };
   // What its radar shows, and what it showed in the last `memory` s and lost since (jammed, or behind smoke): kept
   // where it was last seen. One seen as a wreck is gone for good.
   const mind = (state.mind ??= {});
@@ -1244,12 +1311,22 @@ function callsNow() {
   const flying = small.filter((c) => c.pos.y > bombLow);
   if (over) calls.toplaser = `an enemy ${(over.pos.y - roof).toFixed(0)} m over its roof`;
   else if (flying.length >= swarmN) calls.toplaser = `${flying.length} small enemies in the air`;
+  // A laser down the wall toward a heavy enemy level with it and in reach: it chases or is chased in a line, and its
+  // energy lasts (an Anvil that burns from above runs its own down to nothing).
+  const levelL = Math.abs(main.pos.y - self.pos.y) < levelBy && Math.abs(main.pos.x - self.pos.x) > Math.abs(main.pos.y - self.pos.y);
+  if (main.mass >= smallKg && main.distance <= laserR && levelL) {
+    calls.sidelaser = `a ${(main.mass / 1000).toFixed(1)} t enemy level with it, ${main.distance.toFixed(0)} m off`;
+    const sd = main.pos.x < self.pos.x ? -1 : 1;
+    if (!state.sideOf.sidelaser || sd === state.sideOf.sidelaser) state.sideOf.laserAt = time;
+    if (!state.sideOf.sidelaser || time - (state.sideOf.laserAt ?? time) > sideFor) state.sideOf.sidelaser = sd;
+  }
   if (main.mass >= cannonKg && main.distance <= cannonR) {
     calls.cannon = `${(main.mass / 1000).toFixed(1)} t enemy ${main.distance.toFixed(0)} m off`;
     // The cannon goes on the end of its roof toward it: from the middle, its line down to a target level with it ran
     // through its own roof. It moves only once the enemy has been on the other side for `sideFor` s.
     const sd = main.pos.x < self.pos.x ? -1 : 1;
-    const k = (state.sideOf ??= { cannon: sd, at: time });
+    const k = state.sideOf;
+    if (k.cannon === undefined) k.cannon = sd;
     if (sd === k.cannon) k.at = time;
     else if (time - k.at > sideFor) {
       k.cannon = sd;
@@ -1294,7 +1371,7 @@ function wanted(calls) {
     if (w.on && !call && time - w.last >= keepFor) w.on = false;
     let off = !w.on;
     let held = '';
-    if (!off && (m === 'toplaser' || m === 'cannon') && power < powerAt) {
+    if (!off && (m === 'toplaser' || m === 'sidelaser' || m === 'cannon') && power < powerAt) {
       off = true;
       held = 'low on energy';
     }
@@ -1411,13 +1488,44 @@ function shield(gone, orders) {
       }
     }
   }
+  // Shield plates on a face that has not been its front for `shieldKeep` s are sold again: each is 20 kg its lift
+  // carries, and 450 of them ran its energy down to nothing in a duel it led.
+  state.faceAt ??= {};
+  state.faceAt[(flat ? 'x' : 'y') + sd] = time;
+  let sold = 0;
+  if (free > 0 && orders > 0) {
+    const old = [];
+    for (const p of parts) {
+      if (p.tags[0] !== 'shield' || busy.has(p.id) || state.sold[p.id]) continue;
+      const c = cellOf(p.id);
+      const m = state.mid;
+      const ux = (c.x - m.x) / m.hw;
+      const uy = (c.y - m.y) / m.hh;
+      const face = Math.abs(ux) >= Math.abs(uy) ? 'x' + Math.sign(ux) : 'y' + Math.sign(uy);
+      if (time - (state.faceAt[face] ?? -1000) > shieldKeep) old.push(p.id);
+    }
+    if (old.length > 0) {
+      const may = new Set(spare(old.slice(0, 100)) ?? []);
+      for (const id of old) {
+        if (free <= 0 || orders <= 0 || sold >= 4) break;
+        if (!may.has(id)) continue;
+        orders--;
+        if (scrap(id).ok) {
+          state.sold[id] = true;
+          free--;
+          sold++;
+        }
+      }
+    }
+  }
   state.shieldNeed = need;
+  if (sold > 0) say(`shield: sold ${sold} plates off a face that is not its front any more`);
   if (made + healed > 0) say(`shield on its ${faceName(f)} face: ${made} plates made, ${healed} healed, tank ${money.toFixed(1)}`);
   return orders;
 }
 
 /** Whether a module instance is wanted: its module is, and it is on the side its module is wanted on, if it has one. */
-const instOn = (i, on) => on[i.mod] && (i.side === undefined || i.side === (state.sideOf?.[i.mod] ?? i.side));
+const instOn = (i, on) => on[i.mod] && (i.side === undefined || !state.sideOf?.[i.mod] || i.side === state.sideOf[i.mod]);
 
 /** Half a beat after each look: reads the fight, makes what it wants of its modules and sells what it does not. */
 function loadout() {
@@ -1487,7 +1595,7 @@ function loadout() {
   let need = 0;
   const made = [];
   let short = false;
-  for (const mod of ['cannon', 'toplaser', 'bellyguns', 'sideguns']) {
+  for (const mod of ['sidelaser', 'cannon', 'toplaser', 'bellyguns', 'sideguns']) {
     if (!on[mod] || short) continue;
     for (const i of INST) {
       if (i.mod !== mod || !instOn(i, on) || short || i.cool > time) continue;
@@ -1546,7 +1654,9 @@ function loadout() {
  */
 function miniNow() {
   if (miniOn < 1 || state.mini) return false;
-  const damaged = parts.length < miniAt * state.partStart || (state.shedding && state.shedSince >= 0 && time - state.shedSince > miniGround);
+  // Grounded alone is not damage: out of energy it sat on the ground at 72 percent of its parts and its mini shape
+  // sold 1100 of them in the last minutes of a duel it led.
+  const damaged = parts.length < miniAt * state.partStart || (state.shedding && state.shedSince >= 0 && time - state.shedSince > miniGround && parts.length < miniGroundAt * state.partStart);
   if (!damaged || time - (state.miniAsked ?? -100) < 10) return false;
   state.miniAsked = time;
   if (!MINI && !readMini()) return false;

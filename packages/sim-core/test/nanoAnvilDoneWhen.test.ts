@@ -107,6 +107,21 @@ describe('titan-anvil-nano', () => {
     w.dispose();
   }, 120000);
 
+  it('a heavy enemy level with it and in reach: a laser turret on the wall toward it, pointing out', async () => {
+    const w = await World.create({ seed: 1, scripts: host }, flat);
+    const r = w.spawnBlueprint(still, { x: -300, y: 8.5 });
+    w.spawnBlueprint(brick, { x: -20, y: 1 }, { team: 1 });
+    steps(w, 10);
+    const laser = [...r.parts.values()].find((p) => p.tags.includes('sl2.laser'));
+    const rot = [...r.parts.values()].find((p) => p.tags.includes('sl2.rot'));
+    expect(laser?.rot).toBe(270);
+    expect(rot?.x).toBe(76);
+    expect(laser?.x).toBeGreaterThan(76);
+    expect(rot?.y).toBeGreaterThan(30);
+    expect(tagged(r, 'sl1.laser')).toBe(0);
+    w.dispose();
+  }, 120000);
+
   it('a swarm of small enemies: guns down both walls', async () => {
     const w = await World.create({ seed: 1, scripts: host }, flat);
     const r = w.spawnBlueprint(still, { x: -300, y: 8.5 });
