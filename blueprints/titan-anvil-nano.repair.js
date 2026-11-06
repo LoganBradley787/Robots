@@ -394,8 +394,9 @@ function offers(short, hard) {
     if (state.sold[p.id]) continue;
     for (const c0 of cellsOfPart(p)) at.add(key(c0.x, c0.y));
     if (p.type === 'jammer') {
+      // Nanotech keeps its jammer pods, and makes back each one it lights (see jammers).
       const c = cellOf(p.id);
-      if (fromCore(c.x, c.y) > keepR && out.length < 200) out.push({ id: p.id, gives: 2 });
+      if (jamsOn < 1 && fromCore(c.x, c.y) > keepR && out.length < 200) out.push({ id: p.id, gives: 2 });
     } else if (p.type === 'densebattery') {
       dense++;
       live.add(p.id);
@@ -610,7 +611,7 @@ function shed(want, free, busy, gone) {
   const back = backbone(gone);
   const list = [];
   for (const p of parts) {
-    if (NEVER_SHED.has(p.type) || state.sold[p.id] || state.bridge[p.id] || busy.has(p.id) || back.hold.has(p.id) || time - (state.held[p.id] ?? -1000) < 5) continue;
+    if (NEVER_SHED.has(p.type) || (jamsOn >= 1 && p.type === 'jammer') || state.sold[p.id] || state.bridge[p.id] || busy.has(p.id) || back.hold.has(p.id) || time - (state.held[p.id] ?? -1000) < 5) continue;
     const c = cellOf(p.id);
     if (fromCore(c.x, c.y) <= keepR) continue;
     // A body turned more than 6 degrees from the hull's: a section that swung away (what is on a laser's joint is that
@@ -1056,6 +1057,8 @@ const powerAt = param('powerAt', 0.25, { min: 0, max: 1 }); // share of energy u
 const burnt = param('burnt', 3, { min: 1, max: 100 }); // parts of a module shot off within `burntIn` s that make it give the module up
 const burntIn = param('burntIn', 20, { min: 1, max: 300 }); // s
 const coolFor = param('coolFor', 40, { min: 0, max: 600 }); // s it gives it up for
+const jamsOn = param('jams', 1, { min: 0, max: 1 }); // 1: never sells a jammer pod, and makes back each it lights
+const jamMakes = param('jamMakes', 4, { min: 0, max: 16 }); // pods it makes back a half beat at most
 const shieldOn = param('shield', 1, { min: 0, max: 1 }); // 0: no shield (see shield)
 const shieldR = param('shieldR', 450, { min: 0, max: 2000 }); // m: an enemy core this near makes the face toward it its front
 const shieldMakes = param('shieldMakes', 8, { min: 0, max: 16 }); // plates it makes a half beat at most
@@ -1064,6 +1067,7 @@ const shieldHeal = param('shieldHeal', 0.7, { min: 0, max: 1 }); // share of ful
 const loadOrders = param('loadOrders', 8, { min: 1, max: 16 }); // orders a half beat at most
 const miniOn = param('mini', 1, { min: 0, max: 1 }); // 0: it never makes itself into its mini shape
 const miniAt = param('miniAt', 0.45, { min: 0, max: 1 }); // share of its starting parts under which it does
+const miniCalm = param('miniCalm', 800, { min: 0, max: 5000 }); // m: no enemy in mind this near for it to start
 const miniGroundAt = param('miniGroundAt', 0.6, { min: 0, max: 1 }); // and under this share of its parts for the grounded one to count
 const miniGround = param('miniGround', 20, { min: 1, max: 600 }); // or s grounded and shedding
 
@@ -1524,6 +1528,41 @@ function shield(gone, orders) {
   return orders;
 }
 
+/**
+ * Jammer pods (long duels against rw, 2026-11-06): inside a jammer's bubble a robot is seen only from within 150 m, and
+ * the pilot fires only at what it sees: rw 200 m over it fired 25 guns down at it while none of its own fired back.
+ * Both start with 44 pods; rw's repair sells them first and never makes them again, so each lit about 13 in a fight.
+ * Nanotech never sells one, and makes back each it lit (spent, it is gone) in its own cell, a juice a pod, up to
+ * `jamMakes` a half beat: it keeps jamming the whole fight, and the pilot lights them as before.
+ */
+function jammers(gone, orders) {
+  state.jamNeed = 0;
+  if (jamsOn < 1 || orders <= 0) return orders;
+  const work = jobs();
+  let free = work.free;
+  if (free <= 0) return orders;
+  const busy = new Set(work.jobs.map((j) => j.part));
+  let money = tank();
+  let n = 0;
+  for (const p of gone) {
+    if (p.type !== 'jammer' || !p.touching || busy.has(p.id) || isLoadout(p)) continue;
+    if (n >= jamMakes || free <= 0 || orders <= 0) break;
+    if (money < p.create) {
+      state.jamNeed = (state.jamNeed ?? 0) + p.create;
+      break;
+    }
+    const r = build(p.id);
+    orders--;
+    if (r.ok) {
+      money -= r.cost;
+      free--;
+      n++;
+    } else if (r.why === 'too many orders this tick' || r.why === 'busy') break;
+  }
+  if (n > 0) say(`made back ${n} jammer pods`);
+  return orders;
+}
+
 /** Whether a module instance is wanted: its module is, and it is on the side its module is wanted on, if it has one. */
 const instOn = (i, on) => on[i.mod] && (i.side === undefined || !state.sideOf?.[i.mod] || i.side === state.sideOf[i.mod]);
 
@@ -1533,6 +1572,7 @@ function loadout() {
   const lostNow = lost() ?? [];
   let orders = loadOrders;
   orders = shield(lostNow, orders);
+  orders = jammers(lostNow, orders);
   // What of its modules (and its shield) was lost or sold is forgotten: module() gives it back where it is wanted next.
   const gone = lostNow.filter(isLoadout);
   if (gone.length > 0) forget(gone.map((p) => p.id));
@@ -1643,7 +1683,7 @@ function loadout() {
       }
     }
   }
-  state.loadNeed = need + (state.shieldNeed ?? 0);
+  state.loadNeed = need + (state.shieldNeed ?? 0) + (state.jamNeed ?? 0);
   if (made.length > 0) say(`made ${made.length}: ${made.join(' ')}, tank ${money.toFixed(1)}`);
 }
 
@@ -1657,7 +1697,10 @@ function miniNow() {
   // Grounded alone is not damage: out of energy it sat on the ground at 72 percent of its parts and its mini shape
   // sold 1100 of them in the last minutes of a duel it led.
   const damaged = parts.length < miniAt * state.partStart || (state.shedding && state.shedSince >= 0 && time - state.shedSince > miniGround && parts.length < miniGroundAt * state.partStart);
-  if (!damaged || time - (state.miniAsked ?? -100) < 10) return false;
+  // Not under fire: becoming the shape takes a minute or more, what it makes comes out at 1 percent, and started in a
+  // fight at 1331 parts it took 264 s and ended at 97. Only with no enemy in mind within `miniCalm` m.
+  const near = Object.values(state.mind ?? {}).some((m) => Math.hypot(m.pos.x - self.pos.x, m.pos.y - self.pos.y) < miniCalm);
+  if (!damaged || near || time - (state.miniAsked ?? -100) < 10) return false;
   state.miniAsked = time;
   if (!MINI && !readMini()) return false;
   const worth = (type) => JUICE[type] ?? MASS[type] ?? 1;
