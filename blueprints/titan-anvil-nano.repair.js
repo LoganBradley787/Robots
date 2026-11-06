@@ -1066,6 +1066,8 @@ const burnt = param('burnt', 3, { min: 1, max: 100 }); // parts of a module shot
 const burntIn = param('burntIn', 20, { min: 1, max: 300 }); // s
 const coolFor = param('coolFor', 40, { min: 0, max: 600 }); // s it gives it up for
 const powerOn = param('power', 1, { min: 0, max: 1 }); // 1: sells 3 by 3 blocks of batteries for reactors (see power)
+const powerLow = param('powerLow', 0.5, { min: 0, max: 1 }); // share of its energy under which it starts making reactors
+const powerCalm = param('powerCalm', 300, { min: 0, max: 2000 }); // m: no enemy this near for 5 s
 const powerMax = param('powerMax', 10, { min: 0, max: 40 }); // reactors more than it started with, at most
 const fillOn = param('fill', 1, { min: 0, max: 1 }); // 1: a frame goes in the cell of each battery sold for juice
 const fillMakes = param('fillMakes', 6, { min: 0, max: 16 }); // frames a half beat at most
@@ -1672,6 +1674,13 @@ function power(orders) {
   }
   if (reactors >= state.reactors0 + powerMax || time - (state.powerAt ?? -100) < 5) return orders;
   if (liftKg() / liftMargin - self.mass < 80 || state.hardNeed > 0) return orders;
+  // Only in a lull, once its batteries are going: selling 36 of them during the first ram left it short of what that
+  // ram broke. Under `powerLow` of its energy, with no enemy in mind within `powerCalm` m for 5 s.
+  const cap = self.energy.capacity;
+  if (cap > 0 && self.energy.stored / cap > powerLow) return orders;
+  const near = Object.values(state.mind ?? {}).some((e) => Math.hypot(e.pos.x - self.pos.x, e.pos.y - self.pos.y) < powerCalm);
+  if (near) state.powerNear = time;
+  if (time - (state.powerNear ?? -100) < 5) return orders;
   state.powerAt = time;
   // Every cell that holds a battery, and the 3 by 3 blocks of them, nearest its middle first.
   const bat = new Map();

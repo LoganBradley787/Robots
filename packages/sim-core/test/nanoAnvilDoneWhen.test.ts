@@ -121,9 +121,16 @@ describe('titan-anvil-nano', () => {
     w.dispose();
   }, 120000);
 
-  it('it sells blocks of batteries for reactors: power that lasts a long fight', async () => {
+  it('its batteries running low, out of the fight: it sells blocks of them for reactors', async () => {
     const w = await World.create({ seed: 1, scripts: host }, flat);
     const r = w.spawnBlueprint(still, { x: -300, y: 8.5 });
+    steps(w, 2);
+    expect(count(r, 'reactor')).toBe(17);
+    // Its batteries at a third: power that lasts is worth more now than what they hold.
+    for (const p of r.parts.values()) {
+      const cap = p.def.resource?.kind === 'energy' ? p.def.resource.capacity : 0;
+      if (cap > 0 && p.stored !== undefined) p.stored = cap / 3;
+    }
     steps(w, 60);
     const made = [...r.parts.values()].filter((p) => p.def.id === 'reactor' && p.tags.includes('power'));
     expect(made.length).toBeGreaterThan(2);
