@@ -1051,6 +1051,7 @@ const bombLow = param('bombLow', 40, { min: 0, max: 250 }); // m: an enemy core 
 const bombSlow = param('bombSlow', 4, { min: 0, max: 100 }); // m/s
 const bombUp = param('bombUp', 20, { min: 0, max: 1000 }); // guns and lasers pointing up on it past which it is raked, not bombed (the pilot's `bombGuns`)
 const sideFor = param('sideFor', 6, { min: 0, max: 60 }); // s an enemy is on the other side before the cannon moves to that end
+const gunR = param('gunR', 450, { min: 0, max: 2000 }); // m: a heavy enemy this near and level with it calls for the guns down its wall toward it
 const levelBy = param('levelBy', 80, { min: 0, max: 500 }); // m up or down that still counts as level with it
 const memory = param('memory', 40, { min: 0, max: 600 }); // s it keeps an enemy in mind that its radar lost (a jammer hides one past 150 m)
 const powerAt = param('powerAt', 0.25, { min: 0, max: 1 }); // share of energy under which its lasers and cannon are sold
@@ -1114,8 +1115,8 @@ function loadoutSetup(mini) {
         { inst: 'sl2', mod: 'sidelaser', side: 1, spot: (i) => wallTurretSpot(i, 1) },
         { inst: 'bl1', mod: 'bellyguns', spot: () => floorSpot(c.x - 36) },
         { inst: 'bl2', mod: 'bellyguns', spot: () => floorSpot(c.x + 20) },
-        { inst: 'sg1', mod: 'sideguns', spot: () => wallSpot(-1) },
-        { inst: 'sg2', mod: 'sideguns', spot: () => wallSpot(1) },
+        { inst: 'sg1', mod: 'sideguns', side: -1, spot: () => wallSpot(-1) },
+        { inst: 'sg2', mod: 'sideguns', side: 1, spot: () => wallSpot(1) },
       ];
   for (const i of INST) {
     i.specs = null;
@@ -1351,7 +1352,17 @@ function callsNow() {
   }
   const slow = Math.hypot(main.vel.x ?? 0, main.vel.y ?? 0) < bombSlow;
   if (main.mass >= smallKg && main.pos.y < bombLow && slow && w.id === main.id && w.up <= bombUp) calls.bellyguns = `a ${(main.mass / 1000).toFixed(1)} t enemy on the ground, ${w.up} guns up`;
-  if (small.length >= swarmN) calls.sideguns = `${small.length} small enemies`;
+  // Guns where they bite (long duels against rw): two Anvils chase each other in a line and shoot it out, side face to
+  // side face. A column down the wall toward a heavy enemy level with it, or both walls for a swarm.
+  if (small.length >= swarmN) {
+    calls.sideguns = `${small.length} small enemies`;
+    state.sideOf.sideguns = 0;
+  } else if (main.mass >= smallKg && main.distance <= gunR && levelL) {
+    calls.sideguns = `a ${(main.mass / 1000).toFixed(1)} t enemy level with it, ${main.distance.toFixed(0)} m off`;
+    const sd = main.pos.x < self.pos.x ? -1 : 1;
+    if (!state.sideOf.sideguns || sd === state.sideOf.sideguns) state.sideOf.gunsAt = time;
+    if (!state.sideOf.sideguns || time - (state.sideOf.gunsAt ?? time) > sideFor) state.sideOf.sideguns = sd;
+  }
   return calls;
 }
 
@@ -1409,6 +1420,9 @@ function shield(gone, orders) {
   const busy = new Set(work.jobs.map((j) => j.part));
   const flat = Math.abs(f.x) >= Math.abs(f.y);
   const sd = flat ? Math.sign(f.x) : Math.sign(f.y);
+  // Each shield plate is tagged with the face it was made for: read off where it is, a plate at a corner counted as
+  // the next face and was sold and made again every half beat.
+  const faceKey = (flat ? 'x' : 'y') + sd;
   // The outermost live cell of each row (or column) on that face, and what fills it.
   const outer = new Map();
   const at = new Set();
@@ -1456,7 +1470,7 @@ function shield(gone, orders) {
     if (o.p.type === 'armorplate') plates.push(o.p.id);
     if (!gunBack && (o.p.type === 'armorplate' || o.p.type === 'gun' || o.p.type === 'core' || isLoadout(o.p))) continue;
     if (made >= shieldMakes || free <= 0 || orders <= 0 || (room < kg && was?.type !== 'gun')) continue;
-    const spec = was ? null : { part: 'armorplate', x: flat ? o.c.x + sd : o.c.x, y: flat ? o.c.y : o.c.y + sd, tags: ['shield'] };
+    const spec = was ? null : { part: 'armorplate', x: flat ? o.c.x + sd : o.c.x, y: flat ? o.c.y : o.c.y + sd, tags: ['shield', `shield.${faceKey}`] };
     const cost = was ? was.create : (COST.armorplate ?? 2.6);
     if (money < cost) {
       need += cost;
@@ -1495,17 +1509,14 @@ function shield(gone, orders) {
   // Shield plates on a face that has not been its front for `shieldKeep` s are sold again: each is 20 kg its lift
   // carries, and 450 of them ran its energy down to nothing in a duel it led.
   state.faceAt ??= {};
-  state.faceAt[(flat ? 'x' : 'y') + sd] = time;
+  state.faceAt[faceKey] = time;
   let sold = 0;
   if (free > 0 && orders > 0) {
     const old = [];
     for (const p of parts) {
       if (p.tags[0] !== 'shield' || busy.has(p.id) || state.sold[p.id]) continue;
-      const c = cellOf(p.id);
-      const m = state.mid;
-      const ux = (c.x - m.x) / m.hw;
-      const uy = (c.y - m.y) / m.hh;
-      const face = Math.abs(ux) >= Math.abs(uy) ? 'x' + Math.sign(ux) : 'y' + Math.sign(uy);
+      const tag = p.tags.find((t) => t.startsWith('shield.'));
+      const face = tag ? tag.slice(7) : '';
       if (time - (state.faceAt[face] ?? -1000) > shieldKeep) old.push(p.id);
     }
     if (old.length > 0) {

@@ -141,7 +141,7 @@
     "nano": 1
    },
    "source": {
-    "file": "titan-anvil-r.pilot.js"
+    "file": "titan-anvil-nano.pilot.js"
    }
   },
   {
@@ -339,9 +339,9 @@
     "A u p p p l l l l l l l l Z r r r r r r r r q q q v A",
     "A u p p p l l l l l l l l Z r r r r r r r r q q q v A",
     "A u p p p l l l l l l l l Z r r r r r r r r q q q v A",
-    "A u p p p l l l l l l l l Z r r r r r r r r q q q v A",
-    "A u p p p Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z q q q v A",
-    "A u p p p Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z q q q v A",
+    "A u p p p = = = l l l l l Z r r r r r = = = q q q v A",
+    "A u p p p = = = Z Z Z Z Z Z Z Z Z Z Z = = = q q q v A",
+    "A u p p p Rc = = Z Z Z Z Z Z Z Z Z Z Z Rc = = q q q v A",
     "Z Z Z Z Z Z Z Z Z A A A A A A A A A Z Z Z Z Z Z Z Z Z",
     "Z Z Z Z Z Z Z Z Z A A A A A A A A A Z Z Z Z Z Z Z Z Z",
     "Z Z Z Z A A A Z Z A A A A A A A A A Z Z A A A Z Z Z Z",
