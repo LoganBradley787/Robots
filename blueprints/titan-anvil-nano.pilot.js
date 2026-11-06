@@ -442,6 +442,8 @@ function runGuns() {
   // shoot itself). Friends are not looked out for.
   const lit = volleyFaces();
   const turn = self.angle;
+  // Nano: the faces a gun sight is on an enemy from, for the next tick's volley (see volleyFaces).
+  const seenFace = [false, false, false, false];
   let lo = 1e9;
   let hi = -1e9;
   let ylo = 1e9;
@@ -451,6 +453,7 @@ function runGuns() {
     while (rel < -Math.PI) rel += 2 * Math.PI;
     const face = Math.abs(rel) < Math.PI / 4 ? 0 : Math.abs(rel) > (3 * Math.PI) / 4 ? 2 : rel > 0 ? 1 : 3; // right, up, left, down
     const side = p.out.sightSide;
+    if (side === 3) seenFace[face] = true;
     if (side !== 1 && (side === 3 || (volley > 0.5 && lit[face]))) {
       if (!(p.in.fire > 0.5)) set(p.id, 'fire', 1);
     } else if (p.in.fire > 0.5) set(p.id, 'fire', 0);
@@ -466,6 +469,7 @@ function runGuns() {
       }
     }
   }
+  state.sightFace = seenFace;
   if (hi >= lo) {
     pings.push({ lo, hi, ylo, t: time });
     if (pings.length > 300) pings.shift();
@@ -754,11 +758,6 @@ function flyHurt(ay, wantVx, lean, rollGround, sitting, cut, dt, gap) {
 function volleyFaces() {
   const lit = [false, false, false, false];
   if (time < state.unstick) return [true, true, true, true];
-  // Nano: in a fight, every face fires (shells cost nothing). Traced in long duels against rw: a face fires only at
-  // what the radar sees now, and inside the other Anvil's jammer bubble (or behind smoke) it sees nothing past 150 m;
-  // rw 200 m over it fired 25 guns down for minutes while none of its own fired back. In a fight is: the main enemy
-  // seen within `blindKeep` s, last seen within `blindR` m.
-  if (blind > 0.5 && state.mainId >= 0 && state.last && time - state.mainSeen < blindKeep && Math.hypot(state.last.x - self.pos.x, state.last.y - self.pos.y) < blindR) return [true, true, true, true];
   const ca = Math.cos(self.angle);
   const sa = Math.sin(self.angle);
   const light = (dx, dy) => {
@@ -781,6 +780,15 @@ function volleyFaces() {
   }
   // Hidden from radar: the place it was last seen (a base does not move) is filled with fire all the same.
   if (!mainSeen && state.last && state.mainId >= 0 && Math.hypot(state.last.x - self.pos.x, state.last.y - self.pos.y) < volleyRange + reach) light(state.last.x - self.pos.x, state.last.y - self.pos.y);
+  // Nano: in a fight, it fires at where it last saw the main enemy and at what any of its guns sees (shells cost
+  // nothing). Traced in long duels against rw: a face fires only at what the radar sees now, and inside the other
+  // Anvil's jammer bubble it sees nothing past 150 m; rw 200 m over it fired 25 guns down for minutes while none of its
+  // own fired back. Every face firing at once hit its own parts 480 times a minute, so it is the faces toward it:
+  // where it was last seen (within `blindKeep` s and `blindR` m), and each face one of whose gun sights is on an enemy.
+  if (blind > 0.5) {
+    if (state.mainId >= 0 && state.last && time - state.mainSeen < blindKeep && Math.hypot(state.last.x - self.pos.x, state.last.y - self.pos.y) < blindR) light(state.last.x - self.pos.x, state.last.y - self.pos.y);
+    for (let k = 0; k < 4; k++) if (state.sightFace?.[k]) lit[k] = true;
+  }
   if (state.overSpan) lit[3] = true;
   return lit;
 }

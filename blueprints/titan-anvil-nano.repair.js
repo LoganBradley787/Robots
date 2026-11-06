@@ -170,6 +170,7 @@ function setup() {
   state.bridge = {}; // what it built, grounded, to reach its lift: never shed
   state.fresh = {}; // lift boosters and bridge parts it made, until they are healed to full
   state.keepFresh = {}; // of those, the keep's: healed first
+  state.refill = {}; // batteries sold for juice: a frame goes in each one's cell (see refill)
   state.dense = minDense; // the batteries it keeps: its mini shape keeps a share of what it has then
   state.denseHard = minDenseHard;
   for (const p of parts) MASS[p.type] = p.mass;
@@ -985,6 +986,8 @@ function think() {
       if (done.ok) {
         state.sold[s.id] = true;
         state.due[s.id] = s.gives;
+        // A battery sold gets a frame in its cell (see refill).
+        if (fillOn >= 1 && /^densebattery@/.test(s.id)) state.refill[s.id] = cellOf(s.id);
         got += s.gives;
         free--;
         n++;
@@ -1058,6 +1061,8 @@ const powerAt = param('powerAt', 0.25, { min: 0, max: 1 }); // share of energy u
 const burnt = param('burnt', 3, { min: 1, max: 100 }); // parts of a module shot off within `burntIn` s that make it give the module up
 const burntIn = param('burntIn', 20, { min: 1, max: 300 }); // s
 const coolFor = param('coolFor', 40, { min: 0, max: 600 }); // s it gives it up for
+const fillOn = param('fill', 1, { min: 0, max: 1 }); // 1: a frame goes in the cell of each battery sold for juice
+const fillMakes = param('fillMakes', 6, { min: 0, max: 16 }); // frames a half beat at most
 const jamsOn = param('jams', 1, { min: 0, max: 1 }); // 1: never sells a jammer pod, and makes back each it lights
 const jamMakes = param('jamMakes', 4, { min: 0, max: 16 }); // pods it makes back a half beat at most
 const shieldOn = param('shield', 1, { min: 0, max: 1 }); // 0: no shield (see shield)
@@ -1574,6 +1579,42 @@ function jammers(gone, orders) {
   return orders;
 }
 
+/**
+ * A frame in the cell of each battery sold for juice (long duels against rw, 2026-11-06): it sold half again as many
+ * batteries as rw (for its shield, jammers and modules), the middle of the hull between its keep and its lift went to a
+ * sieve, and in a clinch its core's piece broke off its lift rows and fell. A frame weighs a third of a battery, costs
+ * half a juice, and holds the hull together as the battery did. `fillMakes` a half beat.
+ */
+function refill(orders) {
+  if (fillOn < 1 || orders <= 0) return orders;
+  const ids = Object.keys(state.refill);
+  if (ids.length === 0) return orders;
+  const work = jobs();
+  let free = work.free;
+  const busy = new Set(work.jobs.map((j) => j.part));
+  let money = tank();
+  const live = new Set(parts.map((p) => p.id));
+  const cost = COST.frame ?? 0.51;
+  let n = 0;
+  for (const id of ids) {
+    if (live.has(id) || busy.has(id)) continue; // not sold yet
+    if (n >= fillMakes || free <= 0 || orders <= 0 || money < cost) break;
+    const c = state.refill[id];
+    const r = make({ part: 'frame', x: c.x, y: c.y, tags: ['fill'] });
+    orders--;
+    if (r.ok) {
+      MADE.set(r.id, { x: c.x, y: c.y });
+      COST.frame = r.cost;
+      money -= r.cost;
+      free--;
+      n++;
+      delete state.refill[id];
+    } else if (r.why === 'too many orders this tick' || r.why === 'busy') break;
+    else if (r.why !== 'tank short') delete state.refill[id];
+  }
+  return orders;
+}
+
 /** Whether a module instance is wanted: its module is, and it is on the side its module is wanted on, if it has one. */
 const instOn = (i, on) => on[i.mod] && (i.side === undefined || !state.sideOf?.[i.mod] || i.side === state.sideOf[i.mod]);
 
@@ -1584,6 +1625,7 @@ function loadout() {
   let orders = loadOrders;
   orders = shield(lostNow, orders);
   orders = jammers(lostNow, orders);
+  orders = refill(orders);
   // What of its modules (and its shield) was lost or sold is forgotten: module() gives it back where it is wanted next.
   const gone = lostNow.filter(isLoadout);
   if (gone.length > 0) forget(gone.map((p) => p.id));
@@ -1859,7 +1901,10 @@ function transform() {
   if (made + sold > 0) say(`mini shape: sold ${sold}, made ${made}, ${out.length} to sell, ${missing.length} to make, tank ${money.toFixed(1)}, ${parts.length} parts`);
   const left = missing.filter((s) => !(time - (state.mini.stuck[key(s.x, s.y)] ?? -100) < 3));
   const held = !liftOk && parts.some((p) => isLift(p) && !MINI_AT.has(key(cellOf(p.id).x, cellOf(p.id).y)));
-  if (out.length === 0 && !(held && time - state.mini.at < 120) && (left.length === 0 || time - state.mini.at > 120) && work.jobs.length === 0) finishMini();
+  // Done with nothing left to sell or make, or after 150 s with what it has (a part `spare` keeps turning down, as it
+  // holds something on, stays).
+  const long = time - state.mini.at > 150;
+  if (((out.length === 0 && !(held && time - state.mini.at < 120) && left.length === 0) || long) && work.jobs.length === 0) finishMini();
 }
 
 /** The shape is made: the repair above goes on with it, its groups counted as the shape has them. */
