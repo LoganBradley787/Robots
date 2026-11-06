@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import variant from '@jitl/quickjs-wasmfile-release-sync';
 import { createQuickJsHost, inputToFrame, type ScriptHost, type ScriptInput, type ScriptResult } from '@robots/sim-core';
-import { createV8Host, powProblem, type V8Host } from '../src/v8Host';
+import { createV8Host, powProblem, quickJsOnly, type V8Host } from '../src/v8Host';
 import { runDuels, DuelPool } from '../src/duelPool';
 import { draftFolder } from './cli';
 
@@ -102,6 +102,32 @@ describe('V8 script host', () => {
     // On QuickJS, so its own pow: the same bits as QuickJS by construction.
     sameOnBoth(`function tick() { set('p', 'c', Math.PI ** 3); set('p', 'd', Math.atan2(1 ** 3, 2)); }`);
     expect(total()).toBe(before + 1);
+  });
+
+  it('a script that catches errors runs on QuickJS (V8 words its errors differently)', async () => {
+    const h = await createV8Host();
+    const src = `function tick() { try { null.x; } catch (e) { log(e.message); } }`;
+    const r = h.compile(src, { name: 'c.js', seed: 1 });
+    expect(h.counts.quickjs).toEqual({ 'it catches errors (V8 words them differently)': 1 });
+    if (!r.ok) throw new Error('did not compile');
+    expect(r.instance.tick(inputToFrame(input(), ++layouts))).toMatchObject({ ok: true, logs: ["cannot read property 'x' of null"] });
+    // In a comment it is nothing (in a string it still counts: that only costs speed).
+    expect(quickJsOnly('// catch\n/* catch */ function tick() {}')).toBeUndefined();
+  });
+
+  it('what QuickJS has and V8 lacks, or prints differently, leaves the run unsure', async () => {
+    for (const [src, why] of [
+      ['function tick() { log((5.5).toString(2)); }', /printed in base 2/],
+      ['function tick() { Math.sumPrecise([1, 2]); }', /Math.sumPrecise/],
+      ['function tick() { log((255).toString()); log((255).toString(10)); }', undefined],
+    ] as const) {
+      const h = await createV8Host();
+      const r = h.compile(src, { name: 'u.js', seed: 1 });
+      if (!r.ok) throw new Error('did not compile');
+      r.instance.tick(inputToFrame(input(), ++layouts));
+      if (why === undefined) expect(h.unsure).toBeUndefined();
+      else expect(h.unsure).toMatch(why);
+    }
   });
 
   it('a script QuickJS cannot compile runs on QuickJS, and fails as it always did', async () => {

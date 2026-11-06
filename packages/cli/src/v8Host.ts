@@ -48,12 +48,23 @@ function libmExports(): Record<string, (...a: number[]) => number> {
  * `pow` and `hypot` do what QuickJS's own js_pow and js_math_hypot do around libm.
  */
 const CLEAN = new vm.Script(
-  String.raw`(function (w) {
-  delete globalThis.__libm;
+  String.raw`(function (w, unsure) {
   var extra = ['Date', 'Intl', 'Atomics', 'FinalizationRegistry', 'WeakRef', 'console', 'SuppressedError', 'DisposableStack', 'AsyncDisposableStack', 'WebAssembly'];
   for (var i = 0; i < extra.length; i++) delete globalThis[extra[i]];
   delete JSON.rawJSON; delete JSON.isRawJSON; delete Error.captureStackTrace;
   var abs = Math.abs, finite = isFinite, define = Object.defineProperty;
+  // What QuickJS has and V8 does not, and what the two engines print differently: the run cannot be trusted (it is
+  // run again on QuickJS), whatever the script then does with the result or the error.
+  function missing(name) { return function () { unsure(name + ' (QuickJS has it, V8 does not)'); throw new TypeError(name + ' is not a function'); }; }
+  define(Math, 'sumPrecise', { value: missing('Math.sumPrecise'), writable: true, enumerable: false, configurable: true });
+  define(Map.prototype, 'getOrInsert', { value: missing('Map getOrInsert'), writable: true, enumerable: false, configurable: true });
+  define(Map.prototype, 'getOrInsertComputed', { value: missing('Map getOrInsertComputed'), writable: true, enumerable: false, configurable: true });
+  define(globalThis, 'InternalError', { value: missing('InternalError'), writable: true, enumerable: false, configurable: true });
+  var numberToString = Number.prototype.toString;
+  define(Number.prototype, 'toString', { value: function toString(radix) {
+    if (radix !== undefined && +radix !== 10) unsure('a number printed in base ' + radix + ' (V8 and QuickJS print some differently)');
+    return numberToString.call(this, radix);
+  }, writable: true, enumerable: false, configurable: true });
   function put(f) { define(Math, f.name, { value: f, writable: true, enumerable: false, configurable: true }); }
   var sin_ = w.sin, cos_ = w.cos, tan_ = w.tan, asin_ = w.asin, acos_ = w.acos, atan_ = w.atan, exp_ = w.exp, log_ = w.log, sinh_ = w.sinh, cosh_ = w.cosh, tanh_ = w.tanh, asinh_ = w.asinh, acosh_ = w.acosh, atanh_ = w.atanh, expm1_ = w.expm1, log1p_ = w.log1p, log2_ = w.log2, log10_ = w.log10, cbrt_ = w.cbrt, atan2_ = w.atan2, pow_ = w.pow, hypot_ = w.hypot;
   put(function sin(x) { return sin_(+x); });
@@ -355,9 +366,23 @@ export function withoutComments(src: string): string {
   return out;
 }
 
-/** Why a script must run on QuickJS for its `**`, or undefined: every `**` outside comments is `** 2` (the literal). */
-export function powProblem(source: string): string | undefined {
+/**
+ * Why a script must run on QuickJS, or undefined. Its `**`: every one outside comments must be `** 2` (the literal).
+ * And `catch`: an error V8 throws reads differently from QuickJS's (message, stack), and a script that catches one could
+ * act on that; one that does not catch it stops, which V8 hands back to QuickJS anyway.
+ */
+export function quickJsOnly(source: string): string | undefined {
   const code = withoutComments(source);
+  if (/(?<![\w$])catch(?![\w$])/.test(code)) return 'it catches errors (V8 words them differently)';
+  return powIn(code);
+}
+
+/** As `quickJsOnly`, for `**` alone. */
+export function powProblem(source: string): string | undefined {
+  return powIn(withoutComments(source));
+}
+
+function powIn(code: string): string | undefined {
   for (const m of code.matchAll(/\*\*/g)) {
     const rest = code.slice((m.index ?? 0) + 2);
     if (!/^\s*2(?![\w$.])/.test(rest) || /^\s*2\s*\*\*/.test(rest)) return `** with an exponent other than a plain 2 (${code.slice(m.index ?? 0, (m.index ?? 0) + 12).trim()})`;
@@ -390,7 +415,7 @@ export async function createV8Host(): Promise<V8Host> {
       let why = verdicts.get(source);
       if (!verdicts.has(source)) {
         const bad = syntax(source, opts.name);
-        why = bad !== undefined ? 'QuickJS cannot compile it' : powProblem(source);
+        why = bad !== undefined ? 'QuickJS cannot compile it' : quickJsOnly(source);
         verdicts.set(source, why);
       }
       if (why !== undefined) {
@@ -400,7 +425,7 @@ export async function createV8Host(): Promise<V8Host> {
       counts.v8++;
       const g = vm.createContext(vm.constants.DONT_CONTEXTIFY) as Record<string, unknown>;
       try {
-        (CLEAN.runInContext(g) as (w: unknown) => void)(w);
+        (CLEAN.runInContext(g) as (w: unknown, unsure: (why: string) => void) => void)(w, (why) => void doubt(why));
         (SORT.runInContext(g) as () => void)();
         const seed = new Prng(opts.seed >>> 0).state();
         const services: { current?: Services } = {};
