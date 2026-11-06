@@ -22,7 +22,7 @@
 // 4. The dart bays (Logan: "bastion probably just cares about keeping the fab bays up"): standing ones healed once their
 //    region is calm (healed under fire, they died again: 485 of its first 900 juice went to bays in the wings the
 //    enemy's darts sweep); lost ones made again, and the way to one that hangs in the air, with what is over half the
-//    float.
+//    float. All of it within `bayBudget` a minute (`bayRoom`).
 // 5. The eyes: radars and the masts they stand on, sold for while it has one or none. The lasers aim at what the radars
 //    see: blind, they stand still.
 // 6. Power: a lost reactor and the way to it, sold for while fewer than `minPower` stand.
@@ -52,6 +52,7 @@ const minReactors = param('minReactors', 4, { min: 0, max: 8 }); // reactors it 
 const minPower = param('minPower', 3, { min: 0, max: 8 }); // reactors under which a lost one is sold for
 const keepRing = param('keepRing', 3, { min: 0, max: 20 }); // cells round the core it never sells, even last
 const routeMax = param('routeMax', 60, { min: 0, max: 500 }); // juice it pays on a way to a bay or a radar
+const bayBudget = param('bayBudget', 50, { min: 0, max: 2000 }); // juice a minute it spends on dart bays, made and healed
 const heldFor = param('heldFor', 10, { min: 0, max: 120 }); // s it does not offer again what `spare` turned down
 const needMax = param('needMax', 250, { min: 10, max: 2000 }); // juice of wants it sells for in one look
 
@@ -96,6 +97,7 @@ function setup() {
   state.live = null; // the ids standing at the last look
   state.blocked = {}; // part: when it last could not be made there
   state.held = {}; // part: when `spare` last turned it down (it holds something else on)
+  state.bayJuice = []; // { t, juice }: what went to dart bays, for `bayBudget`
   state.fresh = {}; // what it made, until it is healed to full
   state.spent = {}; // juice spent by what for, for its log
   state.tellAt = 0;
@@ -162,6 +164,18 @@ const regionOf = (x, y) => Math.floor(x / region) * 4096 + Math.floor(y / region
 const calmFor = (x, y, s) => time - (state.heat[regionOf(x, y)] ?? -1000) > s;
 const calm = (x, y) => calmFor(x, y, quiet);
 
+/**
+ * Juice it may still spend on dart bays this minute. Unbudgeted, seed 1 in the left seat spent 4000 by 1080 s keeping
+ * all 22 standing (2700 of it healing them, 1300 making them again), its plates went from 1951 to 721 to pay for it,
+ * and the twin whose lasers stopped those darts lost 60 parts. A bay pays when the enemy's lasers are down, not before.
+ */
+function bayRoom() {
+  while (state.bayJuice.length > 0 && time - state.bayJuice[0].t > 60) state.bayJuice.shift();
+  let spent = 0;
+  for (const e of state.bayJuice) spent += e.juice;
+  return bayBudget - spent;
+}
+
 function say(text) {
   if (text === state.last) return;
   state.last = text;
@@ -208,12 +222,12 @@ function route(b, live, rim) {
 function wants(rim, live, eyes, power) {
   const list = [];
   const open = new Set();
-  const add = (id, why, hard) => {
+  const add = (id, why, hard, bay) => {
     if (open.has(id) || time - (state.blocked[id] ?? -1000) < 10) return;
     const p = rim.get(id);
     if (!p) return;
     open.add(id);
-    list.push({ id, cost: p.create, why, hard });
+    list.push({ id, cost: p.create, why, hard, bay: bay === true });
   };
   const reach = [...rim.values()];
   const near = (p) => fromCore(p.x, p.y);
@@ -236,7 +250,7 @@ function wants(rim, live, eyes, power) {
       if ((path.length - 1) * createOf('armorplate') > routeMax || ways > 0) continue;
       ways++;
     }
-    add(path[0], path.length > 1 ? 'way to bay' : 'bay', false);
+    add(path[0], path.length > 1 ? 'way to bay' : 'bay', false, true);
   }
   for (const b of kit.filter((q) => q.type === 'radar')) {
     const path = route(b, live, rim);
@@ -370,8 +384,10 @@ function think() {
   const make = (list) => {
     for (const w of list) {
       if (free > 0 && money >= w.cost) {
+        if (w.bay && bayRoom() < w.cost) continue;
         const done = build(w.id);
         if (done.ok) {
+          if (w.bay) state.bayJuice.push({ t: time, juice: w.cost });
           state.fresh[w.id] = true;
           state.spent[w.why] = (state.spent[w.why] ?? 0) + w.cost;
           money -= w.cost;
@@ -425,7 +441,12 @@ function think() {
   for (const q of heals) {
     if (free <= 0 || busy.has(q.id) || q.rank >= 9) continue;
     const urgent = q.rank < 5;
-    const pay = Math.min(q.heal, urgent ? money : money - float / 2);
+    const dartBay = q.type === 'fabbay' && !pods.has(q.id);
+    let pay = Math.min(q.heal, urgent ? money : money - float / 2);
+    if (dartBay) {
+      pay = Math.min(pay, bayRoom());
+      if (pay < 0.05) continue;
+    }
     if (pay < 0.05) {
       if (urgent && need <= needMax) {
         need += q.heal;
@@ -437,7 +458,8 @@ function think() {
     const share = q.health / q.maxHealth;
     const done = heal(q.id, share + ((1 - share) * pay) / Math.max(q.heal, 1e-6));
     if (done.ok) {
-      const what = 'heal ' + q.type;
+      if (dartBay) state.bayJuice.push({ t: time, juice: pay });
+      const what = pods.has(q.id) ? 'heal pods' : 'heal ' + q.type;
       state.spent[what] = (state.spent[what] ?? 0) + pay;
       money -= pay;
       free--;
