@@ -140,6 +140,7 @@ const BOOST_W = 60;
 const REACTOR_W = 1200;
 // Each type's mass, from the parts it starts with: what a lost part would weigh again, built.
 const MASS = {};
+const JUICE = {};
 
 // What it may sell, worked out once at setup (a sort over every battery each look cost more than it was worth):
 // - Batteries built with batteries on all four sides, the middle of the block (about 210 it may sell). One that touches
@@ -169,6 +170,10 @@ function setup() {
   state.dense = minDense; // the batteries it keeps: its mini shape keeps a share of what it has then
   state.denseHard = minDenseHard;
   for (const p of parts) MASS[p.type] = p.mass;
+  // What each type is worth to repair (its `juice`, else its mass): one of each, from `own()`.
+  const one = {};
+  for (const p of parts) if (one[p.type] === undefined) one[p.type] = p.id;
+  for (const q of own({ of: Object.values(one) }) ?? []) JUICE[q.type] = q.juice;
   state.front = null;
   state.lean = false;
   shapeUp();
@@ -1281,7 +1286,7 @@ function wanted(calls) {
     let held = '';
     if (!off && (m === 'toplaser' || m === 'cannon') && power < powerAt) {
       off = true;
-      held = `energy ${Math.round(100 * power)} percent`;
+      held = 'low on energy';
     }
     if (!off && state.starved) {
       off = true;
@@ -1402,11 +1407,33 @@ function loadout() {
   if (made.length > 0) say(`made ${made.length}: ${made.join(' ')}, tank ${money.toFixed(1)}`);
 }
 
-/** Whether it is too damaged to fight as itself. */
+/**
+ * Whether it is too damaged to fight as itself, and can pay for its mini shape: what the shape lacks, made and healed
+ * half way, from its tank and what it would sell (a stump of 319 parts cut off the rest of it started on a shape it
+ * could not pay for, and sold itself down to 37 parts waiting for juice). Asked every 10 s at most.
+ */
 function miniNow() {
   if (miniOn < 1 || state.mini) return false;
-  if (parts.length < miniAt * state.partStart) return true;
-  return state.shedding && state.shedSince >= 0 && time - state.shedSince > miniGround;
+  const damaged = parts.length < miniAt * state.partStart || (state.shedding && state.shedSince >= 0 && time - state.shedSince > miniGround);
+  if (!damaged || time - (state.miniAsked ?? -100) < 10) return false;
+  state.miniAsked = time;
+  if (!MINI && !readMini()) return false;
+  const worth = (type) => JUICE[type] ?? MASS[type] ?? 1;
+  const occ = occupancy();
+  let need = 0;
+  for (const sp of MINI) {
+    const there = occ.at.get(key(sp.x, sp.y));
+    if (!there || !fitsMini(there.type, there.rot, there.tags[0], cellOf(there.id).x, cellOf(there.id).y)) need += 0.75 * worth(sp.part);
+  }
+  let has = tank();
+  for (const p of parts) {
+    if (p.type === 'core') continue;
+    const c = cellOf(p.id);
+    if (!fitsMini(p.type, p.rot, p.tags[0], c.x, c.y)) has += 0.75 * worth(p.type);
+  }
+  const ok = has >= need;
+  log(`too damaged (${parts.length} of ${state.partStart} parts): its mini shape needs ${need.toFixed(0)}, it has ${has.toFixed(0)}${ok ? '' : ': it fights on as it is'}`);
+  return ok;
 }
 
 /** Whether a live part, or a lost one (`lost()` reads), is where the mini shape has that part. */
@@ -1415,7 +1442,8 @@ function fitsMini(type, rot, tag0, x, y) {
   return s !== undefined && s.x === x && s.y === y && s.part === type && s.rot === rot && (type !== 'booster' || s.tags[0] === tag0);
 }
 
-function startMini() {
+/** The mini shape from its module, round its core: once. */
+function readMini() {
   const list = module('mini', { x: state.c.x, y: state.c.y });
   if (!list || list.length === 0) return false;
   MINI = [];
@@ -1427,8 +1455,13 @@ function startMini() {
     MINI.push(spec);
     for (const c of cellsAt(spec.part, spec.rot, { x: spec.x, y: spec.y })) MINI_AT.set(key(c.x, c.y), spec);
   }
+  return true;
+}
+
+function startMini() {
+  if (!MINI && !readMini()) return false;
   state.mini = { at: time, done: false, stuck: {} };
-  log(`too damaged (${parts.length} of ${state.partStart} parts, mass ${self.mass.toFixed(0)}): making itself into its mini shape, ${MINI.length} parts`);
+  log(`making itself into its mini shape: ${MINI.length} parts, from ${parts.length} and ${self.mass.toFixed(0)} kg`);
   return true;
 }
 
@@ -1453,11 +1486,20 @@ function transform() {
   }
   // What it sells: what is not where the shape has it. The mismatches inside first (their cells are the shape's), then
   // the outside from the far end in, its boosters last.
+  // Its lift boosters outside the shape go only once the shape's own hold its weight: it keeps flying while it changes.
+  const fitLift = { la: 0, lb: 0 };
+  for (const p of parts) {
+    if (!isLift(p)) continue;
+    const c = cellOf(p.id);
+    if (fitsMini(p.type, p.rot, p.tags[0], c.x, c.y)) fitLift[p.tags[0]]++;
+  }
+  const liftOk = 2 * Math.min(fitLift.la, fitLift.lb) * BOOST_N > 1.1 * self.mass * 9.81;
   const out = [];
   for (const p of parts) {
     if (p.type === 'core' || busy.has(p.id) || state.sold[p.id]) continue;
     const c = cellOf(p.id);
     if (fitsMini(p.type, p.rot, p.tags[0], c.x, c.y)) continue;
+    if (isLift(p) && !liftOk && !MINI_AT.has(key(c.x, c.y))) continue;
     const inside = MINI_AT.has(key(c.x, c.y));
     out.push({ id: p.id, rank: (inside ? 0 : p.type === 'booster' ? 2 : 1) * 1000 - fromCore(c.x, c.y) });
   }
@@ -1520,7 +1562,8 @@ function transform() {
   }
   if (made + sold > 0) say(`mini shape: sold ${sold}, made ${made}, ${out.length} to sell, ${missing.length} to make, tank ${money.toFixed(1)}, ${parts.length} parts`);
   const left = missing.filter((s) => !(time - (state.mini.stuck[key(s.x, s.y)] ?? -100) < 3));
-  if (out.length === 0 && (left.length === 0 || time - state.mini.at > 120) && work.jobs.length === 0) finishMini();
+  const held = !liftOk && parts.some((p) => isLift(p) && !MINI_AT.has(key(cellOf(p.id).x, cellOf(p.id).y)));
+  if (out.length === 0 && !(held && time - state.mini.at < 120) && (left.length === 0 || time - state.mini.at > 120) && work.jobs.length === 0) finishMini();
 }
 
 /** The shape is made: the repair above goes on with it, its groups counted as the shape has them. */

@@ -119,6 +119,22 @@ describe('titan-anvil-nano', () => {
     w.dispose();
   }, 120000);
 
+  it('a stump cut off the rest of it, that could not pay for the mini shape, fights on as it is', async () => {
+    const w = await World.create({ seed: 1, scripts: host }, flat);
+    const r = w.spawnBlueprint(nano, { x: -300, y: 8.5 });
+    steps(w, 3);
+    const cell = (id: string): number[] => (id.match(/@(-?\d+),(-?\d+)/) ?? ['', '0', '0']).slice(1).map(Number);
+    // All but its keep: 298 parts.
+    for (const p of r.parts.values()) {
+      const [x, y] = cell(p.id);
+      if ((x as number) < 28 || (x as number) > 48 || (y as number) > 12) p.health = 0;
+    }
+    steps(w, 12);
+    expect(logs(w, r).some((t) => /^too damaged .*it fights on as it is$/.test(t))).toBe(true);
+    expect(logs(w, r).some((t) => t.startsWith('making itself into its mini shape'))).toBe(false);
+    w.dispose();
+  }, 120000);
+
   it('too damaged to fight as itself: it makes itself into its mini shape, and flies', async () => {
     const w = await World.create({ seed: 1, scripts: host }, flat);
     const r = w.spawnBlueprint(nano, { x: -300, y: 8.5 });
