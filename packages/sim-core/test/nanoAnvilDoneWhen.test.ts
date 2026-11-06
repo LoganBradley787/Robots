@@ -9,6 +9,7 @@ import { parseWorldFile } from '../src/world/WorldFile';
 import { World } from '../src/world/World';
 import type { Robot } from '../src/world/Robot';
 import { partWorldPose } from '../src/metrics/robotMetrics';
+import { orientRaw } from '../src/blueprint/orient';
 
 /**
  * titan-anvil-nano (nanotech): it makes from its modules what the fight calls for and sells it after, and too damaged
@@ -70,19 +71,39 @@ describe('titan-anvil-nano', () => {
     const r = w.spawnBlueprint(still, { x: -300, y: 8.5 });
     const b = w.spawnBlueprint(brick, { x: 200, y: 1 }, { team: 1 });
     steps(w, 10);
-    expect(tagged(r, 'ct1.cannon')).toBe(1);
-    expect(tagged(r, 'ct1.rot')).toBe(1);
+    // On the end of its roof toward the enemy (its right): from the middle its line down ran through its own roof.
+    expect(tagged(r, 'ct2.cannon')).toBe(1);
+    expect(tagged(r, 'ct2.rot')).toBe(1);
     expect(count(r, 'heavyrotator')).toBe(1);
+    const cannon = [...r.parts.values()].find((p) => p.def.id === 'cannon');
+    expect(cannon?.x).toBeGreaterThan(60);
+    expect(cannon?.y).toBe(48);
     expect(module(r, 'bellyguns')).toBe(18);
     // Each hangs from a floor plate (y 5), pointing down.
     const belly = [...r.parts.values()].filter((p) => p.tags[0] === 'bellyguns');
     expect(belly.every((p) => p.y === 4 && p.rot === 180)).toBe(true);
     // Paid for with what it sold: it started with an empty tank and 803 batteries.
     expect(count(r, 'densebattery')).toBeLessThan(803);
-    for (const p of b.parts.values()) p.health = 0;
+    // Its core broken: a wreck, nothing to fight.
+    for (const p of b.parts.values()) if (p.def.id === 'core') p.health = 0;
     steps(w, 16);
     expect(module(r, 'cannon') + module(r, 'bellyguns')).toBe(0);
     expect(remembered(r, 'cannon') + remembered(r, 'bellyguns')).toBe(0);
+    w.dispose();
+  }, 120000);
+
+  it('flipped (side b of a duel): the cannon goes on the end toward the enemy, its rotator on a plate', async () => {
+    const w = await World.create({ seed: 1, scripts: host }, flat);
+    const r = w.spawnBlueprint(orientRaw(still, { flip: true }, w.registry), { x: 300, y: 8.5 });
+    w.spawnBlueprint(brick, { x: -200, y: 1 }, { team: 1 });
+    steps(w, 12);
+    const rot = [...r.parts.values()].find((p) => p.def.id === 'heavyrotator');
+    const cannon = [...r.parts.values()].find((p) => p.def.id === 'cannon');
+    expect(rot?.tags).toContain('ct1.rot');
+    expect(cannon?.tags).toContain('ct1.cannon');
+    expect(rot?.y).toBe(47);
+    expect(rot?.x).toBeLessThan(15);
+    expect(module(r, 'bellyguns')).toBe(18);
     w.dispose();
   }, 120000);
 

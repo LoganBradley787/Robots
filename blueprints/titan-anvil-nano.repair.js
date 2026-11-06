@@ -916,7 +916,8 @@ function think() {
   // healed nothing. In the air healing comes first; on the ground it gets half.
   healFresh(grounded ? Math.ceil(free / 2) : free);
   // Starved: what its keep and hurt groups need, it cannot pay for; its modules go to it (see loadout).
-  state.starved = hard && need > money;
+  // Batteries it may still sell for them come first: those are what it has most of.
+  state.starved = hard && need > money + 3 * Math.max(0, dense - state.denseHard);
   makeList(wish.filter((w) => !w.hard));
   healFresh(free);
   // What its loadout could not pay for, it sells for too, once its repairs are paid.
@@ -1016,17 +1017,20 @@ function think() {
 const nanoOn = param('nano', 1, { min: 0, max: 1 }); // 0: it never makes or sells a module
 const settle = param('settle', 2, { min: 0, max: 30 }); // s a module's call holds before it is made
 const keepFor = param('keepFor', 10, { min: 0, max: 120 }); // s a module stays after the fight stopped calling for it
-const fightR = param('fightR', 700, { min: 50, max: 2000 }); // m: enemies this near are the fight
+const fightR = param('fightR', 1500, { min: 50, max: 3000 }); // m: enemies this near are the fight
 const mainKg = param('mainKg', 30, { min: 0, max: 100000 }); // kg: lighter enemies (darts, missiles) are not the fight
 const overBy = param('overBy', -5, { min: -50, max: 100 }); // m over its roof an enemy core must be for the top lasers
 const laserR = param('laserR', 450, { min: 50, max: 1000 }); // m: and this near
 const smallKg = param('smallKg', 1500, { min: 0, max: 100000 }); // kg: enemies lighter than this are small
-const swarmN = param('swarmN', 3, { min: 1, max: 50 }); // small enemies in the fight that make a swarm
+const swarmN = param('swarmN', 3, { min: 1, max: 50 }); // small enemies within `swarmR` that make a swarm
+const swarmR = param('swarmR', 500, { min: 50, max: 2000 }); // m
 const cannonKg = param('cannonKg', 2000, { min: 0, max: 100000 }); // kg: an enemy this heavy calls for the cannon
-const cannonR = param('cannonR', 800, { min: 50, max: 2000 }); // m: when this near
+const cannonR = param('cannonR', 1500, { min: 50, max: 3000 }); // m: when this near (a rammer backs off up to 800 m between rams: the cannon stays for the whole fight)
 const bombLow = param('bombLow', 40, { min: 0, max: 250 }); // m: an enemy core this low, going under `bombSlow` m/s, is bombed
 const bombSlow = param('bombSlow', 4, { min: 0, max: 100 }); // m/s
 const bombUp = param('bombUp', 20, { min: 0, max: 1000 }); // guns and lasers pointing up on it past which it is raked, not bombed (the pilot's `bombGuns`)
+const sideFor = param('sideFor', 6, { min: 0, max: 60 }); // s an enemy is on the other side before the cannon moves to that end
+const memory = param('memory', 40, { min: 0, max: 600 }); // s it keeps an enemy in mind that its radar lost (a jammer hides one past 150 m)
 const powerAt = param('powerAt', 0.25, { min: 0, max: 1 }); // share of energy under which its lasers and cannon are sold
 const loadOrders = param('loadOrders', 8, { min: 1, max: 16 }); // orders a half beat at most
 const miniOn = param('mini', 1, { min: 0, max: 1 }); // 0: it never makes itself into its mini shape
@@ -1051,14 +1055,15 @@ function loadoutSetup(mini) {
   const c = state.c;
   INST = mini
     ? [
-        { inst: 'lt1', mod: 'toplaser', spot: () => roofSpot(c.x - 9, 'toplaser') },
-        { inst: 'lt2', mod: 'toplaser', spot: () => roofSpot(c.x + 9, 'toplaser') },
-        { inst: 'ct1', mod: 'cannon', spot: () => roofSpot(c.x, 'cannon') },
+        { inst: 'lt1', mod: 'toplaser', spot: (i) => roofSpot(i, c.x - 9, 'toplaser') },
+        { inst: 'lt2', mod: 'toplaser', spot: (i) => roofSpot(i, c.x + 9, 'toplaser') },
+        { inst: 'ct1', mod: 'cannon', spot: (i) => roofSpot(i, c.x, 'cannon') },
       ]
     : [
-        { inst: 'lt1', mod: 'toplaser', spot: () => roofSpot(c.x - 25, 'toplaser') },
-        { inst: 'lt2', mod: 'toplaser', spot: () => roofSpot(c.x + 25, 'toplaser') },
-        { inst: 'ct1', mod: 'cannon', spot: () => roofSpot(c.x - 1, 'cannon') },
+        { inst: 'lt1', mod: 'toplaser', spot: (i) => roofSpot(i, c.x - 25, 'toplaser') },
+        { inst: 'lt2', mod: 'toplaser', spot: (i) => roofSpot(i, c.x + 25, 'toplaser') },
+        { inst: 'ct1', mod: 'cannon', side: -1, spot: (i) => roofSpot(i, c.x - 30, 'cannon') },
+        { inst: 'ct2', mod: 'cannon', side: 1, spot: (i) => roofSpot(i, c.x + 30, 'cannon') },
         { inst: 'bl1', mod: 'bellyguns', spot: () => floorSpot(c.x - 36) },
         { inst: 'bl2', mod: 'bellyguns', spot: () => floorSpot(c.x + 20) },
         { inst: 'sg1', mod: 'sideguns', spot: () => wallSpot(-1) },
@@ -1090,35 +1095,63 @@ function occupancy() {
 }
 
 /**
- * Where a roof turret's anchor goes: on an armor plate on top of its column, the column nearest `x` (within 4) with the
- * cells over it free for a turret (either way round: flipped, a cannon is on the other side of its cell). `{ at, list }`
- * with the module's parts there, null for no spot, undefined when out of scans this tick.
+ * Where a roof turret goes: its base (its lowest part, the rotator) on top of a plate in a column near `x` (within 4),
+ * with the cells over it free. Where the base is from the anchor is asked of the module itself: flipped, a cannon's
+ * rotator sits under its other column. `{ at, list }`, null for no spot, undefined when out of scans or orders this
+ * tick (it goes on from the same candidate next time).
  */
-function roofSpot(x, mod) {
+function roofSpot(i, x, mod) {
+  const probe = module(mod, { x: 0, y: 0 });
+  if (!probe) return undefined;
+  if (probe.length === 0) return null;
+  let base = probe[0];
+  for (const q of probe) if (q.y < base.y) base = q;
   const occ = occupancy();
   const free = (cx, y0, y1) => {
     for (let y = y0; y <= y1; y++) if (occ.at.has(key(cx, y))) return false;
     return true;
   };
-  for (const dx of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
-    const cx = x + dx;
+  const xs = [0, 1, -1, 2, -2, 3, -3, 4, -4].map((d) => x + d);
+  let asked = 0;
+  for (let k = i.cursor ?? 0; k < xs.length; k++) {
+    const cx = xs[k];
     const t = occ.top.get(cx);
     if (t === undefined || occ.at.get(key(cx, t))?.type !== 'armorplate') continue;
-    const tall = mod === 'cannon' ? 5 : 3;
-    if (!free(cx, t + 1, t + tall) || (mod === 'cannon' && !(free(cx - 1, t + 2, t + 5) && free(cx + 1, t + 2, t + 5)))) continue;
-    const list = module(mod, { x: cx, y: t + 2 });
-    if (!list) return undefined;
-    if (list.length === 0 || list.some((s) => s.taken !== undefined)) continue;
-    return { at: { x: cx, y: t + 2 }, list };
+    if (!free(cx, t + 1, t + 2)) continue;
+    if (asked >= 2) {
+      i.cursor = k;
+      return undefined;
+    }
+    asked++;
+    const at = { x: cx - base.x, y: t + 1 - base.y };
+    const list = module(mod, at);
+    if (!list) {
+      i.cursor = k;
+      return undefined;
+    }
+    if (list.length === 0 || list.some((q) => q.taken !== undefined)) continue;
+    const { taken, ...first } = list.find((q) => q.x === cx && q.y === t + 1) ?? list[0];
+    const r = canMake(first);
+    if (r && (r.ok || r.why === 'tank short')) {
+      i.cursor = 0;
+      // The base first: the rest goes on it.
+      return { at, list: [list.find((q) => q.x === cx && q.y === t + 1), ...list.filter((q) => !(q.x === cx && q.y === t + 1))] };
+    }
   }
+  i.cursor = 0;
   return null;
 }
 
-/** A row of belly guns starting at column `x`, under its floor there. */
+/** A row of belly guns from column `x` on, under its floor there: flipped, the module grows the other way, so it is moved. */
 function floorSpot(x) {
   const occ = occupancy();
   const l = occ.low.get(x);
-  return l === undefined ? null : { at: { x, y: l - 1 } };
+  if (l === undefined) return null;
+  const list = module('bellyguns', { x, y: l - 1 });
+  if (!list) return undefined;
+  if (list.length === 0) return null;
+  const dx = x - Math.min(...list.map((q) => q.x));
+  return { at: { x, y: l - 1 }, list: list.map((q) => ({ ...q, x: q.x + dx, taken: undefined })) };
 }
 
 /**
@@ -1142,7 +1175,7 @@ function wallSpot(side) {
 function specsOf(i) {
   if (i.specs) return i.specs;
   if (time - i.bad < 10) return null;
-  const spot = i.spot();
+  const spot = i.spot(i);
   if (spot === undefined) return null;
   if (spot === null) {
     i.bad = time;
@@ -1163,7 +1196,28 @@ function specsOf(i) {
 
 /** The fight as it is: what calls for which module, and why (for the log). */
 function callsNow() {
-  const enemies = contacts.filter((c) => c.side === 'enemy' && c.core && c.mass >= mainKg && c.distance <= fightR && c.pos.x !== null);
+  // What its radar shows, and what it showed in the last `memory` s and lost since (jammed, or behind smoke): kept
+  // where it was last seen. One seen as a wreck is gone for good.
+  const mind = (state.mind ??= {});
+  for (const c of contacts) {
+    if (c.pos.x === null || c.pos.y === null) continue;
+    if (c.side !== 'enemy' || !c.core) {
+      delete mind[c.id];
+      continue;
+    }
+    mind[c.id] = { id: c.id, side: c.side, core: true, mass: c.mass, pos: { x: c.pos.x, y: c.pos.y }, vel: { x: c.vel.x ?? 0, y: c.vel.y ?? 0 }, t: time, seen: true };
+  }
+  const enemies = [];
+  for (const k in mind) {
+    const m = mind[k];
+    if (time - m.t > memory) {
+      delete mind[k];
+      continue;
+    }
+    const live = m.t === time;
+    const distance = Math.hypot(m.pos.x - self.pos.x, m.pos.y - self.pos.y);
+    if (m.mass >= mainKg && distance <= fightR) enemies.push({ ...m, distance, live });
+  }
   const calls = {};
   if (enemies.length === 0) return calls;
   let main = enemies[0];
@@ -1171,14 +1225,26 @@ function callsNow() {
   // Its roof over its core, as it leans.
   const roof = self.pos.y + (state.roofUp ?? 38) * Math.cos(self.angle);
   const over = enemies.find((c) => c.pos.y > roof + overBy && c.distance <= laserR);
-  const small = enemies.filter((c) => c.mass < smallKg);
+  const small = enemies.filter((c) => c.mass < smallKg && c.distance <= swarmR);
   const flying = small.filter((c) => c.pos.y > bombLow);
   if (over) calls.toplaser = `an enemy ${(over.pos.y - roof).toFixed(0)} m over its roof`;
   else if (flying.length >= swarmN) calls.toplaser = `${flying.length} small enemies in the air`;
-  if (main.mass >= cannonKg && main.distance <= cannonR) calls.cannon = `${(main.mass / 1000).toFixed(1)} t enemy ${main.distance.toFixed(0)} m off`;
+  if (main.mass >= cannonKg && main.distance <= cannonR) {
+    calls.cannon = `${(main.mass / 1000).toFixed(1)} t enemy ${main.distance.toFixed(0)} m off`;
+    // The cannon goes on the end of its roof toward it: from the middle, its line down to a target level with it ran
+    // through its own roof. It moves only once the enemy has been on the other side for `sideFor` s.
+    const sd = main.pos.x < self.pos.x ? -1 : 1;
+    const k = (state.sideOf ??= { cannon: sd, at: time });
+    if (sd === k.cannon) k.at = time;
+    else if (time - k.at > sideFor) {
+      k.cannon = sd;
+      k.at = time;
+      log(`cannon to its ${sd < 0 ? 'left' : 'right'} end: the enemy is that way`);
+    }
+  }
   // What the main enemy shoots with, read every 2 s: what points up at a bombing pass.
   const w = state.weapons;
-  if (w.id !== main.id || time - w.at > 2) {
+  if (main.live && (w.id !== main.id || time - w.at > 2)) {
     const list = scan(main.id, { of: ['gun', 'laser', 'cannon', 'lance'], acts: true });
     if (list) {
       w.id = main.id;
@@ -1211,21 +1277,26 @@ function wanted(calls) {
     const was = w.on;
     if (!w.on && call && time - w.since >= settle) w.on = true;
     if (w.on && !call && time - w.last >= keepFor) w.on = false;
-    let why = calls[m];
     let off = !w.on;
+    let held = '';
     if (!off && (m === 'toplaser' || m === 'cannon') && power < powerAt) {
       off = true;
-      why = `energy ${Math.round(100 * power)} percent`;
+      held = `energy ${Math.round(100 * power)} percent`;
     }
     if (!off && state.starved) {
       off = true;
-      why = 'repair comes first';
+      held = 'its repair comes first';
     }
     on[m] = !off;
-    if (w.on !== was) log(w.on ? `wants ${m}: ${why}` : `done with ${m}`);
+    if (w.on !== was) log(w.on ? `wants ${m}: ${calls[m]}` : `done with ${m}`);
+    if (held !== '' && w.held !== held) log(`holds off ${m}: ${held}`);
+    w.held = held;
   }
   return on;
 }
+
+/** Whether a module instance is wanted: its module is, and it is on the side its module is wanted on, if it has one. */
+const instOn = (i, on) => on[i.mod] && (i.side === undefined || i.side === (state.sideOf?.[i.mod] ?? i.side));
 
 /** Half a beat after each look: reads the fight, makes what it wants of its modules and sells what it does not. */
 function loadout() {
@@ -1250,7 +1321,7 @@ function loadout() {
   // What it no longer wants goes first, outermost first (the reverse of how it was made).
   const sell = [];
   for (const i of INST) {
-    if (on[i.mod] || !live[i.inst]) continue;
+    if (instOn(i, on) || !live[i.inst]) continue;
     const order = i.specs ? i.specs.map((s) => s.key) : [];
     const mine = live[i.inst].filter((p) => !busy.has(p.id) && !state.sold[p.id]);
     mine.sort((a, b) => order.indexOf(b.tags.find((t) => order.includes(t))) - order.indexOf(a.tags.find((t) => order.includes(t))));
@@ -1278,10 +1349,11 @@ function loadout() {
   let money = tank();
   let need = 0;
   const made = [];
+  let short = false;
   for (const mod of ['cannon', 'toplaser', 'bellyguns', 'sideguns']) {
-    if (!on[mod]) continue;
+    if (!on[mod] || short) continue;
     for (const i of INST) {
-      if (i.mod !== mod) continue;
+      if (i.mod !== mod || !instOn(i, on) || short) continue;
       const specs = specsOf(i);
       if (!specs) continue;
       for (const s of specs) {
@@ -1295,8 +1367,10 @@ function loadout() {
           else continue;
         }
         if (money < COST[spec.part]) {
+          // What it wants most waits for the juice: nothing less wanted takes it first.
           need += COST[spec.part];
-          continue;
+          short = true;
+          break;
         }
         const r = make(spec);
         orders--;
@@ -1309,7 +1383,12 @@ function loadout() {
           made.push(spec.part);
         } else if (r.why === 'tank short') need += r.needs ?? COST[spec.part];
         else if (r.why === 'busy' || r.why === 'too many orders this tick') break;
-        else if (r.why !== 'not touching' && !/being made/.test(r.why)) {
+        else if (r.why === 'not touching' && s === specs[0]) {
+          // What it goes on was shot off: it looks for another spot in a while.
+          i.specs = null;
+          i.bad = time;
+          break;
+        } else if (r.why !== 'not touching' && !/being made/.test(r.why)) {
           // Its spot is gone (shot off, or something in the way): it looks for another in a while.
           say(`cannot make ${i.inst} ${spec.part} at ${spec.x},${spec.y}: ${r.why}`);
           i.specs = null;
