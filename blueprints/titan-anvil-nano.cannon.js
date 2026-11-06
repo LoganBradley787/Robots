@@ -53,6 +53,7 @@ const early = param('early', 30, { min: 0, max: 1000 }); // m past `reach` at wh
 const linger = param('linger', 0.5, { min: 0, max: 10 }); // s without a target before it lets a charge drain
 const outside = (param('outside', 40, { min: 0, max: 90 }) * Math.PI) / 180; // degrees past the end of its swing a target is still pointed at
 const near = (param('near', 4, { min: 0, max: 30 }) * Math.PI) / 180; // degrees off a target a full charge is let go at
+const minClose = param('minClose', 20, { min: 0, max: 200 }); // m/s it takes a target to close at, at least, when it starts a charge
 const chargeTime = param('chargeTime', 6, { min: 0, max: 60 }); // s from empty to full (the cannon part)
 const remember = param('remember', 20, { min: 0, max: 120 }); // s a lost enemy is still aimed at, where it should be by now
 const coast = param('coast', 3, { min: 0, max: 30 }); // s its last speed is carried on before it is taken to have stopped
@@ -364,8 +365,11 @@ function aimTurret(name, powered) {
     const rx = best.c.pos.x - self.pos.x;
     const ry = best.c.pos.y - self.pos.y;
     const closing = -((best.c.vel.x - self.vel.x) * rx + (best.c.vel.y - self.vel.y) * ry) / Math.max(0.1, Math.hypot(rx, ry));
-    const soon = reach + early + Math.max(0, closing) * chargeTime;
-    set(name + '.cannon', 'fire', charged > 0 || (powered && l.distance <= soon) ? 1 : 0);
+    // At least `minClose` m/s: a target the radar lost has no speed to go by, and two Anvils close fast.
+    const soon = reach + early + Math.max(minClose, closing) * chargeTime;
+    // A target the radar lost (a jammer hides one past 150 m) can be anywhere: it charges anyway and holds it, ready
+    // for the moment it shows (its own sight sees through a jammer).
+    set(name + '.cannon', 'fire', charged > 0 || (powered && (l.distance <= soon || best.c.guess)) ? 1 : 0);
     return;
   }
   const enemy = side === SIGHT.enemy && gun.out.sight <= reach;

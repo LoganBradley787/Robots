@@ -155,9 +155,6 @@
   },
   {
    "id": "lasers",
-   "params": {
-    "reserve": 0.35
-   },
    "source": {
     "file": "titan-anvil-nano.lasers.js"
    }
