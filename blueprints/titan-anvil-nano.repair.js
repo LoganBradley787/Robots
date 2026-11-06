@@ -1037,6 +1037,9 @@ const bombUp = param('bombUp', 20, { min: 0, max: 1000 }); // guns and lasers po
 const sideFor = param('sideFor', 6, { min: 0, max: 60 }); // s an enemy is on the other side before the cannon moves to that end
 const memory = param('memory', 40, { min: 0, max: 600 }); // s it keeps an enemy in mind that its radar lost (a jammer hides one past 150 m)
 const powerAt = param('powerAt', 0.25, { min: 0, max: 1 }); // share of energy under which its lasers and cannon are sold
+const burnt = param('burnt', 3, { min: 1, max: 100 }); // parts of a module shot off within `burntIn` s that make it give the module up
+const burntIn = param('burntIn', 20, { min: 1, max: 300 }); // s
+const coolFor = param('coolFor', 40, { min: 0, max: 600 }); // s it gives it up for
 const loadOrders = param('loadOrders', 8, { min: 1, max: 16 }); // orders a half beat at most
 const miniOn = param('mini', 1, { min: 0, max: 1 }); // 0: it never makes itself into its mini shape
 const miniAt = param('miniAt', 0.45, { min: 0, max: 1 }); // share of its starting parts under which it does
@@ -1151,7 +1154,8 @@ function roofSpot(i, x, mod) {
 function floorSpot(x) {
   const occ = occupancy();
   const l = occ.low.get(x);
-  if (l === undefined) return null;
+  // Its floor there: a plate under the core's row (shot away, the column's lowest part was 40 cells up in the hull).
+  if (l === undefined || l >= state.c.y || occ.at.get(key(x, l))?.type !== 'armorplate') return null;
   const list = module('bellyguns', { x, y: l - 1 });
   if (!list) return undefined;
   if (list.length === 0) return null;
@@ -1309,6 +1313,20 @@ function loadout() {
   // What of its modules was lost or sold is forgotten: module() gives it back where it is wanted next.
   const gone = lost({ of: LOADOUT }) ?? [];
   if (gone.length > 0) forget(gone.map((p) => p.id));
+  // A module shot off as fast as it makes it (`burnt` parts in `burntIn` s) is given up on for `coolFor` s: made at
+  // 1 percent, each one died to the next hit and was made again, and it sold its batteries for them.
+  for (const p of gone) {
+    if (state.sold[p.id]) continue;
+    const i = INST.find((q) => p.tags.some((t) => t.startsWith(q.inst + '.')));
+    if (!i) continue;
+    i.shot = (i.shot ?? []).filter((t) => time - t < burntIn);
+    i.shot.push(time);
+    if (i.shot.length >= burnt && !(i.cool > time)) {
+      i.cool = time + coolFor;
+      i.shot = [];
+      log(`gives up on ${i.inst} (${i.mod}) for ${coolFor} s: shot off as fast as it is made`);
+    }
+  }
   const on = wanted(callsNow());
   // Its module parts by the instance they belong to (each made part's key tag is `<inst>.<something>`).
   const have = new Set();
@@ -1358,7 +1376,7 @@ function loadout() {
   for (const mod of ['cannon', 'toplaser', 'bellyguns', 'sideguns']) {
     if (!on[mod] || short) continue;
     for (const i of INST) {
-      if (i.mod !== mod || !instOn(i, on) || short) continue;
+      if (i.mod !== mod || !instOn(i, on) || short || i.cool > time) continue;
       const specs = specsOf(i);
       if (!specs) continue;
       for (const s of specs) {
