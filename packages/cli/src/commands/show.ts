@@ -1,4 +1,4 @@
-import { autoBindings, buildSeconds, defaultRegistry, keysScriptsRead, recipeStats, staticStats, formatIssues, rootPartId, toGrid, validateBlueprint, type Binding, type GridForm, type ScriptSpec } from '@robots/sim-core';
+import { autoBindings, buildSeconds, createCost, defaultRegistry, footprintOf, jobSeconds, worth, keysScriptsRead, recipeStats, staticStats, formatIssues, rootPartId, toGrid, validateBlueprint, type Binding, type GridForm, type ScriptSpec } from '@robots/sim-core';
 
 /** Human and AI readable summary: grid, legend, mass, static center of mass, and body structure. */
 export function showBlueprint(blueprint: unknown): { ok: boolean; text: string } {
@@ -38,6 +38,25 @@ export function showBlueprint(blueprint: unknown): { ok: boolean; text: string }
         })
         .filter((t) => t !== '');
       lines.push(`  ${r.name}: ${r.blueprint.parts.length} parts, ${s.mass.toFixed(1)} kg${costs.length > 0 ? `; ${costs.join('; ')}` : ' (no bay makes it)'}`);
+    }
+  }
+  // Nanotech: the layouts its scripts may make with module() and make(), and what making each whole takes.
+  if (bp.modules && bp.modules.length > 0) {
+    lines.push('modules (made by its scripts, part by part):');
+    for (const m of bp.modules) {
+      let juice = 0;
+      let seconds = 0;
+      for (const p of m.blueprint.parts) {
+        if (!registry.has(p.part)) continue;
+        const def = registry.get(p.part);
+        const cells = footprintOf(def, p.size);
+        juice += worth(def, cells);
+        seconds += jobSeconds(def, cells);
+      }
+      const mg = toGrid(m.blueprint, registry);
+      lines.push(`  ${m.name}: ${m.blueprint.parts.length} parts, worth ${juice.toFixed(1)}; made at 1 percent ${createCost(juice).toFixed(1)}, ${seconds.toFixed(1)} s one job at a time; anchor ${rootPartId(m.blueprint, registry) ?? 'none'}`);
+      for (const row of mg?.grid ?? []) lines.push(`    ${row}`);
+      for (const [token, e] of Object.entries(mg?.legend ?? {})) lines.push(`    ${token} = ${e.part} rot ${e.rot ?? 0}${e.tags ? ` tags ${e.tags.join(', ')}` : ''}`);
     }
   }
   // Mass spread over each part's cells (a big bay weighs along its whole footprint, M12).

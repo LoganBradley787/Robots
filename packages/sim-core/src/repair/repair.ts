@@ -1,8 +1,8 @@
 import { footprintOf } from '../parts/footprint';
-import { faceDir, opposite, rotateCell, rotateFace } from '../parts/faces';
+import { faceDir, isRotation, opposite, rotateCell, rotateFace } from '../parts/faces';
 import type { PartRegistry } from '../parts/registry';
-import type { Face } from '../parts/types';
-import { assembleParts, type AssemblyPart } from '../assembly/assemble';
+import type { Face, Rotation } from '../parts/types';
+import { assembleParts, rootPartId, type AssemblyPart } from '../assembly/assemble';
 import { newPart } from '../assembly/spawn';
 import type { PlacedPart } from '../blueprint/types';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
@@ -45,6 +45,10 @@ export interface RepairJob {
 export interface RepairState {
   tank: number;
   jobs: RepairJob[];
+  /** Nanotech: the parts `make()` added to its layout, so `build(id)` may make them again once lost. */
+  made?: Set<string>;
+  /** Nanotech: the number the next made part's id is tried at (`n1`, `n2`, ...). */
+  next?: number;
 }
 
 /** What repair needs of the world. */
@@ -68,16 +72,16 @@ export interface RepairHost {
 }
 
 /**
- * The one check on what a robot may make: a part of its own blueprint it has lost. Not one it let go (Logan: a launcher
- * cannot rebuild a missile in flight), and not a copy a bay made: those were never part of it. A piece that broke off
- * and woke is only what was placed as its own scope, not the robot it left, so a missile can remake its own warhead,
- * copy or not. Nothing else assumes this: everything past here takes a placed part, so a robot can one day make what
- * it never had by changing this check.
+ * What `build(id)` may make again: a part of the robot's remembered layout it has lost, either one it was spawned with
+ * or one it made (`make()`). Not one it let go (Logan: a launcher cannot rebuild a missile in flight), and not a copy a
+ * bay made: those were never part of it. A piece that broke off and woke is only what was placed as its own scope, not
+ * the robot it left, so a missile can remake its own warhead, copy or not. This is only about rebuilding by id:
+ * `make()` makes any part anywhere it connects (nanotech, Logan 2026-11-05).
  */
 function mayMake(robot: Robot, placed: PlacedPart, index: number): boolean {
   if (robot.parts.has(placed.id) || robot.letGo?.has(placed.id) === true) return false;
   if (robot.brokeFrom !== undefined) return robot.scope !== undefined && placed.tags[0] === robot.scope;
-  return index < (robot.firstCopy ?? Infinity);
+  return index < (robot.firstCopy ?? Infinity) || robot.repair?.made?.has(placed.id) === true;
 }
 
 /** A cell's number, for looking its neighbors up. */
@@ -124,12 +128,34 @@ function homeOf(registry: PartRegistry, robot: Robot, placed: PlacedPart): PartI
 }
 
 /**
+ * Why a placed part's cells are not free in the robot's layout, if so: a live part has one, or a job is making a part
+ * there (two parts in one cell would join wrong). `self` is the job asking, which holds its own cells.
+ */
+function claimed(host: RepairHost, robot: Robot, placed: PlacedPart, self?: RepairJob): string | undefined {
+  const live = cellsOfRobot(robot);
+  const cells = placedCells(host.registry, placed);
+  for (const c of cells) {
+    const there = live.get(cellKey(c.x, c.y));
+    if (there) return `cell ${c.x},${c.y} is taken by ${there.part.id}`;
+  }
+  for (const job of robot.repair?.jobs ?? []) {
+    if (job === self || job.placed === undefined) continue;
+    const held = new Set(placedCells(host.registry, job.placed).map((c) => cellKey(c.x, c.y)));
+    const c = cells.find((cell) => held.has(cellKey(cell.x, cell.y)));
+    if (c) return `cell ${c.x},${c.y} is being made (${job.part})`;
+  }
+  return undefined;
+}
+
+/**
  * The live part a placed part can go on right now, or why it cannot. It goes in the frame of what it attaches to, so a
  * part on a turned rotator or a piston's moving side comes back where that side is now. A cell must be empty in the
  * world: a ball a little smaller than a cell on each, as a bay checks its hollow, so anything there says no, a swung
  * turret of its own included.
  */
-function fit(host: RepairHost, robot: Robot, placed: PlacedPart): PartInstance | string {
+function fit(host: RepairHost, robot: Robot, placed: PlacedPart, self?: RepairJob): PartInstance | string {
+  const taken = claimed(host, robot, placed, self);
+  if (taken !== undefined) return taken;
   const home = homeOf(host.registry, robot, placed);
   if (!home) return 'not touching';
   const pose = host.pose(robot, home);
@@ -210,6 +236,196 @@ function heal(host: RepairHost, robot: Robot, id: string, upTo: number): Order {
   return { ok: true, seconds: seconds * gained, cost: healCost(worth(part.def, part.footprint), gained) };
 }
 
+/**
+ * What `make()` takes: a part, a cell and a turn in the robot's own grid, and what a blueprint entry may carry.
+ * `taken` is read and ignored, so a part from `module()` goes in as it is.
+ */
+const SPEC_KEYS = ['part', 'x', 'y', 'rot', 'tags', 'size', 'makes', 'auto', 'armed', 'taken'];
+
+/** A `make()` spec read into the part it would place (with no id yet), or what is wrong with it. */
+function readSpec(host: RepairHost, robot: Robot, raw: unknown): Omit<PlacedPart, 'id'> | string {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return "give it { part, x, y, rot }, like { part: 'laser', x: 3, y: 5, rot: 90 }";
+  const o = raw as Record<string, unknown>;
+  const extra = Object.keys(o).find((k) => !SPEC_KEYS.includes(k));
+  if (extra !== undefined) return `unknown field '${extra}' (expected ${SPEC_KEYS.join(', ')})`;
+  if (typeof o.part !== 'string' || !host.registry.has(o.part)) return `no such part '${String(o.part)}'`;
+  if (!Number.isInteger(o.x) || !Number.isInteger(o.y)) return 'x and y must be whole cells';
+  const rot = o.rot ?? 0;
+  if (!isRotation(rot)) return 'rot must be 0, 90, 180 or 270';
+  if (o.tags !== undefined && (!Array.isArray(o.tags) || !o.tags.every((t) => typeof t === 'string' && t !== ''))) return 'tags must be a list of words';
+  const def = host.registry.get(o.part);
+  const out: Omit<PlacedPart, 'id'> = { part: o.part, x: o.x as number, y: o.y as number, rot: rot as Rotation, tags: [...((o.tags as string[] | undefined) ?? [])] };
+  if (o.size !== undefined) {
+    const st = def.stretch;
+    if (!st) return `a ${o.part} does not stretch; leave out size`;
+    const ok = Array.isArray(o.size) && o.size.length === 2 && o.size.every((n) => Number.isInteger(n));
+    const [w, h] = ok ? (o.size as [number, number]) : [0, 0];
+    if (!ok || w < st.min[0] || w > st.max[0] || h < st.min[1] || h > st.max[1]) return `a ${o.part} is ${st.min[0]} to ${st.max[0]} wide and ${st.min[1]} to ${st.max[1]} tall`;
+    out.size = [w, h];
+  }
+  if (o.makes !== undefined) {
+    if (!def.fabricate) return `a ${o.part} builds nothing; leave out makes`;
+    if (!robot.blueprint.recipes?.some((r) => r.name === o.makes)) return `no recipe '${String(o.makes)}' (recipes: ${(robot.blueprint.recipes ?? []).map((r) => r.name).join(', ') || 'none'})`;
+    out.makes = o.makes as string;
+  }
+  if (o.auto === false) out.auto = false;
+  if (o.armed === true && def.arming === true) out.armed = true;
+  return out;
+}
+
+/** The first free made-part id: `n1`, `n2`, ... past any the layout or a job already holds. */
+function nextId(robot: Robot, r: RepairState): string {
+  const used = new Set(robot.blueprint.parts.map((p) => p.id));
+  for (const j of r.jobs) used.add(j.part);
+  let n = r.next ?? 1;
+  while (used.has(`n${n}`)) n++;
+  r.next = n + 1;
+  return `n${n}`;
+}
+
+type MakeAnswer = { ok: true; id?: string; seconds: number; cost: number } | { ok: false; why: string; needs?: number; has?: number };
+
+/**
+ * `make(spec)`, nanotech (Logan, 2026-11-05): any part, at any cell of the robot's grid it can go on now. Its cells
+ * must be free, it must attach to the living robot face to face, and nothing physical may be in the way: as a
+ * rebuilt part, paid and timed the same, so it lands at 1 percent health for `heal()` to finish. `dry` only answers
+ * whether it would start, and what it would cost (`canMake`).
+ */
+function make(host: RepairHost, robot: Robot, raw: unknown, dry: boolean): MakeAnswer {
+  const spec = readSpec(host, robot, raw);
+  if (typeof spec === 'string') return { ok: false, why: spec };
+  const def = host.registry.get(spec.part);
+  const probe: PlacedPart = { id: '', ...spec };
+  const home = fit(host, robot, probe);
+  if (typeof home === 'string') return { ok: false, why: home };
+  const cells = footprintOf(def, spec.size);
+  const cost = createCost(worth(def, cells));
+  const seconds = jobSeconds(def, cells);
+  const tank = robot.repair?.tank ?? 0;
+  if (tank < cost) return { ok: false, why: 'tank short', needs: cost, has: tank };
+  if (dry) return { ok: true, seconds, cost };
+  if ((robot.repair?.jobs.length ?? 0) >= jobsAtOnce(robot.parts.size)) return { ok: false, why: 'busy' };
+  const r = robot.repair as RepairState;
+  const id = nextId(robot, r);
+  const tags = [...spec.tags, id];
+  for (const t of def.defaultTags ?? []) if (!tags.includes(t)) tags.push(t);
+  const placed: PlacedPart = { ...spec, id, tags };
+  r.tank -= cost;
+  const ticks = ticksFor(seconds, host.dt);
+  startJob(robot, { kind: 'build', part: id, placed, home: home.id, left: ticks, ticks, paid: cost, to: 0, rate: 0 });
+  return { ok: true, id, seconds, cost };
+}
+
+/**
+ * `forget(ids)`: drops parts the robot no longer has from its remembered layout, so `lost()` stops listing them and
+ * `build(id)` cannot make them again (a snake of tiles sold off). Nothing is forgotten unless a script asks. A live
+ * part, or one a job is on, is kept. Answers the ids it dropped.
+ */
+function forget(robot: Robot, raw: unknown): string[] | string {
+  const ids = typeof raw === 'string' ? [raw] : raw;
+  if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) return 'forget(): give it a part id or a list of them';
+  const busy = new Set((robot.repair?.jobs ?? []).map((j) => j.part));
+  const drop = new Set((ids as string[]).filter((id) => !robot.parts.has(id) && !busy.has(id)));
+  if (drop.size === 0) return [];
+  const keep: PlacedPart[] = [];
+  const out: string[] = [];
+  let before = 0;
+  robot.blueprint.parts.forEach((p, i) => {
+    if (!drop.has(p.id)) return void keep.push(p);
+    out.push(p.id);
+    if (i < (robot.firstCopy ?? Infinity)) before++;
+  });
+  if (out.length === 0) return [];
+  robot.blueprint = { ...robot.blueprint, parts: keep };
+  // Bay copies are told apart by where they start in the layout: that moves up by what went before it.
+  if (robot.firstCopy !== undefined) robot.firstCopy -= before;
+  for (const id of out) {
+    robot.repair?.made?.delete(id);
+    robot.letGo?.delete(id);
+  }
+  return out;
+}
+
+/** One part of a module as `module()` hands it over: a spec `make()` takes as it is, and what is in its way. */
+interface ModulePart {
+  part: string;
+  x: number;
+  y: number;
+  rot: Rotation;
+  tags: string[];
+  size?: [number, number];
+  makes?: string;
+  auto?: false;
+  armed?: true;
+  /** A live part already on one of its cells. */
+  taken?: string;
+}
+
+/**
+ * `module(name, { x, y, rot })`: a module's parts turned by `rot` around its anchor (its core, else its first part in
+ * reading order, the top left) and moved so the anchor is on cell x, y. Each is tagged with the module's name. In an
+ * order that grows: the parts touching the robot first, then each attached to one before it, then any left. Nothing
+ * is made: the script makes what it wants of it, in any order.
+ */
+function moduleParts(host: RepairHost, robot: Robot, raw: unknown): ModulePart[] | string {
+  const args = Array.isArray(raw) ? (raw as unknown[]) : [];
+  const name = args[0];
+  const at = (typeof args[1] === 'object' && args[1] !== null ? args[1] : {}) as { x?: unknown; y?: unknown; rot?: unknown };
+  const modules = robot.blueprint.modules ?? [];
+  const m = modules.find((k) => k.name === name);
+  if (!m) return `module(): no module '${String(name)}' (modules: ${modules.map((k) => k.name).join(', ') || 'none'})`;
+  const x = at.x ?? 0;
+  const y = at.y ?? 0;
+  const rot = at.rot ?? 0;
+  if (!Number.isInteger(x) || !Number.isInteger(y)) return 'module(): x and y must be whole cells';
+  if (!isRotation(rot)) return 'module(): rot must be 0, 90, 180 or 270';
+  const bp = m.blueprint;
+  const anchor = bp.parts.find((p) => p.id === rootPartId(bp, host.registry));
+  if (!anchor) return [];
+  const parts: ModulePart[] = bp.parts.map((p) => {
+    const d = rotateCell({ x: p.x - anchor.x, y: p.y - anchor.y }, rot);
+    const out: ModulePart = { part: p.part, x: (x as number) + d.x, y: (y as number) + d.y, rot: ((p.rot + rot) % 360) as Rotation, tags: [m.name, ...p.tags.filter((t) => t !== p.id && t !== m.name)] };
+    if (p.size !== undefined) out.size = [...p.size];
+    if (p.makes !== undefined) out.makes = p.makes;
+    if (p.auto === false) out.auto = false;
+    if (p.armed === true) out.armed = true;
+    return out;
+  });
+  // Each part's cells, and which cell holds which part, to grow it face to face.
+  const cells = parts.map((p) => placedCells(host.registry, { id: '', ...p }));
+  const owner = new Map<number, number>();
+  cells.forEach((list, i) => list.forEach((c) => owner.set(cellKey(c.x, c.y), i)));
+  const live = cellsOfRobot(robot);
+  cells.forEach((list, i) => {
+    const hit = list.map((c) => live.get(cellKey(c.x, c.y))).find((t) => t !== undefined);
+    if (hit) (parts[i] as ModulePart).taken = hit.part.id;
+  });
+  const order: number[] = [];
+  const seen = new Uint8Array(parts.length);
+  parts.forEach((p, i) => {
+    if (p.taken === undefined && homeOf(host.registry, robot, { id: '', ...p })) {
+      seen[i] = 1;
+      order.push(i);
+    }
+  });
+  for (let k = 0; k < order.length; k++) {
+    for (const c of cells[order[k] as number] as ReturnType<typeof placedCells>) {
+      for (const f of c.faces) {
+        const d = faceDir(f);
+        const j = owner.get(cellKey(c.x + d.x, c.y + d.y));
+        if (j === undefined || seen[j]) continue;
+        if (!(cells[j] as ReturnType<typeof placedCells>).some((o) => o.x === c.x + d.x && o.y === c.y + d.y && o.faces.includes(opposite(f)))) continue;
+        seen[j] = 1;
+        order.push(j);
+      }
+    }
+  }
+  parts.forEach((_, i) => {
+    if (!seen[i]) order.push(i);
+  });
+  return order.map((i) => parts[i] as ModulePart);
+}
+
 /** Stops every job, or the one on part `id`. A build not finished hands back what it took; a heal keeps what it gained. */
 function stop(robot: Robot, id?: string): void {
   const r = robot.repair;
@@ -219,7 +435,7 @@ function stop(robot: Robot, id?: string): void {
 }
 
 function finishBuild(host: RepairHost, robot: Robot, job: RepairJob, placed: PlacedPart): void {
-  const home = fit(host, robot, placed);
+  const home = fit(host, robot, placed, job);
   if (typeof home === 'string') {
     (robot.repair as RepairState).tank += job.paid;
     host.events.push({ tick: host.tick, robot: robot.id, kind: 'repairFailed', part: job.part, why: home });
@@ -235,6 +451,11 @@ function finishBuild(host: RepairHost, robot: Robot, job: RepairJob, placed: Pla
   part.group = home.group;
   part.localX = home.localX + placed.x - home.x;
   part.localY = home.localY + placed.y - home.y;
+  // A made part joins the remembered layout, last, when it lands: a job stopped before then leaves no trace.
+  if (!robot.blueprint.parts.some((p) => p.id === placed.id)) {
+    robot.blueprint = { ...robot.blueprint, parts: [...robot.blueprint.parts, placed] };
+    ((robot.repair as RepairState).made ??= new Set()).add(placed.id);
+  }
   // `Robot.parts` stays in blueprint order: the part goes back in its place, not last.
   const parts: Robot['parts'] = new Map();
   for (const p of robot.blueprint.parts) {
@@ -446,6 +667,18 @@ export function repairCall(host: RepairHost, robot: Robot, op: string, text: str
       const list = spareParts(robot, arg);
       return typeof list === 'string' ? `!${list}` : JSON.stringify(list);
     }
+    case 'make':
+      return JSON.stringify(make(host, robot, args[0], false));
+    case 'canMake':
+      return JSON.stringify(make(host, robot, args[0], true));
+    case 'forget': {
+      const list = forget(robot, args[0]);
+      return typeof list === 'string' ? `!${list}` : JSON.stringify(list);
+    }
+    case 'module': {
+      const list = moduleParts(host, robot, arg);
+      return typeof list === 'string' ? `!${list}` : JSON.stringify(list);
+    }
     default:
       return 'null';
   }
@@ -501,6 +734,13 @@ export function hashRepairs(h: StateHasher, robots: readonly Robot[]): void {
       h.addInt(j.left);
       h.addF64(j.paid);
       h.addF64(j.to);
+    }
+    // Nanotech: only once a robot has made something, so robots that never do hash as before.
+    if (r.next !== undefined) {
+      h.addString('made');
+      h.addInt(r.next);
+      h.addInt(r.made?.size ?? 0);
+      for (const id of r.made ?? []) h.addString(id);
     }
   }
 }

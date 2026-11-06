@@ -89,6 +89,13 @@ Status: all decided (Q22 sensors decided 2026-09-25 for M8). Logan answered Q1, 
 ### Q25. A fried battery stays as a shell (decided by Logan, 2026-10-31)
 - Frying used to kill batteries, and batteries are often structure: cooked batteries cut `titan-mirage-r` in two, leaving the core in its ring of plates and the hull flying on frozen throttles. Logan: "Maybe they stay as a dead shell. The sprite gets replaced outside in with brown, and once it gets all the way inside and the entire battery is just brown, it no longer holds any charge." So a fuse burns out and stays: charge whole until then, lost then, same mass, still structure (`05`, A fuse burns out). Claude's call: burn and health are separate meters. Logan kept P a toggle at 3x, racked missiles on the pool, and a wreck's bays as they are.
 
+### Q26. Nanotech (decided by Logan, 2026-11-05)
+- Decision: repair may make any part type at any cell and turn, as long as the tank pays and it attaches to the living robot (`make()`). It is the repair mechanic with its one limit (a lost part of the blueprint, at its cell) taken out, not a new system: no mount points, no extra price for changing shape (scrap stays at full value), built part by part through the same jobs. Logan: "you can just repair anything that is anywhere, as long as it's connected to your robot."
+- Modules are a convenience for writing robots: ASCII layouts in the blueprint the validator checks, handed to scripts by `module()`. Scripts may also work out any shape themselves with plain `make()` calls (Logan's hole filler: make something exactly the shape of a hole).
+- The robot remembers every part it ever had, made or spawned, shot off or scrapped; a script may `forget()` parts it will not want back (Logan: why forget a laser you may want again; but a 2000-tile snake is not worth remembering).
+- A second core may be made; it never takes charge (takeover is later, Q1 stands).
+- Claude's calls: made parts are named `n1`, `n2`, ...; a made fab bay may make one of the blueprint's own recipes; the only size limit is juice, which only goes down.
+
 ## Open
 
 ### Q22. Sensors and targeting (decided 2026-09-25, M8)

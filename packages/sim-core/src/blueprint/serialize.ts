@@ -62,6 +62,15 @@ export function toFileJson(bp: Blueprint, registry: PartRegistry, opts: { inline
     for (const r of bp.recipes) Object.defineProperty(recipes, r.name, { value: toFileJson(r.blueprint, registry, opts), enumerable: true, writable: true, configurable: true });
     out.recipes = recipes;
   }
+  if (bp.modules && bp.modules.length > 0) {
+    const modules: Record<string, unknown> = {};
+    for (const m of bp.modules) {
+      // A module is only its layout: its name is its key.
+      const { format: _format, name: _name, ...layout } = toFileJson(m.blueprint, registry, opts);
+      Object.defineProperty(modules, m.name, { value: layout, enumerable: true, writable: true, configurable: true });
+    }
+    out.modules = modules;
+  }
   return out;
 }
 

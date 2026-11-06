@@ -118,4 +118,10 @@ export interface Blueprint {
   continuations: { x: number; y: number }[];
   /** M12: blueprints its fabricator bays make (`makes`), in file order. Absent when there are none. */
   recipes?: Recipe[];
+  /**
+   * Nanotech (2026-11-05): named layouts a script may read with `module(name, at)` and make part by part with `make()`.
+   * Only a convenience for whoever writes the robot: nothing in the sim places them, and a script may make any part
+   * anywhere without one. Each is a blueprint of parts alone (no core needed, no controls). Absent when there are none.
+   */
+  modules?: Recipe[];
 }
