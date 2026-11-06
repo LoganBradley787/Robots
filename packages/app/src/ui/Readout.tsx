@@ -1,7 +1,7 @@
 import type { Store } from './store';
 import { useStore } from './store';
 import type { AppState } from './appState';
-import { energyText, massText, positionText, reactorText, velocityText, type InspectView } from '../world/inspect';
+import { energyText, juiceText, massText, positionText, reactorText, velocityText, worthText, type InspectView } from '../world/inspect';
 
 export interface ReadoutActions {
   /** Opens or folds the live readout. Folded, the world keeps no trace. */
@@ -100,6 +100,16 @@ export function Readout({ store, actions }: { store: Store<AppState>; actions: R
           <span>
             <span class="lbl">mass</span> {massText(i.massKg)}
           </span>
+          {i.worth && (
+            <span title="What its parts are worth in juice whole, and what scrapping each would give back now (damage takes some away)">
+              <span class="lbl">worth</span> {worthText(i.worth)}
+            </span>
+          )}
+          {i.juice && (
+            <span title="Juice its repair script holds to build and heal with, and what its builds under way have taken. Held, in builds and its parts as they are add up to all it has.">
+              <span class="lbl">juice</span> {juiceText(i.juice)}
+            </span>
+          )}
         </div>
       )}
       <div class="rbody scroll">

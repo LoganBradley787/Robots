@@ -301,6 +301,37 @@ export function runRepairs(host: RepairHost): void {
   }
 }
 
+/**
+ * A robot's juice as the sandbox shows it (a readout, not a script call): what its tank holds, what its builds under
+ * way have taken from it, and what its parts are worth whole and as they are (what scrapping each would give now).
+ * Held, in builds and as they are add up to all the juice it has, which only goes down when a part takes damage.
+ * Parts its bays hold are not its own and are left out, as `own()` and `spare()` leave them out.
+ */
+export interface RobotJuice {
+  held: number;
+  building: number;
+  worth: number;
+  asIs: number;
+  /** Whether its script has given any repair order yet (`Robot.repair`). */
+  repairing: boolean;
+}
+
+export function juiceOf(robot: Robot): RobotJuice {
+  const sealed = partLists(robot).sealed;
+  let total = 0;
+  let asIs = 0;
+  for (const p of robot.parts.values()) {
+    if (sealed.has(p.id)) continue;
+    const juice = worth(p.def, p.footprint);
+    total += juice;
+    asIs += scrapGives(juice, Math.max(0, p.health) / p.def.health);
+  }
+  const r = robot.repair;
+  let building = 0;
+  for (const j of r?.jobs ?? []) if (j.kind === 'build') building += j.paid;
+  return { held: r?.tank ?? 0, building, worth: total, asIs, repairing: r !== undefined };
+}
+
 /** One lost part as a script reads it from `lost()`. */
 export interface LostPart {
   id: string;

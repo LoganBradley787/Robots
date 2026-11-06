@@ -685,6 +685,7 @@ export class WorldScreen {
     const s = sampleRobot(this.world, focus);
     const e = this.world.energy(focus.id);
     const rx = this.world.reactors(focus.id);
+    const juice = this.world.juice(focus.id);
     const at = focus.primaryCoreId !== undefined ? { x: s.coreX, y: s.coreY } : { x: s.comX, y: s.comY };
     const inspect = buildInspect({
       name: focus.name,
@@ -697,6 +698,7 @@ export class WorldScreen {
       ...(rx ? { reactor: rx } : {}),
       parts: s.parts,
       massKg: s.massKg,
+      ...(juice ? { juice } : {}),
     });
     const made = { robot: focus.id, tick, open: this.readoutOpen, held: heldNow, view, inspect };
     this.readoutAt = made;

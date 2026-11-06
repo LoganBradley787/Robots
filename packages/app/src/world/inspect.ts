@@ -26,6 +26,12 @@ export interface InspectView {
   reactor?: { power: number; load: number; heat: number };
   parts: number;
   massKg: number;
+  /**
+   * Its parts' worth in juice, whole and as they are (what scrapping each would give now), and, once its script has
+   * given a repair order, the juice it holds and what its builds under way have taken. Whole units.
+   */
+  worth?: { whole: number; asIs: number };
+  juice?: { held: number; building: number };
 }
 
 export interface InspectSource {
@@ -39,6 +45,8 @@ export interface InspectSource {
   reactor?: { power: number; load: number; heat: number };
   parts: number;
   massKg: number;
+  /** `World.juice`. */
+  juice?: { held: number; building: number; worth: number; asIs: number; repairing: boolean };
 }
 
 const tenth = (v: number): number => Math.round(v * 10) / 10;
@@ -58,7 +66,21 @@ export function buildInspect(src: InspectSource): InspectView {
     ...(src.reactor ? { reactor: { power: src.reactor.power, load: hundredth(src.reactor.load), heat: hundredth(src.reactor.heat) } } : {}),
     parts: src.parts,
     massKg: Math.round(src.massKg),
+    ...(src.juice ? { worth: { whole: Math.round(src.juice.worth), asIs: Math.round(src.juice.asIs) } } : {}),
+    ...(src.juice?.repairing ? { juice: { held: Math.floor(src.juice.held), building: Math.round(src.juice.building) } } : {}),
   };
+}
+
+const thousands = (v: number): string => v.toLocaleString('en-US');
+
+/** "3,400", or "3,400, 2,950 as they are" when damage took some. */
+export function worthText(w: { whole: number; asIs: number }): string {
+  return w.asIs === w.whole ? thousands(w.whole) : `${thousands(w.whole)}, ${thousands(w.asIs)} as they are`;
+}
+
+/** "120 held", "120 held, 30 in builds". */
+export function juiceText(j: { held: number; building: number }): string {
+  return `${thousands(j.held)} held${j.building > 0 ? `, ${thousands(j.building)} in builds` : ''}`;
 }
 
 /** "4.5 kW, load 0.72, heat 0". */
