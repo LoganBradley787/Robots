@@ -1,5 +1,8 @@
 // titan-anvil-nano's copy of cannon-turret.turrets.js: the same turrets, with their parts found by tag once and not every tick, and
-// asleep while it has none (its repair script makes them for a fight and sells them after). Below, as it was:
+// asleep while it has none (its repair script makes them for a fight and sells them after). Also (Logan, 2026-11-06:
+// "shouldn't we just try firing it in the correct direction"): an enemy core the radar lost (a jammer hides a titan
+// past 150 m) is still aimed at where it should be (`known`), and a charge starts as soon as the target will be in
+// reach by the time it is full, from how fast it closes (`early` plus closing speed times `chargeTime`). Below, as it was:
 // Charged gun turrets (M15): every placed `cannon-turret` or `lance-turret` on this robot charges, aims, and fires by
 // itself. A turret is a rotator carrying a cannon or a lance; its parts are tagged <turret>.rot and <turret>.cannon
 // (`pnpm sim place` names them), so this one script works with any number of turrets, whatever they are called.
@@ -44,10 +47,13 @@ const size = param('size', 0.6, { min: 0.05, max: 20 }); // m off the aim point 
 const patience = param('patience', 0.5, { min: 0, max: 1 }); // share of the hold after which any enemy on the sight will do
 const spare = param('spare', 0.25, { min: 0.05, max: 5 }); // s of hold left when it fires anyway (if the line is clear of ours)
 const clear = param('clear', 8, { min: 0, max: 50 }); // m: a friend's center this close to the line holds fire
-const reserve = param('reserve', 0.2, { min: 0, max: 1 }); // share of the robot's energy a charge must leave untouched
+const reserve = param('reserve', 0.05, { min: 0, max: 1 }); // share of the robot's energy a charge must leave untouched
 const cost = param('cost', 6000, { min: 0, max: 1000000 }); // J one charge takes (6000 cannon, 3000 lance)
 const early = param('early', 30, { min: 0, max: 1000 }); // m past `reach` at which it already starts charging
 const linger = param('linger', 0.5, { min: 0, max: 10 }); // s without a target before it lets a charge drain
+const chargeTime = param('chargeTime', 6, { min: 0, max: 60 }); // s from empty to full (the cannon part)
+const remember = param('remember', 20, { min: 0, max: 120 }); // s a lost enemy is still aimed at, where it should be by now
+const coast = param('coast', 3, { min: 0, max: 30 }); // s its last speed is carried on before it is taken to have stopped
 const repick = param('repick', 0.5, { min: 0, max: 5 }); // s between choosing which part to aim at
 const huge = param('huge', 600, { min: 10, max: 100000 }); // parts: a robot bigger than this is weighed only near its closest part
 const band = param('band', 6, { min: 0.5, max: 50 }); // m behind a huge robot's closest part that are weighed
@@ -212,6 +218,44 @@ function bestPart(target, from, carries) {
 }
 
 /** What one bolt of this gun carries: the `damage` param when set, else the gun's own, off its part's def. */
+/**
+ * Every enemy core the radar has shown, kept for `remember` s after it is lost (a jammer hides a titan past 150 m, and
+ * the pilot flies on at it all the same): a lost one is aimed at where it should be by now, its last speed carried
+ * on for `coast` s and then taken to have stopped. Once a tick for all the turrets. Each has `guess` when unseen.
+ */
+function known() {
+  if (state.knownFrame === frame) return state.known;
+  const mem = state.mem || (state.mem = {});
+  const out = [];
+  const seen = {};
+  for (const c of contacts) {
+    if (c.side !== 'enemy') continue;
+    seen[c.id] = true;
+    // Its core gone (a wreck now): nothing left to aim at.
+    if (!c.core) {
+      delete mem[c.id];
+      continue;
+    }
+    mem[c.id] = { id: c.id, x: c.pos.x, y: c.pos.y, vx: c.vel.x, vy: c.vel.y, mass: c.mass, parts: c.parts, t: time };
+    out.push(c);
+  }
+  for (const id in mem) {
+    const m = mem[id];
+    if (seen[m.id]) continue;
+    const age = time - m.t;
+    if (age > remember) {
+      delete mem[id];
+      continue;
+    }
+    const s = Math.min(age, coast);
+    const pos = { x: m.x + m.vx * s, y: m.y + m.vy * s };
+    out.push({ id: m.id, side: 'enemy', core: true, mass: m.mass, parts: m.parts, pos, vel: { x: 0, y: 0 }, distance: Math.hypot(pos.x - self.pos.x, pos.y - self.pos.y), guess: true });
+  }
+  state.knownFrame = frame;
+  state.known = out;
+  return out;
+}
+
 function boltDamage(gun) {
   return damage > 0 ? damage : gun.spec.cannon.damage;
 }
@@ -248,9 +292,9 @@ function aimTurret(name, powered) {
   // breaks and flies 2 s, so a friend is looked for all the way out, not only as far as the sight's first thing.
   const ours = side === SIGHT.own || side === SIGHT.friend || friendOnPath(from, aim, speed * 2);
   let best;
-  for (const c of contacts) {
+  for (const c of known()) {
     // Not missiles and drone bombs: a shot that takes seconds to charge is for the robot that sent them.
-    if (c.side !== 'enemy' || !c.core || c.distance > track || c.mass < light) continue;
+    if (c.distance > track || c.mass < light) continue;
     const l = lead(c.pos, c.vel, from);
     if (Math.abs(wrap(l.angle - rest)) > swing) continue;
     const d = l.distance - (c.id === st.id ? 20 : 0);
@@ -275,7 +319,9 @@ function aimTurret(name, powered) {
   }
   let l = best.l;
   let p;
-  if ((time - st.picked >= repick || st.part === undefined) && state.pickFrame !== frame) {
+  // A target it cannot see cannot be scanned: its core is aimed at, where it should be.
+  if (best.c.guess) st.part = undefined;
+  else if ((time - st.picked >= repick || st.part === undefined) && state.pickFrame !== frame) {
     state.pickFrame = frame;
     p = bestPart(best.c, from, boltDamage(gun));
     st.part = p && p.id;
@@ -298,7 +344,11 @@ function aimTurret(name, powered) {
   if (charged < 1) {
     // Under way: hold on to the end. Not started (or dead, or draining: holding does nothing then): start when the
     // robot can pay for a shot and the target is near enough to be in reach by the time it is full.
-    set(name + '.cannon', 'fire', charged > 0 || (powered && l.distance <= reach + early) ? 1 : 0);
+    const rx = best.c.pos.x - self.pos.x;
+    const ry = best.c.pos.y - self.pos.y;
+    const closing = -((best.c.vel.x - self.vel.x) * rx + (best.c.vel.y - self.vel.y) * ry) / Math.max(0.1, Math.hypot(rx, ry));
+    const soon = reach + early + Math.max(0, closing) * chargeTime;
+    set(name + '.cannon', 'fire', charged > 0 || (powered && l.distance <= soon) ? 1 : 0);
     return;
   }
   const enemy = side === SIGHT.enemy && gun.out.sight <= reach;

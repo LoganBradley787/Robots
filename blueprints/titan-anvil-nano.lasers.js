@@ -1,5 +1,7 @@
 // titan-anvil-nano's copy of nano-drone.lasers.js: the same turrets, with their parts found by tag once and not every tick, and
-// asleep while it has none (its repair script makes them for a fight and sells them after). Below, as it was:
+// asleep while it has none (its repair script makes them for a fight and sells them after). Also (Logan, 2026-11-06):
+// an enemy core the radar lost (a jammer hides a titan past 150 m) is still aimed at where it should be (`known`), so
+// the beam is on its line and burns as soon as the sight shows it. Below, as it was:
 // Laser turrets (M14): every placed `laser-turret` on this robot aims and burns by itself. A turret is a rotator
 // carrying a laser; its parts are tagged <turret>.rot and <turret>.laser (`pnpm sim place` names them), so this one
 // script works with any number of turrets, whatever they are called.
@@ -29,7 +31,9 @@ const light = param('light', 10, { min: 0, max: 1000 }); // kg: lighter targets 
 const closing = param('closing', 5, { min: 0, max: 500 }); // m/s: a light robot coming at us this fast is a threat
 const repick = param('repick', 0.3, { min: 0, max: 5 }); // s between choosing which part to aim at
 const clear = param('clear', 10, { min: 0, max: 50 }); // m: a friend's center this close to the line holds fire
-const reserve = param('reserve', 0.3, { min: 0, max: 1 }); // share of the robot's energy it never burns into
+const reserve = param('reserve', 0.1, { min: 0, max: 1 }); // share of the robot's energy it never burns into
+const remember = param('remember', 20, { min: 0, max: 120 }); // s a lost enemy is still aimed at, where it should be by now
+const coast = param('coast', 3, { min: 0, max: 30 }); // s its last speed is carried on before it is taken to have stopped
 const huge = param('huge', 600, { min: 10, max: 100000 }); // parts: a robot bigger than this is weighed only near its closest part
 const band = param('band', 4, { min: 0.5, max: 50 }); // m behind a huge robot's closest part that are weighed
 const most = param('most', 150, { min: 10, max: 2000 }); // parts of a huge robot weighed at most
@@ -190,6 +194,44 @@ function bestPart(target, from) {
   return best && best.p;
 }
 
+/**
+ * Every enemy core the radar has shown, kept for `remember` s after it is lost (a jammer hides a titan past 150 m, and
+ * the pilot flies on at it all the same): a lost one is aimed at where it should be by now, its last speed carried
+ * on for `coast` s and then taken to have stopped. Once a tick for all the turrets. Each has `guess` when unseen.
+ */
+function known() {
+  if (state.knownFrame === frame) return state.known;
+  const mem = state.mem || (state.mem = {});
+  const out = [];
+  const seen = {};
+  for (const c of contacts) {
+    if (c.side !== 'enemy') continue;
+    seen[c.id] = true;
+    // Its core gone (a wreck now): nothing left to aim at.
+    if (!c.core) {
+      delete mem[c.id];
+      continue;
+    }
+    mem[c.id] = { id: c.id, x: c.pos.x, y: c.pos.y, vx: c.vel.x, vy: c.vel.y, mass: c.mass, parts: c.parts, t: time };
+    out.push(c);
+  }
+  for (const id in mem) {
+    const m = mem[id];
+    if (seen[m.id]) continue;
+    const age = time - m.t;
+    if (age > remember) {
+      delete mem[id];
+      continue;
+    }
+    const s = Math.min(age, coast);
+    const pos = { x: m.x + m.vx * s, y: m.y + m.vy * s };
+    out.push({ id: m.id, side: 'enemy', core: true, mass: m.mass, parts: m.parts, pos, vel: { x: 0, y: 0 }, distance: Math.hypot(pos.x - self.pos.x, pos.y - self.pos.y), guess: true });
+  }
+  state.knownFrame = frame;
+  state.known = out;
+  return out;
+}
+
 /** Where to point to burn a point at `pos` moving at `vel` from `from`: a tick ahead of how it moves against us. */
 function point(pos, vel, from) {
   const px = pos.x + (vel.x - self.vel.x) * dt - from.x;
@@ -216,8 +258,8 @@ function aimTurret(name, charged) {
   // The barrel's end: the base cell's center plus a cell and a half along the aim.
   const from = { x: laser.pos.x + 1.5 * Math.cos(aim), y: laser.pos.y + 1.5 * Math.sin(aim) };
   let best;
-  for (const c of contacts) {
-    if (c.side !== 'enemy' || !c.core || c.distance > track || (st.skip[c.id] || 0) > time) continue;
+  for (const c of known()) {
+    if (c.distance > track || (st.skip[c.id] || 0) > time) continue;
     const l = point(c.pos, c.vel, from);
     if (Math.abs(wrap(l.angle - rest)) > swing) continue;
     // Threats first; keep the target it has unless something is much closer.
@@ -243,7 +285,9 @@ function aimTurret(name, charged) {
   let l = best.l;
   if (best.c.mass >= light) {
     let p;
-    if ((time - st.picked >= repick || st.part === undefined) && state.pickFrame !== frame) {
+    // A target it cannot see cannot be scanned: its core is aimed at, where it should be.
+    if (best.c.guess) st.part = undefined;
+    else if ((time - st.picked >= repick || st.part === undefined) && state.pickFrame !== frame) {
       state.pickFrame = frame;
       p = bestPart(best.c, from);
       st.part = p && p.id;
