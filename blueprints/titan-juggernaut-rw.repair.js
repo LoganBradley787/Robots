@@ -31,8 +31,14 @@ const quiet = param('quiet', 3, { min: 0, max: 30 }); // s since a region lost a
 const region = param('region', 10, { min: 1, max: 80 }); // cells to a side of a region
 const hurtAt = param('hurtAt', 0.7, { min: 0, max: 1 }); // share of a push bank under which it comes back even under fire
 const float = param('float', 60, { min: 0, max: 500 }); // juice it keeps in the tank ahead of need
-const alertR = param('alertR', 420, { min: 0, max: 2000 }); // m: an enemy core this near, it heals every tick
+// m: an enemy core this near, it heals every tick. Two of it closing on flat ground lose their nose lasers at 19.4 s
+// with the cores 440 m apart (each laser sits 77 m ahead of its core, and reaches 300): at 420 the first draft was
+// asleep through the only beam fight there is, and lost its laser like the r did (seed 1).
+const alertR = param('alertR', 700, { min: 0, max: 2000 });
 const beamR = param('beamR', 310, { min: 0, max: 1000 }); // m: how far an enemy beam reaches (a laser's range is 300)
+// m: an enemy core this near is scanned for its lasers: its laser up to 90 m ahead of its core, its beam's reach, and
+// what it burns up to 90 m ahead of this core.
+const scanR = param('scanR', 500, { min: 0, max: 2000 });
 const rayScans = param('rayScans', 2, { min: 0, max: 3 }); // enemies scanned for lasers a look, nearest first
 const frontR = param('frontR', 600, { min: 0, max: 2000 }); // m: the nearest enemy core within this is its front
 const frontAt = param('frontAt', 0.3, { min: -1, max: 1 }); // how square to the front a plate faces before it is not sold first
@@ -152,7 +158,7 @@ function raysNow() {
   let n = 0;
   for (const c of contacts) {
     if (n >= rayScans) break;
-    if (c.side !== 'enemy' || !c.core || c.distance > beamR + 60) continue;
+    if (c.side !== 'enemy' || !c.core || c.distance > scanR) continue;
     n++;
     const list = scan(c.id, { of: 'laser', acts: true });
     if (!list) continue;
