@@ -25,14 +25,16 @@
 //    float.
 // 5. The eyes: radars and the masts they stand on, sold for while it has one or none. The lasers aim at what the radars
 //    see: blind, they stand still.
-// 6. With what is over half the float: the cover over the keep out to `coverR`, worn plates there healed, reactors and
+// 6. Power: a lost reactor and the way to it, sold for while fewer than `minPower` stand.
+// 7. With what is over half the float: the cover over the keep out to `coverR`, worn plates there healed, reactors and
 //    anchors.
 // What it cannot pay for it sells for, keeping a `float` in the tank ahead of need (nothing can shoot the tank, and a well
 // dug fast is paid at once): plates that guard nothing first (the tops of the wing pillars over the bays), then wing
 // batteries down to `minDense` (its energy stayed full all fight), then the reactors past `chestReactors` furthest out
-// (it drew 4.5 kW of their 9.6, and the furthest stand where the enemy's darts sweep), then for the keep, the pods, a bay,
-// a laser or the last radar the wing slab under the bays as a sieve (holes that never join into a cut), and last
-// anything far from the core. Never what `spare` says would cut it in two.
+// (it drew 4.5 kW of their 9.6, and the furthest stand where the enemy's darts sweep), then the wing slab under the bays
+// as a sieve (holes that never join into a cut), then the wing's plates out past `coverR`. For the keep, the pods, a
+// laser, the last radar or power, it goes on to its reactors down to `minReactors` and then anything far from the core.
+// Never what `spare` says would cut it in two.
 
 const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
 const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks
@@ -47,6 +49,7 @@ const plateAt = param('plateAt', 0.9, { min: 0, max: 1 }); // share of health un
 const minDense = param('minDense', 60, { min: 0, max: 400 }); // dense batteries it keeps (it has 182)
 const chestReactors = param('chestReactors', 6, { min: 0, max: 8 }); // reactors it keeps when it sells for the float
 const minReactors = param('minReactors', 4, { min: 0, max: 8 }); // reactors it keeps when it sells its last
+const minPower = param('minPower', 3, { min: 0, max: 8 }); // reactors under which a lost one is sold for
 const keepRing = param('keepRing', 3, { min: 0, max: 20 }); // cells round the core it never sells, even last
 const routeMax = param('routeMax', 60, { min: 0, max: 500 }); // juice it pays on a way to a bay or a radar
 const needMax = param('needMax', 250, { min: 10, max: 2000 }); // juice of wants it sells for in one look
@@ -124,7 +127,7 @@ function setup() {
     }
     if (p.type === 'radar') radarX.add(q.x);
   }
-  KIT = all.filter((p) => p.type === 'fabbay' || p.type === 'radar').map((p) => p.id);
+  KIT = all.filter((p) => p.type === 'fabbay' || p.type === 'radar' || p.type === 'reactor').map((p) => p.id);
   SEATS = [];
   for (const p of all) {
     if (p.type !== 'rotator') continue;
@@ -164,13 +167,18 @@ function say(text) {
 }
 
 /**
- * The lost parts to make to reach a lost bay or radar from the living robot, nearest the robot first, as ids, or null:
- * through lost plates and batteries to one the robot touches now (`rim`, from `lost`). A bay stands on the three cells
- * under it; a radar on any side.
+ * The lost parts to make to reach a lost bay, radar or reactor from the living robot, nearest the robot first, as ids,
+ * or null: through lost plates and batteries to one the robot touches now (`rim`, from `lost`). A bay stands on the three
+ * cells under it; a radar on any side; a reactor, 3 by 3 from its own cell, on the row under it or a column beside it.
  */
 function route(b, live, rim) {
   if (rim.has(b.id)) return [b.id];
-  const start = b.type === 'fabbay' ? [[b.x - 1, b.y - 1], [b.x, b.y - 1], [b.x + 1, b.y - 1]] : SIDES.map(([dx, dy]) => [b.x + dx, b.y + dy]);
+  let start;
+  if (b.type === 'fabbay') start = [[b.x - 1, b.y - 1], [b.x, b.y - 1], [b.x + 1, b.y - 1]];
+  else if (b.type === 'reactor') {
+    start = [];
+    for (let k = 0; k < 3; k++) start.push([b.x + k, b.y - 1], [b.x - 1, b.y + k], [b.x + 3, b.y + k]);
+  } else start = SIDES.map(([dx, dy]) => [b.x + dx, b.y + dy]);
   const from = new Map();
   const queue = [];
   const step = (x, y, prev) => {
@@ -195,7 +203,7 @@ function route(b, live, rim) {
 }
 
 /** What the look wants made, most wanted first: `{ id, cost, why, hard }`. `rim`: the lost parts it touches, by id. */
-function wants(rim, live, eyes) {
+function wants(rim, live, eyes, power) {
   const list = [];
   const open = new Set();
   const add = (id, why, hard) => {
@@ -232,9 +240,16 @@ function wants(rim, live, eyes) {
     const path = route(b, live, rim);
     if (path) add(path[0], path.length > 1 ? 'way to radar' : 'radar', eyes <= 1);
   }
+  // Power: with fewer than `minPower` reactors a lost one is sold for, the nearest the core first. Stripped of the
+  // batteries round them by hand, all eight fell off with their bottom row, and it sat with 27 in the tank and nothing
+  // to build darts, pods or beams with.
+  for (const b of kit.filter((q) => q.type === 'reactor' && (power < minPower || calm(q.x, q.y))).sort((a, b) => near(a) - near(b))) {
+    const path = route(b, live, rim);
+    if (path) add(path[0], path.length > 1 ? 'way to reactor' : 'reactor', power < minPower);
+  }
   // 6: the cover out to `coverR` in calm regions, then the rest. Not lasers (see the top).
   for (const p of reach.filter((q) => q.type === 'armorplate' && near(q) <= coverR && calm(q.x, q.y)).sort((a, b) => near(a) - near(b))) add(p.id, 'cover', false);
-  for (const p of reach.filter((q) => (q.type === 'reactor' || q.type === 'grapple') && calm(q.x, q.y))) add(p.id, p.type, false);
+  for (const p of reach.filter((q) => q.type === 'grapple' && calm(q.x, q.y))) add(p.id, p.type, false);
   return list;
 }
 
@@ -270,7 +285,6 @@ function offers(short, hard, busy, live, at, most) {
     take(id, 150);
     reactors--;
   }
-  if (!hard) return out;
   // The wing slab as a sieve: a plate goes only with three sides or more filled, and only if each of its neighbors keeps
   // two sides or more.
   const sides = (x, y) => SIDES.reduce((n, [dx, dy]) => n + (at.has(key(x + dx, y + dy)) ? 1 : 0), 0);
@@ -282,6 +296,18 @@ function offers(short, hard, busy, live, at, most) {
     if (SIDES.some(([dx, dy]) => at.has(key(c.x + dx, c.y + dy)) && sides(c.x + dx, c.y + dy) - 1 < 2)) continue;
     take(id, 5);
     at.delete(key(c.x, c.y));
+  }
+  if (!hard) {
+    // For the float, last, the wing's plates out past `coverR`, the furthest first: a plate at the wing's end guards
+    // nothing a bay made with it does not do better. With nothing easier left it kept 27 in the tank and made nothing
+    // that was not the keep's.
+    for (const id of LAST) {
+      if (out.length >= most) break;
+      const b = BP.get(id);
+      if (b.type !== 'armorplate' || fromCore(b.x, b.y) <= coverR) break;
+      if (ok(id) && !out.some((s) => s.id === id)) take(id, 5);
+    }
+    return out;
   }
   if (got >= short) return out;
   // Last: its reactors past `minReactors`, the furthest first: 150 in one job, where a plate is 5, and jobs are what runs
@@ -306,6 +332,7 @@ function think() {
   const live = new Set();
   const at = new Set();
   let eyes = 0;
+  let power = 0;
   let corePart = null;
   const pods = new Set();
   for (const p of parts) {
@@ -313,6 +340,7 @@ function think() {
     const c = cellOf(p.id);
     at.add(key(c.x, c.y));
     if (p.type === 'radar') eyes++;
+    else if (p.type === 'reactor') power++;
     else if (p.type === 'core' && p.id === state.core) corePart = p;
     else if (isPod(p)) pods.add(p.id);
   }
@@ -332,7 +360,7 @@ function think() {
   for (const j of work.jobs) if (j.kind === 'scrap') money += state.due[j.part] ?? 0;
   const busy = new Set(work.jobs.map((j) => j.part));
   let free = work.free;
-  const wish = wants(rim, live, eyes).filter((w) => !busy.has(w.id));
+  const wish = wants(rim, live, eyes, power).filter((w) => !busy.has(w.id));
   const made = {};
   let need = 0;
   let hard = false;
