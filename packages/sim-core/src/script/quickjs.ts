@@ -107,8 +107,29 @@ export async function createQuickJsHost(variant: QuickJSSyncVariant): Promise<Sc
   };
 }
 
+/**
+ * Whether QuickJS can compile `source` as a script, without running it: the error text when it cannot. For another
+ * engine that must refuse exactly what QuickJS refuses (the CLI's V8 host hands such a script to QuickJS).
+ */
+export async function createQuickJsSyntaxCheck(variant: QuickJSSyncVariant): Promise<(source: string, name: string) => string | undefined> {
+  const module = await newQuickJSWASMModuleFromVariant(variant);
+  const runtime = module.newRuntime();
+  runtime.setMemoryLimit(DEFAULT_LIMITS.memoryBytes);
+  const ctx = runtime.newContext({ intrinsics: { ...DefaultIntrinsics, Date: false } });
+  return (source, name) => {
+    const r = ctx.evalCode(source, name, { compileOnly: true });
+    if (!r.error) {
+      r.value.dispose();
+      return undefined;
+    }
+    const err = dumpError(ctx, r.error);
+    r.error.dispose();
+    return `${err.name}: ${err.message}`;
+  };
+}
+
 /** `scan()` options as the prelude sends them: JSON text, at most 4 KB. */
-function readScanText(text: string): ScanOptions | string {
+export function readScanText(text: string): ScanOptions | string {
   if (text.length > 4096) return 'scan(): the options are too long (4 KB at most)';
   try {
     return readScanOptions(JSON.parse(text));
@@ -132,7 +153,7 @@ function safely(fn: () => void): boolean {
 }
 
 /** Param specs as the script declared them, keeping only well-formed numbers. */
-function readSpecs(text: string): Record<string, ParamSpec> {
+export function readSpecs(text: string): Record<string, ParamSpec> {
   const out: Record<string, ParamSpec> = {};
   let raw: unknown;
   try {
@@ -464,7 +485,7 @@ const MAX_LOG_CHARS = 300;
 const MAX_MARKS = 4;
 
 /** Checks the shape of a tick's output. Anything malformed is the script's error, never the host's. */
-function readResult(text: string): ScriptResult {
+export function readResult(text: string): ScriptResult {
   const bad: ScriptResult = { ok: false, error: { kind: 'throw', message: 'the script broke its own output (did it replace JSON or a built-in?)' } };
   let raw: unknown;
   try {

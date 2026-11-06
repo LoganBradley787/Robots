@@ -39,6 +39,8 @@ export interface MatchResult {
   report?: DuelReport;
   /** Why the duel did not run (a refused spawn spot, a broken blueprint). */
   error?: string;
+  /** Which engine ran the scripts, when it was not QuickJS from the start: `v8`, or QuickJS after V8 gave up and why. */
+  engine?: string;
 }
 
 export interface TournamentOptions {
@@ -56,6 +58,8 @@ export interface TournamentOptions {
   bounds?: Bounds | false;
   /** `--add` texts, passed as they are to every duel (speed checks too). */
   add?: readonly string[];
+  /** The script engine: QuickJS (the default, the browser's) or V8 (experimental, `v8Host.ts`). */
+  engine?: Engine;
 }
 
 export interface TournamentResult {
@@ -67,12 +71,15 @@ export interface TournamentResult {
   world?: string;
   bounds?: Bounds | false;
   add?: string[];
+  engine?: Engine;
   wallSeconds: number;
   speed: MatchResult[];
   matches: MatchResult[];
 }
 
-export type MatchRunner = (m: MatchSpec, opts: Pick<TournamentOptions, 'seconds' | 'world' | 'bounds' | 'add'>) => Promise<MatchResult>;
+export type MatchRunner = (m: MatchSpec, opts: Pick<TournamentOptions, 'seconds' | 'world' | 'bounds' | 'add' | 'engine'>) => Promise<MatchResult>;
+
+export type Engine = 'quickjs' | 'v8';
 
 /** `{ "titans": [ { "name": "titan-x", "y": 40 }, ... ] }`; `y` may be left out. */
 export function parseRoster(raw: unknown): Titan[] {
@@ -119,6 +126,7 @@ export const childDuel: MatchRunner = (m, opts) => {
   for (const add of opts.add ?? []) args.push('--add', add);
   if (m.a.y !== undefined) args.push('--ya', String(m.a.y));
   if (m.b.y !== undefined) args.push('--yb', String(m.b.y));
+  if (opts.engine !== undefined) args.push('--engine', opts.engine);
   const started = performance.now();
   return new Promise((done) => {
     const finish = (rest: Pick<MatchResult, 'report' | 'error'>): void => done({ kind: m.kind, a: m.a.name, b: m.b.name, seed: m.seed, wallSeconds: (performance.now() - started) / 1000, ...rest });
@@ -193,6 +201,7 @@ export async function runTournament(titans: readonly Titan[], opts: TournamentOp
     ...(opts.world !== undefined ? { world: opts.world } : {}),
     ...(opts.bounds !== undefined ? { bounds: opts.bounds } : {}),
     ...(opts.add !== undefined && opts.add.length > 0 ? { add: [...opts.add] } : {}),
+    ...(opts.engine !== undefined ? { engine: opts.engine } : {}),
     wallSeconds: (performance.now() - started) / 1000,
     speed,
     matches,
@@ -312,7 +321,7 @@ export function formatResults(result: TournamentResult): string {
   const lines = [
     '# Tournament results',
     '',
-    `${names.length} titans, seeds ${result.seeds.join(', ')}, up to ${result.seconds} s a match, ${result.matches.length} matches${result.only !== undefined ? ` (only those with ${result.only})` : ''}, ${result.jobs} at once${result.world !== undefined ? `, on ${result.world}` : ''}${result.add !== undefined ? `, with robots added (${result.add.map((a) => `--add ${a}`).join(' ')})` : ''}. Took ${result.wallSeconds.toFixed(0)} s.`,
+    `${names.length} titans, seeds ${result.seeds.join(', ')}, up to ${result.seconds} s a match, ${result.matches.length} matches${result.only !== undefined ? ` (only those with ${result.only})` : ''}, ${result.jobs} at once${result.world !== undefined ? `, on ${result.world}` : ''}${result.add !== undefined ? `, with robots added (${result.add.map((a) => `--add ${a}`).join(' ')})` : ''}${result.engine === 'v8' ? `, scripts on V8 (experimental; ${[...result.speed, ...result.matches].filter((m) => m.engine !== 'v8').length} duels fell back to QuickJS)` : ''}. Took ${result.wallSeconds.toFixed(0)} s.`,
     '',
     '## Ranking',
     '',

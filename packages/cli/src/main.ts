@@ -17,10 +17,11 @@ import { parseTeam } from './spawnSpec';
 import { parseDrop } from './drops';
 import { flagProblem } from './flags';
 import { bench, BENCH_SCENES, formatBench, type BenchScene } from './commands/bench';
-import { duel, formatDuel, parseAdd, SpawnRefused, type Bounds, type DuelAdd, type DuelEntry } from './commands/duel';
+import { duel, DuelStopped, formatDuel, parseAdd, SpawnRefused, type Bounds, type DuelAdd, type DuelEntry, type DuelReport } from './commands/duel';
+import { createV8Host } from './v8Host';
 import { cachedDuels } from './commands/duelCache';
 import { defaultWorkers, DuelPool } from './duelPool';
-import { formatResults, parseRoster, rankingTable, runTournament, speedTable } from './commands/tournament';
+import { formatResults, parseRoster, rankingTable, runTournament, speedTable, type Engine } from './commands/tournament';
 import { compareTickHashes, formatTickHashes, HASH_SCENES, readTickHashes, sceneReplay, tickHashes, type HashScene, type TickHashes } from './commands/hashes';
 
 const USAGE = `robots sim <command> <blueprint> [flags]
@@ -66,7 +67,7 @@ commands
                      print the blueprint flipped left to right (x becomes axis - x; the default axis keeps it
                      in place). --save works as for place
   duel <a> <b> [--ya <m>] [--yb <m>] [--seed <n>] [--seconds <n>] [--world <path>] [--bounds <x>,<y>] [--no-smoke-jam]
-                     [--add <bp>@<x>[,<y>][,team=<a|b|0|1>][,at=<s>][,flip=<0|1>]] [--json]
+                     [--add <bp>@<x>[,<y>][,team=<a|b|0|1>][,at=<s>][,flip=<0|1>]] [--engine quickjs|v8] [--json]
                      a match between two robots that run themselves (the rules: tournaments/README.md), in
                      worlds/arena.json: <a> with its main core at x -400 on team 0, <b> at x 400 on team 1 and
                      flipped, every script on, no keys. --ya and --yb are the main cores' heights (default: on
@@ -84,6 +85,10 @@ commands
                      main robots, so they are not robots 1 and 2. Repeat it for more. Added robots never
                      decide the match and are left out of the sides' counts; the report lists each:
                      --add enemy-gun-drone@-700,30,team=b,at=60
+                     --engine v8 (experimental, also for tournament) runs the scripts on Node's V8 instead of
+                     QuickJS, with QuickJS's own libm; a duel where a script throws or hangs is run again on
+                     QuickJS. Not proven to match QuickJS: a script near its budget, memory or stack limit can
+                     end differently (packages/cli/src/v8Host.ts)
   tournament <roster.json> [--seeds 1,2,3] [--seconds 240] [--workers <n>] [--out <dir>] [--only <name>]
                      [--world <path>] [--bounds <x>,<y>] [--speed-seconds <n>] [--add <as for duel>] [--fresh]
                      every pair of the roster's titans ({ "titans": [{ "name": "titan-x", "y": 40 }] }, y
@@ -358,8 +363,26 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
   const bounds = boundsFlag(flags);
   if (bounds === null) return 2;
   const add = addFlags(adds);
+  const engine = engineFlag(flags);
+  if (engine === null) return 2;
   try {
-    const r = await duel(entry(aArg, 'ya'), entry(bArg, 'yb'), { seed: seedFlag(flags), seconds, ...(flags.has('world') ? { file: loadWorld(flags) } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(add.length > 0 ? { add } : {}) });
+    const opts = { seed: seedFlag(flags), seconds, ...(flags.has('world') ? { file: loadWorld(flags) } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(add.length > 0 ? { add } : {}) };
+    const a = entry(aArg, 'ya');
+    const b = entry(bArg, 'yb');
+    let r: DuelReport | undefined;
+    if (engine === 'v8') {
+      const v8 = await createV8Host();
+      try {
+        r = await duel(a, b, { ...opts, stop: () => v8.unsure, world: { scripts: v8 } });
+      } catch (e) {
+        if (!(e instanceof DuelStopped)) throw e;
+      }
+      if (v8.unsure !== undefined) {
+        console.error(`V8 gave up (${v8.unsure}): running the duel again on QuickJS`);
+        r = undefined;
+      }
+    }
+    r ??= await duel(a, b, opts);
     console.log(flags.has('json') ? JSON.stringify(r) : formatDuel(r));
     return 0;
   } catch (e) {
@@ -369,6 +392,14 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
     }
     throw e;
   }
+}
+
+/** `--engine quickjs|v8`: QuickJS when absent, null (after saying why) when it is neither. */
+function engineFlag(flags: Map<string, string>): Engine | undefined | null {
+  const raw = flags.get('engine');
+  if (raw === undefined || raw === 'quickjs' || raw === 'v8') return raw;
+  console.error(`--engine must be quickjs or v8, got ${raw}`);
+  return null;
 }
 
 /** `--bounds 1000,250` (how far to either side, how high), or `--bounds off`. Undefined without the flag, null when it cannot be read. */
@@ -422,7 +453,9 @@ async function tournamentCommand(positional: string[], flags: Map<string, string
   // Checked here so a bad one stops the run before any duel; every duel gets the same text.
   addFlags(adds);
   const out = flags.has('out') ? resolveUserPath(flags.get('out') ?? '') : resolve(REPO_ROOT, 'tournaments/out');
-  const opts = { seeds, seconds, jobs, ...(speedSeconds !== undefined ? { speedSeconds } : {}), ...(only !== undefined ? { only } : {}), ...(world !== undefined ? { world } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(adds.length > 0 ? { add: [...adds] } : {}) };
+  const engine = engineFlag(flags);
+  if (engine === null) return 2;
+  const opts = { seeds, seconds, jobs, ...(engine !== undefined ? { engine } : {}), ...(speedSeconds !== undefined ? { speedSeconds } : {}), ...(only !== undefined ? { only } : {}), ...(world !== undefined ? { world } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(adds.length > 0 ? { add: [...adds] } : {}) };
   const pool = new DuelPool(jobs);
   let result;
   try {
