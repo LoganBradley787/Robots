@@ -130,7 +130,9 @@ const isLift = (p) => p.type === 'booster' && (p.tags[0] === 'la' || p.tags[0] =
 // What it makes for a fight and sells after (`loadout`): parts of these modules are its own to make and to sell, so the
 // rest of repair leaves them alone, and what of them is lost is forgotten (`module()` gives it back on demand).
 const LOADOUT = ['toplaser', 'cannon', 'bellyguns', 'sideguns'];
-const isLoadout = (p) => p.tags.some((t) => LOADOUT.includes(t));
+// And its shield plates (see shield): made, healed and forgotten by the shield alone.
+const NANO_TAGS = [...LOADOUT, 'shield'];
+const isLoadout = (p) => p.tags.some((t) => NANO_TAGS.includes(t));
 // What it never sheds to get up: what it is for, and what makes it fly.
 const NEVER_SHED = new Set(['core', 'reactor', 'laser', 'piston', 'rotator', 'decoupler', 'booster']);
 // A booster pushes 400 N at full throttle (booster.json).
@@ -1040,6 +1042,10 @@ const powerAt = param('powerAt', 0.25, { min: 0, max: 1 }); // share of energy u
 const burnt = param('burnt', 3, { min: 1, max: 100 }); // parts of a module shot off within `burntIn` s that make it give the module up
 const burntIn = param('burntIn', 20, { min: 1, max: 300 }); // s
 const coolFor = param('coolFor', 40, { min: 0, max: 600 }); // s it gives it up for
+const shieldOn = param('shield', 1, { min: 0, max: 1 }); // 0: no shield (see shield)
+const shieldR = param('shieldR', 450, { min: 0, max: 2000 }); // m: an enemy core this near makes the face toward it its front
+const shieldMakes = param('shieldMakes', 8, { min: 0, max: 16 }); // plates it makes a half beat at most
+const shieldHeal = param('shieldHeal', 0.7, { min: 0, max: 1 }); // share of full under which a plate on that face is healed
 const loadOrders = param('loadOrders', 8, { min: 1, max: 16 }); // orders a half beat at most
 const miniOn = param('mini', 1, { min: 0, max: 1 }); // 0: it never makes itself into its mini shape
 const miniAt = param('miniAt', 0.45, { min: 0, max: 1 }); // share of its starting parts under which it does
@@ -1304,14 +1310,117 @@ function wanted(calls) {
   return on;
 }
 
+/**
+ * The shield (Logan's long duels, 2026-11-06): two Anvils chasing each other in a line 100 to 500 m apart, the one in
+ * front of the other's guns took 600 to 1900 shells a minute and lost 60 to 200 boosters a minute through holes in its
+ * wall, while rw's repair waits for a region to be calm 3 s before it puts a plate back. On the face toward the enemy
+ * (within `shieldR`), each row (or column) whose outermost part is not armor gets a plate in front of it, made
+ * anywhere it fits and not only where one was (a lost wall plate there is built again by id), under fire or not; and
+ * the plates on that face under `shieldHeal` of full are healed to full first. Never in front of a gun or a module, and
+ * never past the lift it has room for. Returns the orders left.
+ */
+function shield(gone, orders) {
+  const f = state.front;
+  if (shieldOn < 1 || !f || f.d > shieldR || (state.mini && !state.mini.done) || orders <= 0) return orders;
+  const work = jobs();
+  let free = work.free;
+  if (free <= 0) return orders;
+  const busy = new Set(work.jobs.map((j) => j.part));
+  const flat = Math.abs(f.x) >= Math.abs(f.y);
+  const sd = flat ? Math.sign(f.x) : Math.sign(f.y);
+  // The outermost live cell of each row (or column) on that face, and what fills it.
+  const outer = new Map();
+  const at = new Set();
+  for (const p of parts) {
+    for (const c of cellsOfPart(p)) {
+      at.add(key(c.x, c.y));
+      const line = flat ? c.y : c.x;
+      const along = (flat ? c.x : c.y) * sd;
+      const o = outer.get(line);
+      if (!o || along > o.along) outer.set(line, { along, c, p });
+    }
+  }
+  for (const j of work.jobs) {
+    const c = /@/.test(j.part) ? cellOf(j.part) : MADE.get(j.part);
+    if (c) at.add(key(c.x, c.y));
+  }
+  // Lost plates further out than what is there now: its wall, built again by id.
+  const back = new Map();
+  for (const p of gone) {
+    if (p.type !== 'armorplate' || !p.touching || busy.has(p.id) || isLoadout(p)) continue;
+    const line = flat ? p.y : p.x;
+    const o = outer.get(line);
+    if (o && (flat ? p.x : p.y) * sd > o.along && !at.has(key(p.x, p.y))) back.set(line, p);
+  }
+  let money = tank();
+  let room = liftKg() / liftMargin - self.mass;
+  const kg = MASS.armorplate ?? 20;
+  let made = 0;
+  let need = 0;
+  const plates = [];
+  // The middle rows first: that is where its boosters are.
+  const lines = [...outer.keys()].sort((a, b) => Math.abs(a - (flat ? state.mid.y : state.mid.x)) - Math.abs(b - (flat ? state.mid.y : state.mid.x)));
+  for (const line of lines) {
+    const o = outer.get(line);
+    if (o.p.type === 'armorplate') {
+      plates.push(o.p.id);
+      continue;
+    }
+    if (o.p.type === 'gun' || o.p.type === 'core' || isLoadout(o.p)) continue;
+    if (made >= shieldMakes || free <= 0 || orders <= 0 || room < kg) continue;
+    const was = back.get(line);
+    const spec = was ? null : { part: 'armorplate', x: flat ? o.c.x + sd : o.c.x, y: flat ? o.c.y : o.c.y + sd, tags: ['shield'] };
+    const cost = was ? was.create : (COST.armorplate ?? 2.6);
+    if (money < cost) {
+      need += cost;
+      continue;
+    }
+    const r = was ? build(was.id) : make(spec);
+    orders--;
+    if (r.ok) {
+      if (!was) MADE.set(r.id, { x: spec.x, y: spec.y });
+      state.fresh[was ? was.id : r.id] = true;
+      money -= r.cost;
+      room -= kg;
+      free--;
+      made++;
+    } else if (r.why === 'too many orders this tick' || r.why === 'busy') break;
+  }
+  // Its plates on that face, healed to full when worn: most worn first, with what is over the float.
+  let healed = 0;
+  if (plates.length > 0 && free > 0 && orders > 0) {
+    const worn = (own({ of: plates.slice(0, 200) }) ?? []).filter((q) => q.health < shieldHeal * q.maxHealth && !busy.has(q.id));
+    worn.sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
+    for (const q of worn) {
+      if (free <= 0 || orders <= 0) break;
+      if (money - float < q.heal) {
+        need += q.heal;
+        continue;
+      }
+      orders--;
+      if (heal(q.id).ok) {
+        money -= q.heal;
+        free--;
+        healed++;
+      }
+    }
+  }
+  state.shieldNeed = need;
+  if (made + healed > 0) say(`shield on its ${faceName(f)} face: ${made} plates made, ${healed} healed, tank ${money.toFixed(1)}`);
+  return orders;
+}
+
 /** Whether a module instance is wanted: its module is, and it is on the side its module is wanted on, if it has one. */
 const instOn = (i, on) => on[i.mod] && (i.side === undefined || i.side === (state.sideOf?.[i.mod] ?? i.side));
 
 /** Half a beat after each look: reads the fight, makes what it wants of its modules and sells what it does not. */
 function loadout() {
   if (nanoOn < 1) return;
-  // What of its modules was lost or sold is forgotten: module() gives it back where it is wanted next.
-  const gone = lost({ of: LOADOUT }) ?? [];
+  const lostNow = lost() ?? [];
+  let orders = loadOrders;
+  orders = shield(lostNow, orders);
+  // What of its modules (and its shield) was lost or sold is forgotten: module() gives it back where it is wanted next.
+  const gone = lostNow.filter(isLoadout);
   if (gone.length > 0) forget(gone.map((p) => p.id));
   // A module shot off as fast as it makes it (`burnt` parts in `burntIn` s) is given up on for `coolFor` s: made at
   // 1 percent, each one died to the next hit and was made again, and it sold its batteries for them.
@@ -1340,7 +1449,6 @@ function loadout() {
   const work = jobs();
   let free = work.free;
   const busy = new Set(work.jobs.map((j) => j.part));
-  let orders = loadOrders;
   // What it no longer wants goes first, outermost first (the reverse of how it was made).
   const sell = [];
   for (const i of INST) {
@@ -1421,7 +1529,7 @@ function loadout() {
       }
     }
   }
-  state.loadNeed = need;
+  state.loadNeed = need + (state.shieldNeed ?? 0);
   if (made.length > 0) say(`made ${made.length}: ${made.join(' ')}, tank ${money.toFixed(1)}`);
 }
 
