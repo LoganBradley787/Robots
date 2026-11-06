@@ -6,10 +6,10 @@ import { createQuickJsHost, parseWorldFile, type ScriptHost } from '@robots/sim-
 import { createV8Host } from './v8Host';
 import { loadBlueprintFile, readJson, resolveUserPath } from './blueprintFiles';
 import { duel, parseAdd, type DuelEntry } from './commands/duel';
-import type { MatchResult, MatchRunner, MatchSpec, TournamentOptions } from './commands/tournament';
+import type { MatchOptions, MatchResult, MatchRunner, MatchSpec } from './commands/tournament';
 
-/** What a duel reads besides its two robots: the same as `childDuel` passes on the command line. */
-export type MatchOptions = Pick<TournamentOptions, 'seconds' | 'world' | 'bounds' | 'add' | 'engine'>;
+/** What a duel reads besides its two robots: the same as `childDuel` passes on the command line (and `trace`). */
+export type { MatchOptions };
 
 /** Workers when `--workers` is not given: a few, never every core (the laptop is shared, and 6 at once gave only about 2x). */
 export function defaultWorkers(cores: number = availableParallelism()): number {
@@ -21,12 +21,17 @@ export function defaultWorkers(cores: number = availableParallelism()): number {
  * reads it (`childDuel` runs that command), so a worker's result is the command's. Every duel gets a QuickJS module
  * of its own, as a process of its own would: nothing a script did in one duel (the wasm stack it used up) reaches the
  * next. `host` replaces it (tests). With `engine: 'v8'` the scripts run on V8 (`v8Host.ts`), and a duel V8 cannot be
- * sure of is run again on QuickJS. `beat` is called every tick (the pool's heartbeat).
+ * sure of is run again on QuickJS. `beat` is called every tick (the pool's heartbeat). With `trace` the result has the
+ * state hash after every tick (`tickHashes`, for the spot check).
  */
 export async function duelHere(m: MatchSpec, opts: MatchOptions, host?: ScriptHost, beat?: () => void): Promise<MatchResult> {
   const started = performance.now();
-  const done = (rest: Pick<MatchResult, 'report' | 'error' | 'engine'>): MatchResult => ({ kind: m.kind, a: m.a.name, b: m.b.name, seed: m.seed, wallSeconds: (performance.now() - started) / 1000, ...rest });
-  const once = async (scripts: ScriptHost, stop: () => string | undefined): Promise<Pick<MatchResult, 'report' | 'error'>> => {
+  let trace: string[] | undefined;
+  const done = (rest: Pick<MatchResult, 'report' | 'error' | 'engine'>): MatchResult => ({ kind: m.kind, a: m.a.name, b: m.b.name, seed: m.seed, wallSeconds: (performance.now() - started) / 1000, ...rest, ...(trace ? { tickHashes: trace } : {}) });
+  const once = async (scripts: ScriptHost, check: () => string | undefined): Promise<Pick<MatchResult, 'report' | 'error'>> => {
+    const hashes: string[] | undefined = opts.trace === true ? [] : undefined;
+    trace = hashes;
+    const stop = (world: { hash(): string }): string | undefined => (hashes?.push(world.hash()), check());
     try {
       const entry = (t: MatchSpec['a']): DuelEntry => ({ name: basename(t.name, '.json'), raw: loadBlueprintFile(t.name), ...(t.y !== undefined ? { y: t.y } : {}) });
       const add = (opts.add ?? []).map((text) => {
@@ -115,7 +120,7 @@ export class DuelPool {
   readonly run: MatchRunner = (m, opts) =>
     new Promise((done) => {
       if (this.closed) throw new Error('the duel pool is closed');
-      this.queue.push({ job: { id: this.nextId++, m, opts: { seconds: opts.seconds, ...(opts.world !== undefined ? { world: opts.world } : {}), ...(opts.bounds !== undefined ? { bounds: opts.bounds } : {}), ...(opts.add !== undefined ? { add: [...opts.add] } : {}), ...(opts.engine !== undefined ? { engine: opts.engine } : {}) } }, done });
+      this.queue.push({ job: { id: this.nextId++, m, opts: { seconds: opts.seconds, ...(opts.world !== undefined ? { world: opts.world } : {}), ...(opts.bounds !== undefined ? { bounds: opts.bounds } : {}), ...(opts.add !== undefined ? { add: [...opts.add] } : {}), ...(opts.engine !== undefined ? { engine: opts.engine } : {}), ...(opts.trace === true ? { trace: true } : {}) } }, done });
       this.pump();
     });
 

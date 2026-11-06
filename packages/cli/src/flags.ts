@@ -21,7 +21,7 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   bench: ['n', 'seconds', 'json'],
   hashes: ['seconds', 'save', 'against', 'engine'],
   duel: ['ya', 'yb', 'seed', 'seconds', 'world', 'bounds', 'no-smoke-jam', 'add', 'engine', 'json'],
-  tournament: ['seeds', 'seconds', 'workers', 'jobs', 'out', 'only', 'world', 'bounds', 'speed-seconds', 'add', 'engine', 'fresh'],
+  tournament: ['seeds', 'seconds', 'workers', 'jobs', 'out', 'only', 'world', 'bounds', 'speed-seconds', 'add', 'engine', 'check-every', 'fresh'],
 };
 
 const dashed = (names: readonly string[]): string => (names.length === 0 ? 'no flags' : names.map((n) => `--${n}`).join(', '));

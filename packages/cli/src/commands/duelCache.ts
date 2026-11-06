@@ -15,7 +15,7 @@ import type { MatchResult, MatchRunner, MatchSpec, Titan, TournamentOptions } fr
 export const DUEL_CACHE_DIR = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'robots-sim', 'duels');
 
 /** What a result depends on besides its robots and settings: the sim's code, how a duel is run, and the locked packages. */
-const ENGINE_PATHS = ['packages/sim-core/src', 'packages/cli/src/commands/duel.ts', 'packages/cli/src/duelPool.ts', 'packages/cli/src/scriptHost.ts', 'packages/cli/src/v8Host.ts', 'packages/cli/libm', 'pnpm-lock.yaml'];
+const ENGINE_PATHS = ['packages/sim-core/src', 'packages/cli/src/commands/duel.ts', 'packages/cli/src/duelPool.ts', 'packages/cli/src/spotCheck.ts', 'packages/cli/src/scriptHost.ts', 'packages/cli/src/v8Host.ts', 'packages/cli/libm', 'pnpm-lock.yaml'];
 
 function addFiles(path: string, hash: ReturnType<typeof createHash>, root: string): void {
   if (statSync(path).isDirectory()) {
