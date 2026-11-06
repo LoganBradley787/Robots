@@ -167,7 +167,8 @@
    "params": {
     "off": -0.5,
     "swing": 115,
-    "wide": 1.2
+    "wide": 1.2,
+    "track": 1000
    },
    "source": {
     "file": "titan-anvil-nano.cannon.js"

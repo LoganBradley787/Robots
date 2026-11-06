@@ -70,13 +70,15 @@ describe('titan-anvil-nano', () => {
     const r = w.spawnBlueprint(still, { x: -300, y: 8.5 });
     const b = w.spawnBlueprint(brick, { x: 200, y: 1 }, { team: 1 });
     steps(w, 16);
-    // On the end of its roof toward the enemy (its right): from the middle its line down ran through its own roof.
+    // On its wall toward the enemy (its right), turned to face it: on its roof it could not point under level.
     expect(tagged(r, 'ct2.cannon')).toBe(1);
     expect(tagged(r, 'ct2.rot')).toBe(1);
     expect(count(r, 'heavyrotator')).toBe(1);
     const cannon = [...r.parts.values()].find((p) => p.def.id === 'cannon');
-    expect(cannon?.x).toBeGreaterThan(60);
-    expect(cannon?.y).toBe(48);
+    const crot = [...r.parts.values()].find((p) => p.def.id === 'heavyrotator');
+    expect(crot?.x).toBe(76);
+    expect(cannon?.x).toBeGreaterThan(76);
+    expect(cannon?.rot).toBe(270);
     expect(module(r, 'bellyguns')).toBe(18);
     // Each hangs from a floor plate (y 5), pointing down.
     const belly = [...r.parts.values()].filter((p) => p.tags[0] === 'bellyguns');
@@ -91,7 +93,7 @@ describe('titan-anvil-nano', () => {
     w.dispose();
   }, 120000);
 
-  it('flipped (side b of a duel): the cannon goes on the end toward the enemy, its rotator on a plate', async () => {
+  it('flipped (side b of a duel): the cannon goes on the wall toward the enemy, turned to face it', async () => {
     const w = await World.create({ seed: 1, scripts: host }, flat);
     const r = w.spawnBlueprint(orientRaw(still, { flip: true }, w.registry), { x: 300, y: 8.5 });
     w.spawnBlueprint(brick, { x: -200, y: 1 }, { team: 1 });
@@ -100,8 +102,9 @@ describe('titan-anvil-nano', () => {
     const cannon = [...r.parts.values()].find((p) => p.def.id === 'cannon');
     expect(rot?.tags).toContain('ct1.rot');
     expect(cannon?.tags).toContain('ct1.cannon');
-    expect(rot?.y).toBe(47);
-    expect(rot?.x).toBeLessThan(15);
+    expect(rot?.x).toBe(0);
+    expect(cannon?.x).toBeLessThan(0);
+    expect(cannon?.rot).toBe(90);
     expect(module(r, 'bellyguns')).toBe(18);
     w.dispose();
   }, 120000);
@@ -203,10 +206,11 @@ describe('titan-anvil-nano', () => {
     expect(r.parts.size).toBeLessThanOrEqual(670);
     // Every part is in the shape's 27 by 31 cells round its core, and it has every booster group the pilot flies by.
     const cells = [...r.parts.values()];
-    expect(cells.every((p) => p.x >= 25 && p.x <= 51 && p.y >= 0 && p.y <= 30)).toBe(true);
+    // (Its eyes, a radar on each end of its roof, go on the mini's roof too.)
+    expect(cells.every((p) => p.tags[0] === 'eyes' || (p.x >= 25 && p.x <= 51 && p.y >= 0 && p.y <= 30))).toBe(true);
     for (const g of ['la', 'lb', 'pa', 'pb', 'ra', 'rb']) expect(cells.filter((p) => p.def.id === 'booster' && p.tags[0] === g).length).toBeGreaterThan(14);
     // What it does not have any more it does not remember: nothing outside the shape is left to build again.
-    expect(r.blueprint.parts.every((p) => p.x >= 25 && p.x <= 51 && p.y >= 0 && p.y <= 30)).toBe(true);
+    expect(r.blueprint.parts.every((p) => p.tags[0] === 'eyes' || (p.x >= 25 && p.x <= 51 && p.y >= 0 && p.y <= 30))).toBe(true);
     // Its lift holds 1.4 times its weight, and its reactors keep its pool from running dry. (Open, 2026-11-06: in this
     // scene it rolls over while it changes and the pilot does not right the mini shape; it flew in earlier builds.)
     expect(done).toMatch(/lift 1\.[4-9]\d of its weight/);

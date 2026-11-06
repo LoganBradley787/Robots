@@ -34,6 +34,7 @@ const clear = param('clear', 10, { min: 0, max: 50 }); // m: a friend's center t
 const reserve = param('reserve', 0.1, { min: 0, max: 1 }); // share of the robot's energy it never burns into
 const remember = param('remember', 20, { min: 0, max: 120 }); // s a lost enemy is still aimed at, where it should be by now
 const coast = param('coast', 3, { min: 0, max: 30 }); // s its last speed is carried on before it is taken to have stopped
+const outside = (param('outside', 40, { min: 0, max: 90 }) * Math.PI) / 180; // degrees past the end of its swing a target is still pointed at
 const huge = param('huge', 600, { min: 10, max: 100000 }); // parts: a robot bigger than this is weighed only near its closest part
 const band = param('band', 4, { min: 0.5, max: 50 }); // m behind a huge robot's closest part that are weighed
 const most = param('most', 150, { min: 10, max: 2000 }); // parts of a huge robot weighed at most
@@ -261,11 +262,19 @@ function aimTurret(name, charged) {
   for (const c of known()) {
     if (c.distance > track || (st.skip[c.id] || 0) > time) continue;
     const l = point(c.pos, c.vel, from);
-    if (Math.abs(wrap(l.angle - rest)) > swing) continue;
+    // Just outside its swing it is still a target, after any inside it: the turret goes to the end of its swing.
+    const outBy = Math.abs(wrap(l.angle - rest)) - swing;
+    if (outBy > outside) continue;
     // Threats first; keep the target it has unless something is much closer.
     const threat = c.mass < light && closingSpeed(c) > closing;
-    const d = l.distance - (c.id === st.id ? 10 : 0) - (threat ? 10000 : 0);
+    const d = l.distance - (c.id === st.id ? 10 : 0) - (threat ? 10000 : 0) + (outBy > 0 ? 20000 + outBy * 1000 : 0);
     if (!best || d < best.d) best = { c, l, d };
+  }
+  // No target from the radar (blinded by a jammer pod), but its own sight is on an enemy in reach: burn it.
+  if (!best && laser.out.sightSide === SIGHT.enemy && laser.out.sight <= reach) {
+    set(name + '.rot', 'turn', clamp(-self.angVel / rate, -1, 1));
+    set(name + '.laser', 'fire', charged ? 1 : 0);
+    return;
   }
   if (!best) {
     st.id = 0;
@@ -308,7 +317,10 @@ function aimTurret(name, charged) {
   const moving = st.want === undefined ? 0 : wrap(want - st.want) / dt;
   st.want = want;
   const err = wrap(want - aim);
-  set(name + '.rot', 'turn', clamp((moving - self.angVel + gain * err) / rate, -1, 1));
+  // Turned toward it as far as its swing goes: a target past the end holds the turret at that end.
+  const reachable = rest + clamp(wrap(want - rest), -swing, swing);
+  const turnErr = wrap(reachable - aim);
+  set(name + '.rot', 'turn', clamp(((Math.abs(wrap(want - rest)) > swing ? 0 : moving) - self.angVel + gain * turnErr) / rate, -1, 1));
   const side = laser.out.sightSide;
   // Something of ours in the way of the target: its own robot, a friend, or the ground.
   const blocked = ((side === SIGHT.own || side === SIGHT.friend || side === SIGHT.terrain) && laser.out.sight < l.distance) || friendOnPath(from, aim, Math.min(laser.out.sight, l.distance) + 2);
@@ -336,9 +348,11 @@ function tick() {
   if (charged && state.low) log('lasers back on');
   state.low = !charged;
   const names = turrets();
-  // None made: it looks again in half a second.
+  // None made: it looks again in half a second. On its first ticks it keeps what the radar sees (`known`): the other
+  // Anvil 800 m off, before the jammer pods are lit, when its turrets come up later.
+  if (frame < 3) known();
   if (names.length === 0) {
-    sleep(30);
+    sleep(frame < 3 ? 0 : 30);
     return;
   }
   for (const name of names) aimTurret(name, charged);

@@ -131,7 +131,7 @@ const isLift = (p) => p.type === 'booster' && (p.tags[0] === 'la' || p.tags[0] =
 // rest of repair leaves them alone, and what of them is lost is forgotten (`module()` gives it back on demand).
 const LOADOUT = ['toplaser', 'sidelaser', 'cannon', 'bellyguns', 'sideguns'];
 // And its shield plates (see shield): made, healed and forgotten by the shield alone.
-const NANO_TAGS = [...LOADOUT, 'shield'];
+const NANO_TAGS = [...LOADOUT, 'shield', 'eyes'];
 const isLoadout = (p) => p.tags.some((t) => NANO_TAGS.includes(t));
 // What it never sheds to get up: what it is for, and what makes it fly.
 const NEVER_SHED = new Set(['core', 'reactor', 'laser', 'piston', 'rotator', 'decoupler', 'booster']);
@@ -174,6 +174,7 @@ function setup() {
   state.dense = minDense; // the batteries it keeps: its mini shape keeps a share of what it has then
   state.denseHard = minDenseHard;
   for (const p of parts) MASS[p.type] = p.mass;
+  see();
   // What each type is worth to repair (its `juice`, else its mass): one of each, from `own()`.
   const one = {};
   for (const p of parts) if (one[p.type] === undefined) one[p.type] = p.id;
@@ -1057,6 +1058,8 @@ const cannonR = param('cannonR', 1500, { min: 50, max: 3000 }); // m: when this 
 const bombLow = param('bombLow', 40, { min: 0, max: 250 }); // m: an enemy core this low, going under `bombSlow` m/s, is bombed
 const bombSlow = param('bombSlow', 4, { min: 0, max: 100 }); // m/s
 const bombUp = param('bombUp', 20, { min: 0, max: 1000 }); // guns and lasers pointing up on it past which it is raked, not bombed (the pilot's `bombGuns`)
+const armR = param('armR', 150, { min: 0, max: 2000 }); // m: no weapon is started with the enemy this near
+const armTime = param('armTime', 8, { min: 0, max: 60 }); // s from contact under which no weapon is started (made, healed a little, a cannon charged)
 const sideFor = param('sideFor', 6, { min: 0, max: 60 }); // s an enemy is on the other side before the cannon moves to that end
 const gunR = param('gunR', 450, { min: 0, max: 2000 }); // m: a heavy enemy this near and level with it calls for the guns down its wall toward it
 const levelBy = param('levelBy', 80, { min: 0, max: 500 }); // m up or down that still counts as level with it
@@ -1075,6 +1078,7 @@ const deepAt = param('deepAt', 0.7, { min: 0, max: 1 }); // share of what a grou
 const deepMakes = param('deepMakes', 4, { min: 0, max: 16 }); // batteries sold for it a half beat at most
 const fillOn = param('fill', 1, { min: 0, max: 1 }); // 1: a frame goes in the cell of each battery sold for juice
 const fillMakes = param('fillMakes', 6, { min: 0, max: 16 }); // frames a half beat at most
+const eyesOn = param('eyes', 1, { min: 0, max: 1 }); // 1: a radar on each end of its roof, clear of its jammer pods (see eyes)
 const jamsOn = param('jams', 1, { min: 0, max: 1 }); // 1: never sells a jammer pod, and makes back each it lights
 const jamMakes = param('jamMakes', 4, { min: 0, max: 16 }); // pods it makes back a half beat at most
 const shieldOn = param('shield', 1, { min: 0, max: 1 }); // 0: no shield (see shield)
@@ -1126,10 +1130,10 @@ function loadoutSetup(mini) {
     : [
         { inst: 'lt1', mod: 'toplaser', spot: (i) => roofSpot(i, c.x - 25, 'toplaser') },
         { inst: 'lt2', mod: 'toplaser', spot: (i) => roofSpot(i, c.x + 25, 'toplaser') },
-        { inst: 'ct1', mod: 'cannon', side: -1, spot: (i) => roofSpot(i, c.x - 30, 'cannon') },
-        { inst: 'ct2', mod: 'cannon', side: 1, spot: (i) => roofSpot(i, c.x + 30, 'cannon') },
-        { inst: 'sl1', mod: 'sidelaser', side: -1, spot: (i) => wallTurretSpot(i, -1) },
-        { inst: 'sl2', mod: 'sidelaser', side: 1, spot: (i) => wallTurretSpot(i, 1) },
+        { inst: 'ct1', mod: 'cannon', side: -1, spot: (i) => wallTurretSpot(i, -1, 'cannon', 9) },
+        { inst: 'ct2', mod: 'cannon', side: 1, spot: (i) => wallTurretSpot(i, 1, 'cannon', 9) },
+        { inst: 'sl1', mod: 'sidelaser', side: -1, spot: (i) => wallTurretSpot(i, -1, 'sidelaser', 2) },
+        { inst: 'sl2', mod: 'sidelaser', side: 1, spot: (i) => wallTurretSpot(i, 1, 'sidelaser', 2) },
         { inst: 'bl1', mod: 'bellyguns', spot: () => floorSpot(c.x - 36) },
         { inst: 'bl2', mod: 'bellyguns', spot: () => floorSpot(c.x + 20) },
         { inst: 'sg1', mod: 'sideguns', side: -1, spot: () => wallSpot(-1) },
@@ -1141,7 +1145,7 @@ function loadoutSetup(mini) {
   }
 }
 
-/** Its live cells: which part fills each, and each column's top and bottom. */
+/** Its live cells: which part fills each, and each column's top and bottom and its two walls (its hull's, modules left out). */
 function occupancy() {
   const at = new Map();
   const top = new Map();
@@ -1149,8 +1153,12 @@ function occupancy() {
   let x0 = Infinity;
   let x1 = -Infinity;
   for (const p of parts) {
+    // Its modules and shield fill cells, but are not its hull: a laser on a wall stuck out past it, and the next
+    // turret looked for that wall where the laser was.
+    const hull = !isLoadout(p);
     for (const c of cellsOfPart(p)) {
       at.set(key(c.x, c.y), p);
+      if (!hull) continue;
       if (!(top.get(c.x) >= c.y)) top.set(c.x, c.y);
       if (!(low.get(c.x) <= c.y)) low.set(c.x, c.y);
       if (c.x < x0) x0 = c.x;
@@ -1209,38 +1217,41 @@ function roofSpot(i, x, mod) {
 }
 
 /**
- * A laser turret on its wall toward `side`, pointing out, near the top of the wall (rams land low, on the core's row):
- * its rotator on a wall plate, the laser outside it. The module is turned so the laser points that way, and where its
- * rotator is from the anchor is asked of the module itself.
+ * A turret on its wall toward `side`, turned to point out, so it covers that whole side, level and below too (Logan,
+ * 2026-11-06: on its roof the cannon could not point 1.5 degrees under level, and sat pointing at the sky with the
+ * other Anvil 383 m off and 10 m lower). Its base (the rotator) on a wall plate `down` cells under the top of the wall
+ * (rams land low, on the core's row), the gun outside it. Which way to turn the module, and where its base is from
+ * the anchor, is asked of the module itself.
  */
-function wallTurretSpot(i, side) {
+function wallTurretSpot(i, side, mod, down) {
   const occ = occupancy();
   const wall = side < 0 ? occ.x0 : occ.x1;
+  const gunType = mod === 'cannon' ? 'cannon' : 'laser';
   let turn = -1;
   let shape = null;
   for (const r of [90, 270]) {
-    const list = probe('sidelaser', r);
+    const list = probe(mod, r);
     if (!list) return undefined;
-    const laser = list.find((q) => q.part === 'laser');
-    // A laser turned 90 points left (-x), 270 right.
-    if (laser && (laser.rot === 90 ? -1 : laser.rot === 270 ? 1 : 0) === side) {
+    const gun = list.find((q) => q.part === gunType);
+    // Turned 90 it points left (-x), 270 right.
+    if (gun && (gun.rot === 90 ? -1 : gun.rot === 270 ? 1 : 0) === side) {
       turn = r;
       shape = list;
     }
   }
   if (!shape) return null;
-  const base = shape.find((q) => q.part === 'rotator');
-  let y = (occ.top.get(wall) ?? 0) - 2 - (i.tries ?? 0) * 2;
+  const base = shape.find((q) => q.part === 'rotator' || q.part === 'heavyrotator');
+  let y = (occ.top.get(wall) ?? 0) - down - (i.tries ?? 0) * 2;
   while (y > 0 && occ.at.get(key(wall, y))?.type !== 'armorplate') y--;
   if (y <= state.c.y + 4) return null;
   const at = { x: wall + side - base.x, y: y - base.y, rot: turn };
-  const list = module('sidelaser', at);
+  const list = module(mod, at);
   if (!list) return undefined;
   if (list.some((q) => q.taken !== undefined)) {
     i.tries = ((i.tries ?? 0) + 1) % 6;
     return null;
   }
-  const first = list.find((q) => q.part === 'rotator');
+  const first = list.find((q) => q.part === base.part);
   return { at, list: [first, ...list.filter((q) => q !== first)] };
 }
 
@@ -1298,10 +1309,12 @@ function specsOf(i) {
 }
 
 /** The fight as it is: what calls for which module, and why (for the log). */
-function callsNow() {
-  state.sideOf ??= { at: time };
-  // What its radar shows, and what it showed in the last `memory` s and lost since (jammed, or behind smoke): kept
-  // where it was last seen. One seen as a wreck is gone for good.
+/**
+ * What its radar shows now, into its memory of the enemies (`state.mind`). Also on its first ticks: then the radar sees
+ * the other Anvil 800 m off, before either lights a jammer pod, and after that often not until 80 m (it made nothing
+ * until the first ram).
+ */
+function see() {
   const mind = (state.mind ??= {});
   for (const c of contacts) {
     if (c.pos.x === null || c.pos.y === null) continue;
@@ -1311,6 +1324,14 @@ function callsNow() {
     }
     mind[c.id] = { id: c.id, side: c.side, core: true, mass: c.mass, pos: { x: c.pos.x, y: c.pos.y }, vel: { x: c.vel.x ?? 0, y: c.vel.y ?? 0 }, t: time, seen: true };
   }
+  return mind;
+}
+
+function callsNow() {
+  state.sideOf ??= { at: time };
+  // What its radar shows, and what it showed in the last `memory` s and lost since (jammed, or behind smoke): kept
+  // where it was last seen. One seen as a wreck is gone for good.
+  const mind = see();
   const enemies = [];
   for (const k in mind) {
     const m = mind[k];
@@ -1326,6 +1347,12 @@ function callsNow() {
   if (enemies.length === 0) return calls;
   let main = enemies[0];
   for (const c of enemies) if (c.mass > main.mass) main = c;
+  {
+    const rx = main.pos.x - self.pos.x;
+    const ry = main.pos.y - self.pos.y;
+    const closing = -((main.vel.x - self.vel.x) * rx + (main.vel.y - self.vel.y) * ry) / Math.max(1, Math.hypot(rx, ry));
+    state.main = { distance: main.distance, closing, t: time };
+  }
   // Its roof over its core, as it leans.
   const roof = self.pos.y + (state.roofUp ?? 38) * Math.cos(self.angle);
   const over = enemies.find((c) => c.pos.y > roof + overBy && c.distance <= laserR);
@@ -1336,16 +1363,17 @@ function callsNow() {
   // A laser down the wall toward a heavy enemy level with it and in reach: it chases or is chased in a line, and its
   // energy lasts (an Anvil that burns from above runs its own down to nothing).
   const levelL = Math.abs(main.pos.y - self.pos.y) < levelBy && Math.abs(main.pos.x - self.pos.x) > Math.abs(main.pos.y - self.pos.y);
-  if (main.mass >= smallKg && main.distance <= laserR && levelL) {
-    calls.sidelaser = `a ${(main.mass / 1000).toFixed(1)} t enemy level with it, ${main.distance.toFixed(0)} m off`;
+  // Made as soon as it is known, far off, so it is ready (and the cannon charged) before contact.
+  if (main.mass >= smallKg && main.distance <= cannonR) {
+    calls.sidelaser = `a ${(main.mass / 1000).toFixed(1)} t enemy ${main.distance.toFixed(0)} m off`;
     const sd = main.pos.x < self.pos.x ? -1 : 1;
     if (!state.sideOf.sidelaser || sd === state.sideOf.sidelaser) state.sideOf.laserAt = time;
     if (!state.sideOf.sidelaser || time - (state.sideOf.laserAt ?? time) > sideFor) state.sideOf.sidelaser = sd;
   }
   if (main.mass >= cannonKg && main.distance <= cannonR) {
     calls.cannon = `${(main.mass / 1000).toFixed(1)} t enemy ${main.distance.toFixed(0)} m off`;
-    // The cannon goes on the end of its roof toward it: from the middle, its line down to a target level with it ran
-    // through its own roof. It moves only once the enemy has been on the other side for `sideFor` s.
+    // The cannon goes on the wall toward it, turned to face it. It moves only once the enemy has been on the other
+    // side for `sideFor` s.
     const sd = main.pos.x < self.pos.x ? -1 : 1;
     const k = state.sideOf;
     if (k.cannon === undefined) k.cannon = sd;
@@ -1353,7 +1381,7 @@ function callsNow() {
     else if (time - k.at > sideFor) {
       k.cannon = sd;
       k.at = time;
-      log(`cannon to its ${sd < 0 ? 'left' : 'right'} end: the enemy is that way`);
+      log(`cannon to its ${sd < 0 ? 'left' : 'right'} wall: the enemy is that way`);
     }
   }
   // What the main enemy shoots with, read every 2 s: what points up at a bombing pass.
@@ -1792,8 +1820,62 @@ function deep(gone, orders) {
   return orders;
 }
 
+/**
+ * Eyes (Logan, watching, 2026-11-06: the made cannon sat idle with the other Anvil 235 m off on its sight): a sensor
+ * inside a lit jammer pod's bubble (30 m) sees nothing past 150 m, and its pods sit 7 m from its radars, so every pod it
+ * lit blinded it for 5 s, its turrets and its pilot with it. A radar goes on each end of its roof, more than 30 m from
+ * every pod it has, and is made again when lost. Returns the orders left.
+ */
+function eyes(orders) {
+  if (eyesOn < 1 || orders <= 0 || (state.mini && !state.mini.done)) return orders;
+  if (time - (state.eyesAt ?? -100) < 2) return orders;
+  state.eyesAt = time;
+  const have = parts.filter((p) => p.tags[0] === 'eyes').map((p) => cellOf(p.id));
+  if (have.length >= 2) return orders;
+  const work = jobs();
+  if (work.free <= 0) return orders;
+  const pods = parts.filter((p) => p.type === 'jammer').map((p) => cellOf(p.id));
+  const occ = occupancy();
+  const far = (x, y) => pods.every((c) => Math.hypot(c.x - x, c.y - y) > 31);
+  let money = spendable();
+  // One near each end, the outermost column with a plate on top that is far enough from every pod.
+  for (const sd of [-1, 1]) {
+    if (have.some((c) => Math.sign(c.x - state.mid.x) === sd)) continue;
+    const start = sd < 0 ? occ.x0 : occ.x1;
+    for (let k = 0; k < 20; k++) {
+      const x = start - sd * k;
+      const t = occ.top.get(x);
+      if (t === undefined || occ.at.get(key(x, t))?.type !== 'armorplate' || occ.at.has(key(x, t + 1)) || !far(x, t + 1)) continue;
+      if (money < (COST.radar ?? 2.6) || orders <= 0) return orders;
+      const r = make({ part: 'radar', x, y: t + 1, tags: ['eyes'] });
+      orders--;
+      if (r.ok) {
+        MADE.set(r.id, { x, y: t + 1 });
+        COST.radar = r.cost;
+        state.fresh[r.id] = true;
+        money -= r.cost;
+        say(`eyes: a radar at ${x},${t + 1}, clear of its jammer pods`);
+      }
+      break;
+    }
+  }
+  return orders;
+}
+
 /** What its nanotech may spend: the tank, less what its keep and hurt booster groups still need (see think). */
 const spendable = () => Math.max(0, tank() - (state.hardNeed ?? 0));
+
+const WEAPONS = ['toplaser', 'sidelaser', 'cannon'];
+
+/** Whether a weapon made at `spec` has time to be used before the fight reaches it (see loadout). */
+function timeToUse(spec) {
+  const m = state.main;
+  if (m && time - m.t < 2) {
+    if (m.distance < armR) return false;
+    if (m.closing > 0 && m.distance / m.closing < armTime) return false;
+  }
+  return calm(spec.x, spec.y);
+}
 
 /** Whether a module instance is wanted: its module is, and it is on the side its module is wanted on, if it has one. */
 const instOn = (i, on) => on[i.mod] && (i.side === undefined || !state.sideOf?.[i.mod] || i.side === state.sideOf[i.mod]);
@@ -1807,6 +1889,7 @@ function loadout() {
   let orders = Math.min(loadOrders, 16 - used);
   orders = shield(lostNow, orders);
   orders = jammers(lostNow, orders);
+  orders = eyes(orders);
   orders = refill(orders);
   orders = deep(lostNow, orders);
   // What of its modules (and its shield) was lost or sold is forgotten: module() gives it back where it is wanted next.
@@ -1877,6 +1960,10 @@ function loadout() {
       if (i.mod !== mod || !instOn(i, on) || short || i.cool > time) continue;
       const specs = specsOf(i);
       if (!specs) continue;
+      // A weapon is made only with time to use it (Logan, watching: a cannon made under fire just before a ram, gone
+      // at once; "we just wasted two cannons and a laser"). Not with the enemy inside `armR` m or less than `armTime`
+      // s from contact at the speed they close, and not on a face that lost parts in the last `quiet` s.
+      if (WEAPONS.includes(i.mod) && !specs.some((q) => have.has(q.key)) && !timeToUse(specs[0])) continue;
       for (const s of specs) {
         if (have.has(s.key)) continue;
         if (free <= 0 || orders <= 0) break;
@@ -2118,6 +2205,11 @@ function tick() {
   // Its first look waits for a tick of the beat its builds land on (every 30 ticks) away from the landing, so a look and
   // a landing never fall on the same tick. Which tick is its own draw (`random` is seeded per robot): two of it in one
   // world, spawned together, looked on the same tick and doubled the cost of that tick.
+  // The first ticks' radar picture, before the jammer pods are lit (see see()): it looks every tick until then.
+  if (frame < 3) {
+    see();
+    return;
+  }
   if (!state.onBeat) {
     state.onBeat = true;
     const at = 3 + Math.floor(random() * 25);

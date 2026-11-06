@@ -51,6 +51,8 @@ const reserve = param('reserve', 0.05, { min: 0, max: 1 }); // share of the robo
 const cost = param('cost', 6000, { min: 0, max: 1000000 }); // J one charge takes (6000 cannon, 3000 lance)
 const early = param('early', 30, { min: 0, max: 1000 }); // m past `reach` at which it already starts charging
 const linger = param('linger', 0.5, { min: 0, max: 10 }); // s without a target before it lets a charge drain
+const outside = (param('outside', 40, { min: 0, max: 90 }) * Math.PI) / 180; // degrees past the end of its swing a target is still pointed at
+const near = (param('near', 4, { min: 0, max: 30 }) * Math.PI) / 180; // degrees off a target a full charge is let go at
 const chargeTime = param('chargeTime', 6, { min: 0, max: 60 }); // s from empty to full (the cannon part)
 const remember = param('remember', 20, { min: 0, max: 120 }); // s a lost enemy is still aimed at, where it should be by now
 const coast = param('coast', 3, { min: 0, max: 30 }); // s its last speed is carried on before it is taken to have stopped
@@ -296,9 +298,21 @@ function aimTurret(name, powered) {
     // Not missiles and drone bombs: a shot that takes seconds to charge is for the robot that sent them.
     if (c.distance > track || c.mass < light) continue;
     const l = lead(c.pos, c.vel, from);
-    if (Math.abs(wrap(l.angle - rest)) > swing) continue;
-    const d = l.distance - (c.id === st.id ? 20 : 0);
+    // Just outside its swing it is still a target, after any inside it: the turret goes to the end of its swing and
+    // keeps charging, and a shot within `near` of it is taken (see `close`).
+    const outBy = Math.abs(wrap(l.angle - rest)) - swing;
+    if (outBy > outside) continue;
+    const d = l.distance - (c.id === st.id ? 20 : 0) + (outBy > 0 ? 10000 + outBy * 1000 : 0);
     if (!best || d < best.d) best = { c, l, d };
+  }
+  // No target from the radar (blinded by a jammer pod, its own or the enemy's), but its own sight is on an enemy in
+  // reach: hold the aim, charge, and let go once full (Logan, watching: the other Anvil 235 m off on its sight, and it
+  // never charged).
+  if (!best && side === SIGHT.enemy && gun.out.sight <= reach + early) {
+    st.seen = time;
+    set(name + '.rot', 'turn', clamp(-self.angVel / rate, -1, 1));
+    set(name + '.cannon', 'fire', charged < 1 ? 1 : 0);
+    return;
   }
   if (!best) {
     st.id = 0;
@@ -339,7 +353,10 @@ function aimTurret(name, powered) {
   const moving = st.want === undefined ? 0 : wrap(want - st.want) / dt;
   st.want = want;
   const err = wrap(want - aim);
-  set(name + '.rot', 'turn', clamp((moving - self.angVel + gain * err) / rate, -1, 1));
+  // Turned toward it as far as its swing goes: a target past the end holds the turret at that end.
+  const reachable = rest + clamp(wrap(want - rest), -swing, swing);
+  const turnErr = wrap(reachable - aim);
+  set(name + '.rot', 'turn', clamp(((Math.abs(wrap(want - rest)) > swing ? 0 : moving) - self.angVel + gain * turnErr) / rate, -1, 1));
   mark(from.x + Math.cos(want) * l.distance, from.y + Math.sin(want) * l.distance, name);
   if (charged < 1) {
     // Under way: hold on to the end. Not started (or dead, or draining: holding does nothing then): start when the
@@ -356,7 +373,9 @@ function aimTurret(name, powered) {
   const ground = side === SIGHT.terrain && gun.out.sight < l.distance - 5;
   const on = Math.abs(err) * l.distance <= size && l.distance <= reach && !ground;
   const lastCall = held >= full - spare;
-  const go = !ours && (on || (enemy && held >= full * patience) || lastCall);
+  // Within `near` of it (at the end of its swing, say) is close enough for a bolt 1.5 m wide on a hull 76 m long.
+  const close = Math.abs(err) < near && l.distance <= reach && !ground;
+  const go = !ours && (on || close || (enemy && held >= full * patience) || lastCall);
   set(name + '.cannon', 'fire', go ? 0 : 1);
 }
 
@@ -371,9 +390,11 @@ function tick() {
   if (powered && state.low) log('charged guns charging again');
   state.low = !powered;
   const names = turrets();
-  // None made: it looks again in half a second.
+  // None made: it looks again in half a second. On its first ticks it keeps what the radar sees (`known`): the other
+  // Anvil 800 m off, before the jammer pods are lit, when its turrets come up later.
+  if (frame < 3) known();
   if (names.length === 0) {
-    sleep(30);
+    sleep(frame < 3 ? 0 : 30);
     return;
   }
   for (const name of names) aimTurret(name, powered);
