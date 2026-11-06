@@ -37,6 +37,9 @@ const rayScans = param('rayScans', 2, { min: 0, max: 3 }); // enemies scanned fo
 const frontR = param('frontR', 600, { min: 0, max: 2000 }); // m: the nearest enemy core within this is its front
 const frontAt = param('frontAt', 0.3, { min: -1, max: 1 }); // how square to the front a plate faces before it is not sold first
 const bridgeMax = param('bridgeMax', 12, { min: 0, max: 60 }); // cells it builds through to reach a lost rotator or push bank
+// 0: no heal between looks, the beams and what an enemy beam is on are healed twice a second like the rest. A test of
+// how much of its edge is the every-tick heal (repair is near instant: TIME_SCALE 0.03).
+const tickHeal = param('tickHeal', 1, { min: 0, max: 1 });
 
 const TURRET = ['rotF', 'laserF', 'rotB', 'laserB'];
 const BANKS = ['fwd', 'rev'];
@@ -485,8 +488,8 @@ function tick() {
   // robot, so two of it in one world do not look on the same tick.
   if (state.phase < 0) state.phase = 3 + Math.floor(random() * 25);
   const look = state.again || (now - state.phase) % every === 0;
-  const ordered = state.alert ? medic() : 0;
+  const ordered = state.alert && (tickHeal > 0 || look) ? medic() : 0;
   state.again = look ? think(ordered) : false;
-  if (state.alert || state.again) return;
+  if ((state.alert && tickHeal > 0) || state.again) return;
   sleep(every - 1 - ((now - state.phase) % every + every) % every);
 }
