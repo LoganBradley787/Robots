@@ -52,7 +52,7 @@ const minReactors = param('minReactors', 4, { min: 0, max: 8 }); // reactors it 
 const minPower = param('minPower', 3, { min: 0, max: 8 }); // reactors under which a lost one is sold for
 const keepRing = param('keepRing', 3, { min: 0, max: 20 }); // cells round the core it never sells, even last
 const routeMax = param('routeMax', 60, { min: 0, max: 500 }); // juice it pays on a way to a bay or a radar
-const bayBudget = param('bayBudget', 50, { min: 0, max: 2000 }); // juice a minute it spends on dart bays, made and healed
+const bayBudget = param('bayBudget', 120, { min: 0, max: 2000 }); // juice a minute it spends on dart bays, made and healed: a bay is 50.5 to make and 49.5 to heal (at 50 it never made one)
 const heldFor = param('heldFor', 10, { min: 0, max: 120 }); // s it does not offer again what `spare` turned down
 const needMax = param('needMax', 250, { min: 10, max: 2000 }); // juice of wants it sells for in one look
 
