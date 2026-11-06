@@ -1344,13 +1344,19 @@ function shield(gone, orders) {
     const c = /@/.test(j.part) ? cellOf(j.part) : MADE.get(j.part);
     if (c) at.add(key(c.x, c.y));
   }
-  // Lost plates further out than what is there now: its wall, built again by id.
+  // Lost plates and guns further out than what is there now: its wall and the guns in it, built again by id. A gun
+  // comes first: a plate in front of the cell its gun was shot out of took the slot for good (its roof and floor guns
+  // fire through gaps in the plates, and one by one the shield closed them).
   const back = new Map();
   for (const p of gone) {
-    if (p.type !== 'armorplate' || !p.touching || busy.has(p.id) || isLoadout(p)) continue;
+    if ((p.type !== 'armorplate' && p.type !== 'gun') || !p.touching || busy.has(p.id) || isLoadout(p)) continue;
     const line = flat ? p.y : p.x;
     const o = outer.get(line);
-    if (o && (flat ? p.x : p.y) * sd > o.along && !at.has(key(p.x, p.y))) back.set(line, p);
+    if (!o || (flat ? p.x : p.y) * sd <= o.along || at.has(key(p.x, p.y))) continue;
+    const had = back.get(line);
+    // The nearest to what is there, a gun over a plate on the same cell.
+    const near = (q) => (flat ? q.x : q.y) * sd;
+    if (!had || near(p) < near(had) || (near(p) === near(had) && p.type === 'gun')) back.set(line, p);
   }
   let money = tank();
   let room = liftKg() / liftMargin - self.mass;
@@ -1367,8 +1373,8 @@ function shield(gone, orders) {
       continue;
     }
     if (o.p.type === 'gun' || o.p.type === 'core' || isLoadout(o.p)) continue;
-    if (made >= shieldMakes || free <= 0 || orders <= 0 || room < kg) continue;
     const was = back.get(line);
+    if (made >= shieldMakes || free <= 0 || orders <= 0 || (room < kg && was?.type !== 'gun')) continue;
     const spec = was ? null : { part: 'armorplate', x: flat ? o.c.x + sd : o.c.x, y: flat ? o.c.y : o.c.y + sd, tags: ['shield'] };
     const cost = was ? was.create : (COST.armorplate ?? 2.6);
     if (money < cost) {
@@ -1381,7 +1387,7 @@ function shield(gone, orders) {
       if (!was) MADE.set(r.id, { x: spec.x, y: spec.y });
       state.fresh[was ? was.id : r.id] = true;
       money -= r.cost;
-      room -= kg;
+      room -= was?.type === 'gun' ? 0 : kg;
       free--;
       made++;
     } else if (r.why === 'too many orders this tick' || r.why === 'busy') break;
