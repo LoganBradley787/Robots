@@ -43,6 +43,11 @@ const rayScans = param('rayScans', 2, { min: 0, max: 3 }); // enemies scanned fo
 const frontR = param('frontR', 600, { min: 0, max: 2000 }); // m: the nearest enemy core within this is its front
 const frontAt = param('frontAt', 0.3, { min: -1, max: 1 }); // how square to the front a plate faces before it is not sold first
 const bridgeMax = param('bridgeMax', 12, { min: 0, max: 60 }); // cells it builds through to reach a lost rotator or push bank
+// Cells it builds through to reach a lost rotator with no laser left at all. Stripped to its keep (hurt test "bare"),
+// the perches are 100 cells off and 12 never got there: it made all 528 boosters back and sat there with no beam, and
+// a Juggernaut without a beam ends nothing. A plate costs 2.5 to make: the way is about 250, a tenth of the boosters.
+const bridgeFar = param('bridgeFar', 140, { min: 0, max: 300 });
+const keepMade = param('keepMade', 30, { min: 0, max: 600 }); // s after it makes a part before it may sell it
 // 0: no heal between looks, the beams and what an enemy beam is on are healed twice a second like the rest. A test of
 // how much of its edge is the every-tick heal (repair is near instant: TIME_SCALE 0.03).
 const tickHeal = param('tickHeal', 1, { min: 0, max: 1 });
@@ -82,6 +87,7 @@ function setup() {
   state.seen = {}; // what was lost at the last look
   state.blocked = {}; // part: when its cell was last found blocked
   state.fresh = {}; // what it made, until it is healed to full
+  state.made = {}; // what it made: { why, t }
   state.held = {}; // part: when `spare` last turned it down
   state.watch = []; // ids healed every tick: the beams, and what an enemy beam is on
   state.rays = []; // enemy beams as last seen: { x, y, dx, dy }
@@ -109,6 +115,23 @@ function setup() {
     if (p.type !== 'rotator' && p.type !== 'heavyrotator') continue;
     const c = cellOf(p.id);
     for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) state.perch.add(key(c.x + dx, c.y + dy));
+  }
+  // The plates a turret carries: beside its rotator and laser, off the side away from the hull. Never made again. They
+  // fall off with the turret, and a part made goes on the body of the first live part it touches: two of the front
+  // turret's four came back on the hull, under the barrel, and held it from turning down past 0.05 rad (it asked for
+  // 0.2): 360 s chasing the r with both lasers up and nothing burnt (hurt test "turrets", seed 1).
+  state.rides = new Set();
+  for (const p of parts) {
+    if (p.type !== 'rotator' && p.type !== 'heavyrotator') continue;
+    const r = cellOf(p.id);
+    const las = parts.find((q) => q.type === 'laser' && Math.abs(cellOf(q.id).x - r.x) + Math.abs(cellOf(q.id).y - r.y) === 1);
+    if (!las) continue;
+    const l = cellOf(las.id);
+    const base = key(2 * r.x - l.x, 2 * r.y - l.y);
+    const skip = new Set([key(r.x, r.y), key(l.x, l.y), base]);
+    const s2 = second(l, las.rot);
+    skip.add(key(s2.x, s2.y));
+    for (const c of [r, l]) for (const [dx, dy] of SIDES) if (!skip.has(key(c.x + dx, c.y + dy))) state.rides.add(key(c.x + dx, c.y + dy));
   }
 }
 
@@ -255,7 +278,7 @@ function wants(gone, live, front) {
   const open = new Set();
   const add = (p, why, hard) => {
     if (open.has(p.id) || time - (state.blocked[p.id] ?? -1000) < 10) return;
-    if (inBeam(p, live)) return;
+    if (inBeam(p, live) || state.rides.has(key(p.x, p.y))) return;
     open.add(p.id);
     list.push({ id: p.id, cost: p.create, why, hard, type: p.type });
   };
@@ -263,14 +286,14 @@ function wants(gone, live, front) {
   const lostAt = new Map();
   for (const p of gone) if (p.type !== 'reactor') lostAt.set(key(p.x, p.y), p);
   // The way to a lost part that does not touch: the lost parts between it and the living robot, the nearest first.
-  const way = (targets) => {
+  const way = (targets, most = bridgeMax) => {
     const dist = new Map();
     let queue = [];
     for (const p of targets) {
       dist.set(key(p.x, p.y), 0);
       queue.push(p);
     }
-    for (let d = 1; d <= bridgeMax && queue.length > 0; d++) {
+    for (let d = 1; d <= most && queue.length > 0; d++) {
       const next = [];
       for (const p of queue) {
         for (const [dx, dy] of SIDES) {
@@ -288,7 +311,7 @@ function wants(gone, live, front) {
   // 1: the beams: rotators, then lasers, then the way to a rotator that hangs in the air.
   for (const t of ['rotF', 'rotB', 'laserF', 'laserB']) for (const p of reach.filter((q) => q.tags[0] === t)) add(p, 'beam', true);
   const rots = gone.filter((q) => (q.tags[0] === 'rotF' || q.tags[0] === 'rotB') && !q.touching);
-  if (rots.length > 0) for (const p of way(rots)) add(p, 'perch', true);
+  if (rots.length > 0) for (const p of way(rots, live.lasers > 0 ? bridgeMax : bridgeFar)) add(p, 'perch', true);
   // 2: the keep and the eyes, nearest the core first.
   for (const p of reach.filter((q) => q.type === 'radar')) add(p, 'eyes', true);
   for (const p of reach.filter((q) => fromCore(q.x, q.y) <= keepR).sort((a, b) => fromCore(a.x, a.y) - fromCore(b.x, b.y))) add(p, 'keep', true);
@@ -323,7 +346,14 @@ function wants(gone, live, front) {
 function offers(short, hard, live, front, busy) {
   const most = Math.min(200, Math.ceil((2 * short) / 5) + 12);
   const keepOut = new Set(state.watch);
-  const ok = (p) => !state.sold[p.id] && !busy.has(p.id) && !keepOut.has(p.id) && p.on === '' && time - (state.held[p.id] ?? -1000) >= 5;
+  // Never what it made on the way to a turret, nor anything made in the last `keepMade` s: the way out to a perch is the
+  // outermost plating furthest from the core, just what the order below sells first, and a stripped keep sold each
+  // step of it to pay for the next (124 looks of building it, never a rotator back, hurt test "bare").
+  const mine = (id) => {
+    const m = state.made[id];
+    return m !== undefined && (m.why === 'perch' || time - m.t < keepMade);
+  };
+  const ok = (p) => !state.sold[p.id] && !busy.has(p.id) && !keepOut.has(p.id) && !mine(p.id) && p.on === '' && time - (state.held[p.id] ?? -1000) >= 5;
   const plates = [];
   const rest = [];
   const keepPlates = [];
@@ -383,7 +413,7 @@ function think(ordered) {
   let free = work.free;
   let orders = ordered;
   // What lives now: cells, the core, the rotators, the push banks.
-  const live = { at: new Set(), core: null, rot: {}, bank: { fwd: 0, rev: 0 } };
+  const live = { at: new Set(), core: null, rot: {}, bank: { fwd: 0, rev: 0 }, lasers: 0 };
   const turrets = [];
   for (const p of parts) {
     live.at.add(key(cellOf(p.id).x, cellOf(p.id).y));
@@ -392,6 +422,7 @@ function think(ordered) {
     if (t) {
       turrets.push(p.id);
       if (t === 'rotF' || t === 'rotB') live.rot[t] = p;
+      else live.lasers++;
     }
     const k = bankOf(p);
     if (k) live.bank[k]++;
@@ -408,13 +439,17 @@ function think(ordered) {
   let need = 0;
   let hard = false;
   let why = '';
+  // Orders kept back for selling: a stripped keep with an empty tank once spent all 16 a tick on heals the tank turned
+  // down (25 fresh parts, each refused), never sold a plate, and sat at 0 for good (hurt test "bare").
+  const SELL = 4;
   for (const w of wish) {
-    if (free <= 0 || orders >= ORDERS) break;
+    if (free <= 0 || orders >= ORDERS - SELL) break;
     if (money >= w.cost) {
       const done = build(w.id);
       orders++;
       if (done.ok) {
         state.fresh[w.id] = w.why;
+        state.made[w.id] = { why: w.why, t: time };
         money -= w.cost;
         free--;
         made[w.why] = (made[w.why] ?? 0) + 1;
@@ -431,7 +466,7 @@ function think(ordered) {
   const fresh = Object.keys(state.fresh).sort((a, b) => (rank[state.fresh[a]] ?? 9) - (rank[state.fresh[b]] ?? 9));
   let healed = 0;
   for (const id of fresh) {
-    if (free <= 0 || orders >= ORDERS) break;
+    if (free <= 0 || orders >= ORDERS - SELL || money <= 0.5) break;
     if (busy.has(id)) continue;
     const urgent = (rank[state.fresh[id]] ?? 9) <= 2;
     if (!urgent && money <= float) break;
@@ -481,7 +516,7 @@ function think(ordered) {
   const list = Object.keys(made).map((k) => `${k} ${made[k]}`).join(', ');
   if (list !== '') say(`made ${list}: fwd ${live.bank.fwd}/${state.had.fwd} rev ${live.bank.rev}/${state.had.rev}, tank ${money.toFixed(1)}, ${gone.length} lost, ${state.rays.length} beams on it`);
   // Out of orders with more to make: look again next tick.
-  return orders >= ORDERS && wish.length > 0;
+  return orders >= ORDERS - SELL && wish.length > 0;
 }
 
 function tick() {
