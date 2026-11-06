@@ -940,6 +940,9 @@ function think() {
   // Starved: what its keep and hurt groups need, it cannot pay for; its modules go to it (see loadout).
   // Batteries it may still sell for them come first: those are what it has most of.
   state.starved = hard && need > money + 3 * Math.max(0, dense - state.denseHard);
+  // What its keep and hurt groups still need comes before its shield, jammers, frames and modules (see spendable):
+  // after the first ram took 144 of its end boosters, its shield and a cannon took the juice it was selling for them.
+  state.hardNeed = hard ? need : 0;
   makeList(wish.filter((w) => !w.hard));
   healFresh(free);
   // What its loadout could not pay for, it sells for too, once its repairs are paid.
@@ -1040,6 +1043,7 @@ function think() {
 // roof turrets go on its new roof.
 const nanoOn = param('nano', 1, { min: 0, max: 1 }); // 0: it never makes or sells a module
 const settle = param('settle', 2, { min: 0, max: 30 }); // s a module's call holds before it is made
+const keepLong = param('keepLong', 40, { min: 0, max: 300 }); // s its lasers, cannon and wall guns stay after the fight stopped calling for them
 const keepFor = param('keepFor', 10, { min: 0, max: 120 }); // s a module stays after the fight stopped calling for it
 const fightR = param('fightR', 1500, { min: 50, max: 3000 }); // m: enemies this near are the fight
 const mainKg = param('mainKg', 30, { min: 0, max: 100000 }); // kg: lighter enemies (darts, missiles) are not the fight
@@ -1388,7 +1392,9 @@ function wanted(calls) {
     } else w.since = -1;
     const was = w.on;
     if (!w.on && call && time - w.since >= settle) w.on = true;
-    if (w.on && !call && time - w.last >= keepFor) w.on = false;
+    // A rammer backs off up to 800 m between rams and comes back: what fights it stays `keepLong` s.
+    const keep = m === 'bellyguns' ? keepFor : keepLong;
+    if (w.on && !call && time - w.last >= keep) w.on = false;
     let off = !w.on;
     let held = '';
     if (!off && (m === 'toplaser' || m === 'sidelaser' || m === 'cannon') && power < powerAt) {
@@ -1458,7 +1464,7 @@ function shield(gone, orders) {
     const near = (q) => (flat ? q.x : q.y) * sd;
     if (!had || near(p) < near(had) || (near(p) === near(had) && p.type === 'gun')) back.set(line, p);
   }
-  let money = tank();
+  let money = spendable();
   let room = liftKg() / liftMargin - self.mass;
   const kg = MASS.armorplate ?? 20;
   let made = 0;
@@ -1558,7 +1564,7 @@ function jammers(gone, orders) {
   let free = work.free;
   if (free <= 0) return orders;
   const busy = new Set(work.jobs.map((j) => j.part));
-  let money = tank();
+  let money = spendable();
   let n = 0;
   for (const p of gone) {
     if (p.type !== 'jammer' || !p.touching || busy.has(p.id) || isLoadout(p)) continue;
@@ -1592,7 +1598,7 @@ function refill(orders) {
   const work = jobs();
   let free = work.free;
   const busy = new Set(work.jobs.map((j) => j.part));
-  let money = tank();
+  let money = spendable();
   const live = new Set(parts.map((p) => p.id));
   const cost = COST.frame ?? 0.51;
   let n = 0;
@@ -1614,6 +1620,9 @@ function refill(orders) {
   }
   return orders;
 }
+
+/** What its nanotech may spend: the tank, less what its keep and hurt booster groups still need (see think). */
+const spendable = () => Math.max(0, tank() - (state.hardNeed ?? 0));
 
 /** Whether a module instance is wanted: its module is, and it is on the side its module is wanted on, if it has one. */
 const instOn = (i, on) => on[i.mod] && (i.side === undefined || !state.sideOf?.[i.mod] || i.side === state.sideOf[i.mod]);
@@ -1684,7 +1693,7 @@ function loadout() {
     if (n > 0) say(`sold ${n} module parts`);
   }
   // Then what it wants, the cannon first: from the tank, and what it cannot pay for the repair above sells for.
-  let money = tank();
+  let money = spendable();
   let need = 0;
   const made = [];
   let short = false;

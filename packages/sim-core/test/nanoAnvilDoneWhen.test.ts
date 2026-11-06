@@ -58,7 +58,7 @@ describe('titan-anvil-nano', () => {
     // Burnt: nothing else on it reaches 250 m up (its pilot is off).
     steps(w, 8);
     expect(e.parts.size).toBeLessThan(had / 2);
-    steps(w, 14);
+    steps(w, 46);
     expect(module(r, 'toplaser')).toBe(0);
     expect(remembered(r, 'toplaser')).toBe(0);
     expect(logs(w, r)).toContain('done with toplaser');
@@ -85,7 +85,7 @@ describe('titan-anvil-nano', () => {
     expect(count(r, 'densebattery')).toBeLessThan(803);
     // Its core broken: a wreck, nothing to fight.
     for (const p of b.parts.values()) if (p.def.id === 'core') p.health = 0;
-    steps(w, 16);
+    steps(w, 48);
     expect(module(r, 'cannon') + module(r, 'bellyguns')).toBe(0);
     expect(remembered(r, 'cannon') + remembered(r, 'bellyguns')).toBe(0);
     w.dispose();
