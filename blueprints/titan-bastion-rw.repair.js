@@ -52,6 +52,7 @@ const minReactors = param('minReactors', 4, { min: 0, max: 8 }); // reactors it 
 const minPower = param('minPower', 3, { min: 0, max: 8 }); // reactors under which a lost one is sold for
 const keepRing = param('keepRing', 3, { min: 0, max: 20 }); // cells round the core it never sells, even last
 const routeMax = param('routeMax', 60, { min: 0, max: 500 }); // juice it pays on a way to a bay or a radar
+const heldFor = param('heldFor', 10, { min: 0, max: 120 }); // s it does not offer again what `spare` turned down
 const needMax = param('needMax', 250, { min: 10, max: 2000 }); // juice of wants it sells for in one look
 
 // A part's cell, read off its id once.
@@ -94,6 +95,7 @@ function setup() {
   state.heat = {}; // region: when it last lost a part there
   state.live = null; // the ids standing at the last look
   state.blocked = {}; // part: when it last could not be made there
+  state.held = {}; // part: when `spare` last turned it down (it holds something else on)
   state.fresh = {}; // what it made, until it is healed to full
   state.spent = {}; // juice spent by what for, for its log
   state.tellAt = 0;
@@ -260,7 +262,7 @@ function wants(rim, live, eyes, power) {
 function offers(short, hard, busy, live, at, most) {
   const out = [];
   let got = 0;
-  const ok = (id) => live.has(id) && !busy.has(id) && !state.sold[id];
+  const ok = (id) => live.has(id) && !busy.has(id) && !state.sold[id] && !(time - (state.held[id] ?? -1000) < heldFor);
   const take = (id, gives) => {
     out.push({ id, gives });
     got += gives;
@@ -450,7 +452,12 @@ function think() {
     // `spare` walks the whole robot for every part it is asked about: asked about 200 a look, it was a third of a look's
     // 100 ms. It is asked about three for each job free, enough for what it turns down.
     const offer = offers(short, hard, busy, live, at, Math.min(200, 3 * free + 6));
-    const may = new Set(spare(offer.map((s) => s.id)) ?? []);
+    const asked = spare(offer.map((s) => s.id));
+    const may = new Set(asked ?? []);
+    // What it turned down is not offered again for `heldFor` s, so the next look reaches further down the list: cut to
+    // chains of plates, every one of the 57 it offered held something else on, and it offered the same 57 for three
+    // minutes with its pods unmade.
+    if (asked) for (const s of offer) if (!may.has(s.id)) state.held[s.id] = time;
     let got = 0;
     let n = 0;
     for (const s of offer) {
