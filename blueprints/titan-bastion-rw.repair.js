@@ -23,8 +23,8 @@
 //    region is calm (healed under fire, they died again: 485 of its first 900 juice went to bays in the wings the
 //    enemy's darts sweep); lost ones made again, and the way to one that hangs in the air, with what is over half the
 //    float. All of it within `bayBudget` a minute (`bayRoom`).
-// 5. The eyes: radars and the masts they stand on, sold for while it has one or none. The lasers aim at what the radars
-//    see: blind, they stand still.
+// 5. The eyes: radars and the masts they stand on, sold for while it has one or none and lasers left. The lasers aim at
+//    what the radars see: blind, they stand still.
 // 6. Power: a lost reactor and the way to it, sold for while fewer than `minPower` stand.
 // 7. With what is over half the float: the cover over the keep out to `coverR`, worn plates there healed, reactors and
 //    anchors.
@@ -222,7 +222,7 @@ function route(b, live, rim) {
 }
 
 /** What the look wants made, most wanted first: `{ id, cost, why, hard }`. `rim`: the lost parts it touches, by id. */
-function wants(rim, live, eyes, power) {
+function wants(rim, live, eyes, power, lasers) {
   const list = [];
   const open = new Set();
   const add = (id, why, hard, bay) => {
@@ -255,9 +255,14 @@ function wants(rim, live, eyes, power) {
     }
     add(path[0], path.length > 1 ? 'way to bay' : 'bay', false, true);
   }
+  // A radar is sold for only while it has one or none and lasers left to aim with what it sees (the pilot remembers a
+  // hidden enemy that never moves without them), and its way is held to `routeMax` like a bay's: stripped and shot down
+  // to no lasers, it spent 450 juice in two minutes on masts at its wing ends that the enemy's sweep kept knocking down,
+  // and lost its core with nothing to fill its well.
   for (const b of kit.filter((q) => q.type === 'radar')) {
     const path = route(b, live, rim);
-    if (path) add(path[0], path.length > 1 ? 'way to radar' : 'radar', eyes <= 1);
+    if (!path || (path.length - 1) * createOf('armorplate') > routeMax) continue;
+    add(path[0], path.length > 1 ? 'way to radar' : 'radar', eyes <= 1 && lasers > 0);
   }
   // Power: with fewer than `minPower` reactors a lost one is sold for, the nearest the core first. Stripped of the
   // batteries round them by hand, all eight fell off with their bottom row, and it sat with 27 in the tank and nothing
@@ -352,6 +357,7 @@ function think() {
   const at = new Set();
   let eyes = 0;
   let power = 0;
+  let lasers = 0;
   let corePart = null;
   const pods = new Set();
   for (const p of parts) {
@@ -360,6 +366,7 @@ function think() {
     at.add(key(c.x, c.y));
     if (p.type === 'radar') eyes++;
     else if (p.type === 'reactor') power++;
+    else if (p.type === 'laser') lasers++;
     else if (p.type === 'core' && p.id === state.core) corePart = p;
     else if (isPod(p)) pods.add(p.id);
   }
@@ -379,7 +386,7 @@ function think() {
   for (const j of work.jobs) if (j.kind === 'scrap') money += state.due[j.part] ?? 0;
   const busy = new Set(work.jobs.map((j) => j.part));
   let free = work.free;
-  const wish = wants(rim, live, eyes, power).filter((w) => !busy.has(w.id));
+  const wish = wants(rim, live, eyes, power, lasers).filter((w) => !busy.has(w.id));
   const made = {};
   let need = 0;
   let hard = false;
@@ -434,7 +441,7 @@ function think() {
     if (q.type === 'armorplate' && fromCore(c.x, c.y) <= keepR) return 1 + fromCore(c.x, c.y) / 100;
     if (q.type === 'laser' || q.type === 'rotator' || seats.has(q.id)) return 2;
     if (q.type === 'fabbay') return calmFor(c.x, c.y, bayQuiet) ? 3 : 9;
-    if (q.type === 'radar' && eyes <= 1) return 4;
+    if (q.type === 'radar' && eyes <= 1 && lasers > 0) return 4;
     if (q.type === 'radar' || (q.type === 'armorplate' && fromCore(c.x, c.y) <= coverR) || state.fresh[q.id]) return 5;
     return 9;
   };
