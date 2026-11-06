@@ -28,8 +28,8 @@
 // 6. Power: a lost reactor and the way to it, sold for while fewer than `minPower` stand.
 // 7. With what is over half the float: the cover over the keep out to `coverR`, worn plates there healed, reactors and
 //    anchors.
-// What it cannot pay for it sells for, keeping a `float` in the tank ahead of need (nothing can shoot the tank, and a well
-// dug fast is paid at once): plates that guard nothing first (the tops of the wing pillars over the bays), then wing
+// What it cannot pay for it sells for (and for a `float` in the tank ahead of need, 0 unless asked: see the param):
+// plates that guard nothing first (the tops of the wing pillars over the bays), then wing
 // batteries down to `minDense` (its energy stayed full all fight), then the reactors past `chestReactors` furthest out
 // (it drew 4.5 kW of their 9.6, and the furthest stand where the enemy's darts sweep), then the wing slab under the bays
 // as a sieve (holes that never join into a cut), then the wing's plates out past `coverR`. For the keep, the pods, a
@@ -44,7 +44,10 @@ const coverR = param('coverR', 22, { min: 1, max: 60 }); // cells round the core
 const quiet = param('quiet', 4, { min: 0, max: 30 }); // s since a region lost a part before it counts as calm
 const region = param('region', 8, { min: 1, max: 60 }); // cells to a side of a region
 const bayQuiet = param('bayQuiet', 6, { min: 0, max: 60 }); // s a bay's region must be calm before it is made again or healed
-const float = param('float', 200, { min: 0, max: 1000 }); // juice it keeps in the tank ahead of need, sold for while it has jobs to spare
+// Juice it keeps in the tank ahead of need, sold for while it has jobs to spare. 0: a float of 200, paid with its pillar
+// tops and batteries in the first minutes, cost it its offense: in the right seat it took 889 to 1095 s to kill Bastion-r
+// where Bastion-r takes 340 to 530, and with 0 it killed it at 339.72 s on seed 3, the same tick as Bastion-r does.
+const float = param('float', 0, { min: 0, max: 1000 });
 const plateAt = param('plateAt', 0.9, { min: 0, max: 1 }); // share of health under which a plate round the core is healed
 const minDense = param('minDense', 60, { min: 0, max: 400 }); // dense batteries it keeps (it has 182)
 const chestReactors = param('chestReactors', 6, { min: 0, max: 8 }); // reactors it keeps when it sells for the float
