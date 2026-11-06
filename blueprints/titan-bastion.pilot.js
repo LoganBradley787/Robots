@@ -78,20 +78,16 @@ const overTop = param('overTop', 80, { min: 0, max: 300 }); // m over its highes
 const reach = param('reach', 280, { min: 10, max: 300 }); // m: turrets blast within this
 const track = param('track', 450, { min: 10, max: 1000 }); // m: turrets point at things within this
 const turnGain = param('turnGain', 8, { min: 0.1, max: 50 }); // rotator turn rate per radian off the aim
+const regun = param('regun', 20, { min: 1, max: 600 }); // ticks between two looks for the guns (a lost one may be made again)
 
 function setup() {
   state.bays = [];
-  state.turrets = [];
   for (const p of parts) {
-    if (p.type === 'fabbay') {
-      const tag = p.tags.find((t) => t.length === 2 && t.charAt(0) === 'd');
-      if (tag !== undefined) state.bays.push(tag);
-    } else if (p.type === 'gun') {
-      const tag = p.tags.find((t) => t.slice(-4) === '.gun');
-      // The part object is the same every tick, updated in place: keep it to read the gun's place and sight.
-      if (tag !== undefined) state.turrets.push({ gun: p, gunTag: tag, rotTag: tag.slice(0, -4) + '.rot' });
-    }
+    if (p.type !== 'fabbay') continue;
+    const tag = p.tags.find((t) => t.length === 2 && t.charAt(0) === 'd');
+    if (tag !== undefined) state.bays.push(tag);
   }
+  findTurrets();
   state.home = { x: self.pos.x, y: self.pos.y };
   state.mirrorX = -self.pos.x;
   state.blind = 0;
@@ -164,7 +160,8 @@ function pick() {
     state.last = null;
   }
   if (state.hidden) {
-    for (const c of contacts) if (c.id === state.hidden.id && (c.side !== 'enemy' || !c.core)) state.hidden = null;
+    const id = state.hidden.id;
+    for (const c of contacts) if (c.id === id && (c.side !== 'enemy' || !c.core)) state.hidden = null;
   }
   return main;
 }
@@ -335,6 +332,20 @@ function wrap(a) {
   return a;
 }
 
+/**
+ * The guns on the tower's rotators, found by their tags. Looked up again every `regun` ticks: a gun lost and made again
+ * by repair is a new part, and one kept from setup would never aim.
+ */
+function findTurrets() {
+  state.turrets = [];
+  for (const p of parts) {
+    if (p.type !== 'gun') continue;
+    const tag = p.tags.find((t) => t.slice(-4) === '.gun');
+    // The part object is the same every tick, updated in place: keep it to read the gun's place and sight.
+    if (tag !== undefined) state.turrets.push({ gun: p, gunTag: tag, rotTag: tag.slice(0, -4) + '.rot' });
+  }
+}
+
 /** Turrets: each takes one of the nearest robots of the other side in turn, so they do not all take the same. */
 function turrets() {
   const near = [];
@@ -367,6 +378,7 @@ function turrets() {
 }
 
 function tick() {
+  if (frame % regun === 0) findTurrets();
   jam();
   castAnchors();
   turrets();
