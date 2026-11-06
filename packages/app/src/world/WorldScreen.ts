@@ -45,6 +45,18 @@ import { eventNotice, noticeName } from './notices';
 import { farIds, loadFarDistance, outlineEdges, saveFarDistance, teamCounts, teamIds, type Edge, type RobotSpot } from './removal';
 import { partAtPoint, pointsAlong, stripCells, type CellMap } from './strip';
 
+/** A script that makes repair orders: `scrap`, `build` or `heal` called anywhere in it, read once per script. */
+const REPAIR_ORDER = /\b(?:scrap|build|heal)\s*\(/;
+const ordersRepair = new WeakMap<object, boolean>();
+const makesRepairs = (sc: ScriptSpec): boolean => {
+  let v = ordersRepair.get(sc);
+  if (v === undefined) {
+    v = typeof sc.source === 'string' && REPAIR_ORDER.test(sc.source);
+    ordersRepair.set(sc, v);
+  }
+  return v;
+};
+
 const HELP = 'wheel zoom   drag pan   click a robot to control it (yours) or watch it (any)   (time controls in the panel above, the rest on the bar below)';
 
 /** One key of the controlled robot, for the keys bar. */
@@ -830,7 +842,11 @@ export class WorldScreen {
     const s = sampleRobot(this.world, focus);
     const e = this.world.energy(focus.id);
     const rx = this.world.reactors(focus.id);
-    const juice = this.world.juice(focus.id);
+    // The juice line shows from the start on a robot with a running script that makes repair orders (Logan,
+    // 2026-11-05): a whole repair robot read nothing until it was hurt. Others show it once something orders.
+    const fixer = activeControls(focus).scripts.some((sc) => makesRepairs(sc) && scripts.some((r) => r.id === sc.id && r.enabled && !r.crashed));
+    const juice0 = this.world.juice(focus.id);
+    const juice = juice0 && fixer ? { ...juice0, repairing: true } : juice0;
     const at = focus.primaryCoreId !== undefined ? { x: s.coreX, y: s.coreY } : { x: s.comX, y: s.comY };
     const inspect = buildInspect({
       name: focus.name,
