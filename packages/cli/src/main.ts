@@ -43,7 +43,7 @@ commands
   replay <file>      rerun a replay saved from the app (a path, or a name in replays/) and check it; says
                      which commit made it, and warns when this checkout is not that build
                      ends in the same state (exit 1 on mismatch)
-  hashes <arena|battle|replay> [--seconds <n>] [--save <file>] [--against <file>]
+  hashes <arena|battle|replay> [--seconds <n>] [--save <file>] [--against <file>] [--engine quickjs|v8]
                      the state hash after every tick (M16), to prove another engine reaches the same bits:
                      arena (a laser tower and a truck against a many-gun drone and a drone, 21 s), battle
                      (the Sandbox menu's 6 against 6, 20 s), or a replay file. Prints the tick count, the
@@ -309,8 +309,12 @@ async function hashesCommand(positional: string[], flags: Map<string, string>): 
     }
     replay = await sceneReplay(arg as HashScene, seconds);
   } else replay = parseReplay(readJson(resolveReplay(arg)));
-  const here: TickHashes = await tickHashes(replay);
+  const engine = engineFlag(flags);
+  if (engine === null) return 2;
+  const v8 = engine === 'v8' ? await createV8Host() : undefined;
+  const here: TickHashes = await tickHashes(replay, v8, v8 ? 'V8 scripts' : undefined);
   console.log(formatTickHashes(here));
+  if (v8?.unsure !== undefined) console.log(`V8 is unsure of this run: ${v8.unsure}`);
   const save = flags.get('save');
   if (save !== undefined) {
     writeFileSync(resolveUserPath(save), `${JSON.stringify(here)}\n`);

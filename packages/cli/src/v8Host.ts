@@ -90,6 +90,183 @@ const CLEAN = new vm.Script(
   { filename: 'v8-clean.js' },
 );
 
+/**
+ * QuickJS's `Array.prototype.sort` and `toSorted`, ported (quickjs.c js_array_sort, js_array_cmp_generic,
+ * js_array_toSorted; cutils.c rqsort, heapsortx, med3): the same comparator calls in the same order, so the same
+ * result even for a comparator that is not consistent (one that can return NaN, or random), where V8's TimSort and
+ * QuickJS's quicksort part ways. One thing cannot be copied: QuickJS skips the call for two values with the same
+ * bits, which it can see and JS cannot (a number stored as an integer or a double); here that is the same object, or
+ * numbers, booleans or null that are the same (`Object.is`). It differs only for a comparator with side effects or one
+ * that does not return 0 for a value against itself.
+ */
+const SORT = new vm.Script(
+  String.raw`(function () {
+  'use strict';
+  var is = Object.is, define = Object.defineProperty;
+  function same(a, b) {
+    var t = typeof a;
+    if (t !== typeof b) return false;
+    if (t === 'object' || t === 'function') return a === b;
+    if (t === 'number' || t === 'boolean') return is(a, b);
+    return false;
+  }
+  function sortSlots(v, method) {
+    var failed = false, error;
+    function cmp(a, b) {
+      if (failed) return 0;
+      var c;
+      if (method !== undefined) {
+        if (!same(a.val, b.val)) {
+          try {
+            var r = +method(a.val, b.val);
+          } catch (e) {
+            failed = true;
+            error = e;
+            return 0;
+          }
+          c = r > 0 ? 1 : r < 0 ? -1 : 0;
+          if (c !== 0) return c;
+        }
+      } else {
+        try {
+          if (a.str === null) a.str = ${'`'}${'$'}{a.val}${'`'};
+          if (b.str === null) b.str = ${'`'}${'$'}{b.val}${'`'};
+        } catch (e) {
+          failed = true;
+          error = e;
+          return 0;
+        }
+        c = a.str < b.str ? -1 : a.str > b.str ? 1 : 0;
+        if (c !== 0) return c;
+      }
+      return a.pos > b.pos ? 1 : a.pos < b.pos ? -1 : 0;
+    }
+    function swap(i, j) { var t = v[i]; v[i] = v[j]; v[j] = t; }
+    function block(i, j, n) { for (var k = 0; k < n; k++) swap(i + k, j + k); }
+    function heap(base, n) {
+      var i, c, r;
+      if (n <= 1) return;
+      for (i = n >> 1; i > 0; ) {
+        i--;
+        for (r = i; (c = r * 2 + 1) < n; r = c) {
+          if (c < n - 1 && cmp(v[base + c], v[base + c + 1]) <= 0) c++;
+          if (cmp(v[base + r], v[base + c]) > 0) break;
+          swap(base + r, base + c);
+        }
+      }
+      for (i = n - 1; i > 0; i--) {
+        swap(base, base + i);
+        for (r = 0; (c = r * 2 + 1) < i; r = c) {
+          if (c < i - 1 && cmp(v[base + c], v[base + c + 1]) <= 0) c++;
+          if (cmp(v[base + r], v[base + c]) > 0) break;
+          swap(base + r, base + c);
+        }
+      }
+    }
+    function med3(a, b, c) {
+      return cmp(v[a], v[b]) < 0 ? (cmp(v[b], v[c]) < 0 ? b : cmp(v[a], v[c]) < 0 ? c : a) : cmp(v[b], v[c]) > 0 ? b : cmp(v[a], v[c]) < 0 ? a : c;
+    }
+    var n0 = v.length;
+    if (n0 >= 2) {
+      var stack = [0, n0, 0];
+      while (stack.length > 0) {
+        var depth = stack.pop(), nmemb = stack.pop(), ptr = stack.pop(), pi, pj, top;
+        while (nmemb > 6) {
+          if (++depth > 50) {
+            heap(ptr, nmemb);
+            nmemb = 0;
+            break;
+          }
+          var m4 = nmemb >> 2;
+          swap(ptr, med3(ptr + m4, ptr + 2 * m4, ptr + 3 * m4));
+          var i = 1, lt = 1, plt = ptr + 1, gt = nmemb, pgt, c;
+          pi = ptr + 1;
+          pj = pgt = top = ptr + nmemb;
+          for (;;) {
+            while (pi < pj && (c = cmp(v[ptr], v[pi])) >= 0) {
+              if (c === 0) {
+                swap(plt, pi);
+                lt++;
+                plt++;
+              }
+              i++;
+              pi++;
+            }
+            while (pi < --pj && (c = cmp(v[ptr], v[pj])) <= 0) {
+              if (c === 0) {
+                gt--;
+                pgt--;
+                swap(pgt, pj);
+              }
+            }
+            if (pi >= pj) break;
+            swap(pi, pj);
+            i++;
+            pi++;
+          }
+          var span = plt - ptr, span2 = pi - plt;
+          lt = i - lt;
+          if (span > span2) span = span2;
+          block(ptr, pi - span, span);
+          span = top - pgt;
+          span2 = pgt - pi;
+          pgt = top - span2;
+          gt = nmemb - (gt - i);
+          if (span > span2) span = span2;
+          block(pi, top - span, span);
+          if (lt > nmemb - gt) {
+            stack.push(ptr, lt, depth);
+            ptr = pgt;
+            nmemb -= gt;
+          } else {
+            stack.push(pgt, nmemb - gt, depth);
+            nmemb = lt;
+          }
+        }
+        for (pi = ptr + 1, top = ptr + nmemb; pi < top; pi++) for (pj = pi; pj > ptr && cmp(v[pj - 1], v[pj]) > 0; pj--) swap(pj, pj - 1);
+      }
+    }
+    if (failed) throw error;
+  }
+  function toLength(x) {
+    x = +x;
+    if (!(x > 0)) return 0;
+    x = Math.floor(x);
+    return x > 9007199254740991 ? 9007199254740991 : x;
+  }
+  function sort(comparefn) {
+    if (comparefn !== undefined && typeof comparefn !== 'function') throw new TypeError('not a function');
+    if (this === undefined || this === null) throw new TypeError('cannot convert to object');
+    var obj = Object(this), len = toLength(obj.length), v = [], undef = 0, i, x;
+    for (i = 0; i < len; i++) {
+      if (!(i in obj)) continue;
+      x = obj[i];
+      if (x === undefined) {
+        undef++;
+        continue;
+      }
+      v.push({ val: x, str: null, pos: i });
+    }
+    sortSlots(v, comparefn);
+    var n = 0;
+    for (; n < v.length; n++) if (v[n].pos !== n) obj[n] = v[n].val;
+    for (i = n; undef-- > 0; i++) obj[i] = undefined;
+    for (; i < len; i++) delete obj[i];
+    return obj;
+  }
+  function toSorted(comparefn) {
+    if (comparefn !== undefined && typeof comparefn !== 'function') throw new TypeError('not a function');
+    if (this === undefined || this === null) throw new TypeError('cannot convert to object');
+    var obj = Object(this), len = toLength(obj.length), arr = new Array(len);
+    for (var i = 0; i < len; i++) arr[i] = obj[i];
+    return sort.call(arr, comparefn);
+  }
+  define(Array.prototype, 'sort', { value: sort, writable: true, enumerable: false, configurable: true });
+  define(Array.prototype, 'toSorted', { value: toSorted, writable: true, enumerable: false, configurable: true });
+})`,
+  { filename: 'v8-sort.js' },
+);
+
 const PRELUDE_SCRIPT = new vm.Script(PRELUDE, { filename: 'prelude.js' });
 
 /**
@@ -224,6 +401,7 @@ export async function createV8Host(): Promise<V8Host> {
       const g = vm.createContext(vm.constants.DONT_CONTEXTIFY) as Record<string, unknown>;
       try {
         (CLEAN.runInContext(g) as (w: unknown) => void)(w);
+        (SORT.runInContext(g) as () => void)();
         const seed = new Prng(opts.seed >>> 0).state();
         const services: { current?: Services } = {};
         g.__scan = (id: unknown, optsText: unknown): string => {

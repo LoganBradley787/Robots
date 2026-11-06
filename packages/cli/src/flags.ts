@@ -19,7 +19,7 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   place: ['at', 'rot', 'mirror', 'save', 'force'],
   mirror: ['axis', 'save', 'force'],
   bench: ['n', 'seconds', 'json'],
-  hashes: ['seconds', 'save', 'against'],
+  hashes: ['seconds', 'save', 'against', 'engine'],
   duel: ['ya', 'yb', 'seed', 'seconds', 'world', 'bounds', 'no-smoke-jam', 'add', 'engine', 'json'],
   tournament: ['seeds', 'seconds', 'workers', 'jobs', 'out', 'only', 'world', 'bounds', 'speed-seconds', 'add', 'engine', 'fresh'],
 };

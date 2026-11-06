@@ -2,6 +2,7 @@ import { buildReplay, defaultRegistry, orientRaw, parseReplay, parseWorldFile, r
 import { readBlueprint, readJson, REPO_ROOT, resolveBlueprint } from '../blueprintFiles';
 import { gitBuild } from '../gitBuild';
 import { scriptHost } from '../scriptHost';
+import type { ScriptHost } from '@robots/sim-core';
 import { spawnBattle, worldFor } from './bench';
 import { ARENA_WORLD } from './duel';
 
@@ -52,10 +53,10 @@ export async function sceneReplay(scene: HashScene, seconds = DEFAULT_SECONDS[sc
   }
 }
 
-/** The replay's per-tick hashes in this process. */
-export async function tickHashes(replay: ReplayFile): Promise<TickHashes> {
-  const hashes = await replayHashes(replay, await scriptHost());
-  return { format: 1, runtime: `Node ${process.versions.node} ${process.arch}`, replay, hashes };
+/** The replay's per-tick hashes in this process; `scripts` in place of QuickJS (and `engine` to say so). */
+export async function tickHashes(replay: ReplayFile, scripts?: ScriptHost, engine?: string): Promise<TickHashes> {
+  const hashes = await replayHashes(replay, scripts ?? (await scriptHost()));
+  return { format: 1, runtime: `Node ${process.versions.node} ${process.arch}${engine !== undefined ? ` ${engine}` : ''}`, replay, hashes };
 }
 
 /** One hash for the whole list, to compare two runs at a glance. */

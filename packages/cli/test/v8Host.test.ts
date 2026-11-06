@@ -1,0 +1,154 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import variant from '@jitl/quickjs-wasmfile-release-sync';
+import { createQuickJsHost, inputToFrame, type ScriptHost, type ScriptInput, type ScriptResult } from '@robots/sim-core';
+import { createV8Host, powProblem, type V8Host } from '../src/v8Host';
+import { runDuels, DuelPool } from '../src/duelPool';
+import { draftFolder } from './cli';
+
+let quick: ScriptHost;
+let v8: V8Host;
+beforeAll(async () => {
+  quick = await createQuickJsHost(variant);
+  v8 = await createV8Host();
+});
+
+let layouts = 0;
+const input = (): ScriptInput => ({
+  frame: 1,
+  dt: 1 / 60,
+  time: 1 / 60,
+  self: { pos: { x: 0, y: 5 }, vel: { x: 0, y: -1 }, angle: 0, angVel: 0, mass: 10, energy: { stored: 600, capacity: 600 } },
+  parts: [{ id: 'propeller@0,1', type: 'propeller', tags: ['props'], pos: { x: -1, y: 5 }, angle: 0, mass: 1, in: { throttle: 0.3 }, out: {} }],
+  keys: { down: [], pressed: [], released: [] },
+  contacts: [],
+  inbox: [],
+});
+
+/** One tick of `src` on a host, with the same seed and frame. */
+function tickOn(host: ScriptHost, src: string): ScriptResult {
+  const r = host.compile(src, { name: 'test.js', seed: 11 });
+  if (!r.ok) throw new Error(`${r.error.kind}: ${r.error.message}`);
+  const out = r.instance.tick(inputToFrame(input(), ++layouts));
+  r.instance.dispose();
+  return out;
+}
+
+/** Both engines' writes, value for value, bit for bit (`Object.is`, so -0 is not 0). */
+function sameOnBoth(src: string): number {
+  const a = tickOn(quick, src);
+  const b = tickOn(v8, src);
+  if (!a.ok || !b.ok) throw new Error(`a tick failed: ${JSON.stringify([a, b])}`);
+  expect(b.writes.map((w) => w.channel)).toEqual(a.writes.map((w) => w.channel));
+  const differ = a.writes.filter((w, i) => !Object.is(w.value, b.writes[i]?.value)).map((w, i) => `${w.channel}: ${w.value} vs ${b.writes[i]?.value}`);
+  expect(differ).toEqual([]);
+  expect(v8.unsure).toBeUndefined();
+  return a.writes.length;
+}
+
+describe('V8 script host', () => {
+  it('every Math function gives QuickJS bits, where V8 alone would not', () => {
+    const fns = ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'exp', 'log', 'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh', 'expm1', 'log1p', 'log2', 'log10', 'cbrt', 'sqrt', 'round', 'floor', 'ceil', 'trunc', 'sign', 'fround'];
+    // Inputs known to part V8 from QuickJS (sin, cos, exp, log, pow, hypot, log10 differ there), and some spread.
+    const xs = [-0.735641360282898, 0.7866279981099069, 3, 0.1, -0.5, 2.5216926569981437, 10.370987066999078, 1e-7, 700.5, -12.3456789, 0.9999999999999999, 5e-324];
+    const src = `var fns = ${JSON.stringify(fns)}, xs = ${JSON.stringify(xs)};
+      function tick() {
+        var k = 0;
+        for (var i = 0; i < fns.length; i++) for (var j = 0; j < xs.length; j++) set('m', fns[i] + j, Math[fns[i]](xs[j]));
+        for (var j = 0; j < xs.length; j++) {
+          set('m', 'pow' + j, Math.pow(xs[j], 1.37)); set('m', 'sq' + j, xs[j] ** 2); set('m', 'atan2' + j, Math.atan2(xs[j], 0.3));
+          set('m', 'h2' + j, Math.hypot(xs[j], 1.1)); set('m', 'h3' + j, Math.hypot(xs[j], 1.1, -2.2)); set('m', 'h1' + j, Math.hypot(-xs[j]));
+        }
+        set('m', 'p1', Math.pow(1, Infinity)); set('m', 'p2', Math.pow(2, -0.5)); set('m', 'p3', Math.pow(-8, 1 / 3));
+      }`;
+    expect(sameOnBoth(src)).toBeGreaterThan(300);
+  });
+
+  it('sorts as QuickJS does, comparator calls and all, even with a comparator that is not consistent', () => {
+    const src = `
+      function run(tag, list, cmp) {
+        var calls = 0, a = list.slice();
+        a.sort(function (x, y) { calls++; return cmp(x, y); });
+        for (var i = 0; i < a.length; i++) set(tag, 'v' + i, typeof a[i] === 'number' ? a[i] : a[i].k);
+        set(tag, 'calls', calls);
+      }
+      function tick() {
+        var nums = [], objs = [];
+        for (var i = 0; i < 60; i++) { nums.push(Math.floor(random() * 20)); objs.push({ k: random() < 0.2 ? NaN : random() * 10 }); }
+        run('consistent', nums, function (a, b) { return a - b; });
+        run('nan', objs, function (a, b) { return a.k - b.k; });
+        run('random', nums, function () { return random() - 0.5; });
+        run('flip', nums, function (a, b) { return (a + b) % 3 - 1; });
+        var d = [5, 1, 4, 1, 5, 9, 2, 6, 5, 3, undefined, 'x', 10].sort();
+        for (var i = 0; i < d.length; i++) set('default', 'v' + i, typeof d[i] === 'number' ? d[i] : d[i] === undefined ? -1 : -2);
+        var t = nums.toSorted(function (a, b) { return b - a; });
+        for (var i = 0; i < t.length; i++) set('toSorted', 'v' + i, t[i]);
+      }`;
+    expect(sameOnBoth(src)).toBeGreaterThan(300);
+  });
+
+  it('has the globals QuickJS has and no more', () => {
+    const names = ['Date', 'Intl', 'Atomics', 'WeakRef', 'FinalizationRegistry', 'console', 'WebAssembly', 'SharedArrayBuffer', 'Proxy', 'Reflect', 'BigInt', 'Symbol', 'Map', 'JSON', 'eval', 'globalThis'];
+    const src = `var names = ${JSON.stringify(names)}; function tick() { for (var i = 0; i < names.length; i++) set('g', names[i], typeof globalThis[names[i]] === 'undefined' ? 0 : 1); set('g', 'raw', typeof JSON.rawJSON === 'undefined' ? 0 : 1); set('g', 'cst', typeof Error.captureStackTrace === 'undefined' ? 0 : 1); set('g', 'name', Math.sin.name === 'sin' && Math.hypot.length === 2 ? 1 : 0); }`;
+    sameOnBoth(src);
+  });
+
+  it('only takes ** as ** 2: any other exponent sends the script to QuickJS', () => {
+    expect(powProblem('/** a doc ** comment */ var d = (x - y) ** 2 + z ** 2; // w ** 3')).toBeUndefined();
+    expect(powProblem('var c = x ** 3;')).toMatch(/other than a plain 2/);
+    expect(powProblem('var c = `${x ** 0.5}`;')).toMatch(/other than a plain 2/);
+    expect(powProblem('x **= 2;')).toMatch(/other than a plain 2/);
+    const total = (): number => Object.values(v8.counts.quickjs).reduce((a, b) => a + b, 0);
+    const before = total();
+    // On QuickJS, so its own pow: the same bits as QuickJS by construction.
+    sameOnBoth(`function tick() { set('p', 'c', Math.PI ** 3); set('p', 'd', Math.atan2(1 ** 3, 2)); }`);
+    expect(total()).toBe(before + 1);
+  });
+
+  it('a script QuickJS cannot compile runs on QuickJS, and fails as it always did', async () => {
+    const h = await createV8Host();
+    const src = 'function tick( { set(';
+    const r = h.compile(src, { name: 'bad.js', seed: 1 });
+    expect(r).toEqual(quick.compile(src, { name: 'bad.js', seed: 1 }));
+    expect(h.counts.quickjs).toEqual({ 'QuickJS cannot compile it': 1 });
+    expect(h.unsure).toBeUndefined();
+  });
+
+  it('a script that throws leaves the run unsure (it must be run again on QuickJS)', async () => {
+    const h = await createV8Host();
+    const r = h.compile(`function tick() { null.x; }`, { name: 'boom.js', seed: 1 });
+    if (!r.ok) throw new Error('did not compile');
+    expect(r.instance.tick(inputToFrame(input(), ++layouts))).toMatchObject({ ok: false, error: { kind: 'throw' } });
+    expect(h.unsure).toMatch(/a script threw: TypeError/);
+  });
+
+  it('a duel on V8 in the pool ends as on QuickJS; one with a script that throws is run again on QuickJS', async () => {
+    const dir = draftFolder({
+      'thrower.json': { format: 1, name: 'thrower', grid: ['F  C  F'], scripts: [{ id: 'boom', source: { file: 'thrower.boom.js' } }] },
+      'thrower.boom.js': 'function tick() { if (frame > 30) undefinedThing(); }',
+    });
+    const jobs = [
+      { m: { kind: 'match' as const, a: { name: 'enemy-drone' }, b: { name: 'enemy-gun-drone' }, seed: 3 }, opts: { seconds: 3 } },
+      { m: { kind: 'match' as const, a: { name: `${dir}/thrower.json` }, b: { name: 'car' }, seed: 1 }, opts: { seconds: 2 } },
+    ];
+    const [q, v] = await Promise.all([runDuels(jobs, 2), runDuels(jobs.map((j) => ({ ...j, opts: { ...j.opts, engine: 'v8' as const } })), 2)]);
+    expect(v.map((r) => r.report?.finalHash)).toEqual(q.map((r) => r.report?.finalHash));
+    expect(v[0]?.engine).toBe('v8');
+    expect(v[1]?.engine).toMatch(/^quickjs \(V8 gave up: a script threw: ReferenceError/);
+    expect(v[1]?.report?.scriptCrashes.map((c) => c.message)).toEqual(q[1]?.report?.scriptCrashes.map((c) => c.message));
+  }, 60_000);
+
+  it('a V8 duel whose script never returns is stopped and run again on QuickJS', async () => {
+    const dir = draftFolder({
+      'looper.json': { format: 1, name: 'looper', grid: ['F  C  F'], scripts: [{ id: 'spin', source: { file: 'looper.spin.js' } }] },
+      'looper.spin.js': 'function tick() { if (frame > 10) while (true) {} }',
+    });
+    const pool = new DuelPool(1, { hangMs: 1500 });
+    try {
+      const r = await pool.run({ kind: 'match', a: { name: `${dir}/looper.json` }, b: { name: 'car' }, seed: 1 }, { seconds: 1, engine: 'v8' });
+      expect(r.engine).toMatch(/^quickjs \(V8 gave up: a script did not return/);
+      expect(r.report?.scriptCrashes.map((c) => c.kind)).toEqual(['budget']);
+    } finally {
+      await pool.close();
+    }
+  }, 60_000);
+});
