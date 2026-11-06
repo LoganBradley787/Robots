@@ -1,0 +1,132 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import variant from '@jitl/quickjs-wasmfile-release-sync';
+import { readFileSync } from 'node:fs';
+import flatJson from '../../../worlds/flat.json';
+import { createQuickJsHost } from '../src/script/quickjs';
+import type { ScriptHost } from '../src/script/types';
+import { resolveScripts } from '../src/blueprint/scripts';
+import { parseWorldFile } from '../src/world/WorldFile';
+import { World } from '../src/world/World';
+import type { Robot } from '../src/world/Robot';
+import { partWorldPose } from '../src/metrics/robotMetrics';
+
+/**
+ * titan-anvil-nano (nanotech): it makes from its modules what the fight calls for and sells it after, and too damaged
+ * to fight as itself it makes itself into its mini shape.
+ */
+const flat = parseWorldFile(flatJson);
+const bpFile = (file: string): string => readFileSync(new URL(`../../../blueprints/${file}`, import.meta.url), 'utf8');
+const load = (name: string): Record<string, unknown> => resolveScripts(JSON.parse(bpFile(`${name}.json`)), bpFile).raw as Record<string, unknown>;
+const nano = load('titan-anvil-nano');
+// The same with its pilot off: it sits where it is put, so a scene shows only what it makes and sells.
+const still = { ...nano, scripts: (nano.scripts as { id: string }[]).map((s) => (s.id === 'pilot' ? { ...s, enabled: false } : s)) };
+// A heavy brick on the ground with nothing to shoot back: 2.2 t of plates, a core and a radar.
+const brick = { format: 1, name: 'brick', kind: 'enemy', grid: [...Array.from({ length: 10 }, () => 'A A A A A A A A A A A'), 'A A A A A O C A A A A'], legend: {} };
+let host: ScriptHost;
+beforeAll(async () => {
+  host = await createQuickJsHost(variant);
+});
+
+const steps = (w: World, seconds: number): void => {
+  for (let i = 0; i < Math.round(seconds * 60); i++) w.step();
+};
+const count = (r: Robot, type: string): number => [...r.parts.values()].filter((p) => p.def.id === type).length;
+const tagged = (r: Robot, tag: string): number => [...r.parts.values()].filter((p) => p.tags.includes(tag)).length;
+const logs = (w: World, r: Robot): string[] => w.scriptLogs.filter((l) => l.robot === r.id).map((l) => l.text);
+
+const module = (r: Robot, name: string): number => [...r.parts.values()].filter((p) => p.tags[0] === name).length;
+const remembered = (r: Robot, name: string): number => r.blueprint.parts.filter((p) => p.tags[0] === name).length;
+
+describe('titan-anvil-nano', () => {
+  it('an enemy over its roof: a laser turret at each end of it, that burns it, sold and forgotten after', async () => {
+    const w = await World.create({ seed: 1, scripts: host }, flat);
+    const r = w.spawnBlueprint(still, { x: -300, y: 8.5 });
+    const e = w.spawnBlueprint(load('enemy-laser-drone'), { x: -150, y: 250 }, { team: 1 });
+    const had = e.parts.size;
+    steps(w, 6);
+    expect(tagged(r, 'lt1.laser')).toBe(1);
+    expect(tagged(r, 'lt1.rot')).toBe(1);
+    expect(tagged(r, 'lt2.laser')).toBe(1);
+    expect(tagged(r, 'lt2.rot')).toBe(1);
+    // On its roof (y 46): a rotator on a plate, the laser on it, a third of the way in from each end.
+    const lasers = [...r.parts.values()].filter((p) => p.tags.includes('toplaser') && p.def.id === 'laser');
+    expect(lasers.map((p) => [p.x, p.y]).sort()).toEqual([
+      [13, 48],
+      [63, 48],
+    ]);
+    expect(logs(w, r).some((t) => t.startsWith('wants toplaser: an enemy'))).toBe(true);
+    // Burnt: nothing else on it reaches 250 m up (its pilot is off).
+    steps(w, 8);
+    expect(e.parts.size).toBeLessThan(had / 2);
+    steps(w, 14);
+    expect(module(r, 'toplaser')).toBe(0);
+    expect(remembered(r, 'toplaser')).toBe(0);
+    expect(logs(w, r)).toContain('done with toplaser');
+    w.dispose();
+  }, 120000);
+
+  it('a heavy enemy on the ground with no guns up: a cannon on its roof and guns under its floor, sold after', async () => {
+    const w = await World.create({ seed: 1, scripts: host }, flat);
+    const r = w.spawnBlueprint(still, { x: -300, y: 8.5 });
+    const b = w.spawnBlueprint(brick, { x: 200, y: 1 }, { team: 1 });
+    steps(w, 10);
+    expect(tagged(r, 'ct1.cannon')).toBe(1);
+    expect(tagged(r, 'ct1.rot')).toBe(1);
+    expect(count(r, 'heavyrotator')).toBe(1);
+    expect(module(r, 'bellyguns')).toBe(18);
+    // Each hangs from a floor plate (y 5), pointing down.
+    const belly = [...r.parts.values()].filter((p) => p.tags[0] === 'bellyguns');
+    expect(belly.every((p) => p.y === 4 && p.rot === 180)).toBe(true);
+    // Paid for with what it sold: it started with an empty tank and 803 batteries.
+    expect(count(r, 'densebattery')).toBeLessThan(803);
+    for (const p of b.parts.values()) p.health = 0;
+    steps(w, 16);
+    expect(module(r, 'cannon') + module(r, 'bellyguns')).toBe(0);
+    expect(remembered(r, 'cannon') + remembered(r, 'bellyguns')).toBe(0);
+    w.dispose();
+  }, 120000);
+
+  it('a swarm of small enemies: guns down both walls', async () => {
+    const w = await World.create({ seed: 1, scripts: host }, flat);
+    const r = w.spawnBlueprint(still, { x: -300, y: 8.5 });
+    for (const x of [-100, -50, 0]) w.spawnBlueprint(load('armored-car'), { x, y: 2 }, { team: 1 });
+    steps(w, 8);
+    expect(module(r, 'sideguns')).toBe(38);
+    const side = [...r.parts.values()].filter((p) => p.tags[0] === 'sideguns');
+    expect(side.filter((p) => p.x === -1 && p.rot === 90).length).toBe(19);
+    expect(side.filter((p) => p.x === 76 && p.rot === 270).length).toBe(19);
+    w.dispose();
+  }, 120000);
+
+  it('too damaged to fight as itself: it makes itself into its mini shape, and flies', async () => {
+    const w = await World.create({ seed: 1, scripts: host }, flat);
+    const r = w.spawnBlueprint(nano, { x: -300, y: 8.5 });
+    steps(w, 3);
+    const cell = (id: string): number[] => (id.match(/@(-?\d+),(-?\d+)/) ?? ['', '0', '0']).slice(1).map(Number);
+    // Its ends and its top shot off: 1180 of 2960 parts left.
+    for (const p of r.parts.values()) {
+      const [x, y] = cell(p.id);
+      if ((x as number) < 22 || (x as number) > 54 || (y as number) > 33) p.health = 0;
+    }
+    steps(w, 70);
+    const done = logs(w, r).find((t) => t.startsWith('mini shape done'));
+    expect(done).toBeDefined();
+    expect(r.parts.size).toBeGreaterThan(640);
+    expect(r.parts.size).toBeLessThanOrEqual(680);
+    // Every part is in the shape's 27 by 31 cells round its core, and it has every booster group the pilot flies by.
+    const cells = [...r.parts.values()];
+    expect(cells.every((p) => p.x >= 25 && p.x <= 51 && p.y >= 0 && p.y <= 30)).toBe(true);
+    for (const g of ['la', 'lb', 'pa', 'pb', 'ra', 'rb']) expect(cells.filter((p) => p.def.id === 'booster' && p.tags[0] === g).length).toBeGreaterThan(14);
+    // What it does not have any more it does not remember: nothing outside the shape is left to build again.
+    expect(r.blueprint.parts.every((p) => p.x >= 25 && p.x <= 51 && p.y >= 0 && p.y <= 30)).toBe(true);
+    // It flies: an enemy comes, and it goes up after it.
+    w.spawnBlueprint(load('enemy-laser-drone'), { x: 0, y: 120 }, { team: 1 });
+    let high = 0;
+    for (let k = 0; k < 20; k++) {
+      steps(w, 1);
+      high = Math.max(high, partWorldPose(w, r, r.primaryCoreId as string).y);
+    }
+    expect(high).toBeGreaterThan(30);
+    w.dispose();
+  }, 300000);
+});

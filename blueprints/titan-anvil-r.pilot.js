@@ -178,6 +178,10 @@ const hurtParts = param('hurtParts', 0.3, { min: 0, max: 1 }); // or share of al
 const rollSpin = param('rollSpin', 0.3, { min: 0.05, max: 2 }); // rad/s it tips over at, hurt, on the ground
 const grip = param('grip', 0.11, { min: 0, max: 2 }); // the ground's hold on a hull lying on it, share of its weight
 const say = param('say', 1, { min: 0, max: 1 }); // 1 logs each change of plan
+// 1 (titan-anvil-nano, which makes and sells parts as the fight goes): only lasers tagged `zap` are its pop-out lasers,
+// so a laser turret it made on its roof is left to its own script; and a hull read for being maimed sets its half width
+// too, as its mini shape is a third as wide. 0 changes nothing for the other Anvils.
+const nano = param('nano', 0, { min: 0, max: 1 });
 
 // Limits from the arena (titans v2, 2026-10): none in the open sandbox.
 const edge = arena ? arena.x - edgeGap : roam; // the core stays within this of the middle, m (`roam` with no arena: past the ground's end any dip below its level is a fall)
@@ -409,6 +413,7 @@ function runGuns() {
       return best && Math.hypot(best.pos.x - p.pos.x, best.pos.y - p.pos.y) < 4 ? best : null;
     };
     for (const l of lasers) {
+      if (nano > 0.5 && !l.tags.includes('zap')) continue;
       const rot = nearest(rots, l);
       if (!rot) continue;
       const old = zaps0.find((z) => z.laser.id === l.id);
@@ -526,6 +531,11 @@ function readHull() {
     state.comUp = cy;
     state.bottom = 0.5 - low;
     state.top = high + 0.5;
+    if (nano > 0.5) {
+      let wide = 0;
+      for (let i = 0; i < body.length; i += 3) wide = Math.max(wide, Math.abs(body[i] - cx));
+      state.halfWidth = wide + 0.5;
+    }
   }
   const dirs = [[0, 1], [0, 1], [state.paDir, 0], [-state.paDir, 0], [0, -1], [0, -1]];
   state.jets = [];
