@@ -19,9 +19,10 @@
 // 3. The lasers, healed while they stand, and the plates their rotators stand on (one gone, the laser falls off).
 //    Never made again: the pilot keeps the laser it found at setup and aims by what that one reads, so one made again
 //    turns to the end of its rotator's swing and stays there.
-// 4. The dart bays (Logan: "bastion probably just cares about keeping the fab bays up"): standing ones healed, lost
-//    ones made again, and the way to one that hangs in the air, once their region is calm. Healed under fire, they died
-//    again: 485 of its first 900 juice went to bays in the wings the enemy's darts sweep.
+// 4. The dart bays (Logan: "bastion probably just cares about keeping the fab bays up"): standing ones healed once their
+//    region is calm (healed under fire, they died again: 485 of its first 900 juice went to bays in the wings the
+//    enemy's darts sweep); lost ones made again, and the way to one that hangs in the air, with what is over half the
+//    float.
 // 5. The eyes: radars and the masts they stand on, sold for while it has one or none. The lasers aim at what the radars
 //    see: blind, they stand still.
 // 6. With what is over half the float: the cover over the keep out to `coverR`, worn plates there healed, reactors and
@@ -208,7 +209,10 @@ function wants(rim, live, eyes) {
   const near = (p) => fromCore(p.x, p.y);
   // 1: the keep, the nearest first: the bottom of the well.
   for (const p of reach.filter((q) => near(q) <= keepR && q.type !== 'reactor').sort((a, b) => near(a) - near(b) || a.create - b.create)) add(p.id, 'keep', true);
-  // 2 to 5: pod bays, dart bays in calm regions (the nearest the core first, one way a look), radars.
+  // 2 to 5: pod bays, dart bays in calm regions (the nearest the core first, one way a look), radars. A lost dart bay is
+  // made with what is over half the float, never sold for: seed 1 in the left seat, 2250 juice went to making and
+  // healing bays in its first 600 s and 381 to the keep, the bays did nothing to a twin whose lasers stood, and it lost
+  // its core at 602 s. A standing bay is still healed and sold for (`think`): a bay kept is cheaper than one made.
   const kit = KIT.map((id) => BP.get(id)).filter((b) => !live.has(b.id) && !state.sold[b.id]);
   for (const b of kit.filter((q) => q.pod)) {
     const path = route(b, live, rim);
@@ -222,7 +226,7 @@ function wants(rim, live, eyes) {
       if ((path.length - 1) * createOf('armorplate') > routeMax || ways > 0) continue;
       ways++;
     }
-    add(path[0], path.length > 1 ? 'way to bay' : 'bay', true);
+    add(path[0], path.length > 1 ? 'way to bay' : 'bay', false);
   }
   for (const b of kit.filter((q) => q.type === 'radar')) {
     const path = route(b, live, rim);
