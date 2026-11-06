@@ -1067,8 +1067,12 @@ const burntIn = param('burntIn', 20, { min: 1, max: 300 }); // s
 const coolFor = param('coolFor', 40, { min: 0, max: 600 }); // s it gives it up for
 const powerOn = param('power', 1, { min: 0, max: 1 }); // 1: sells 3 by 3 blocks of batteries for reactors (see power)
 const powerLow = param('powerLow', 0.5, { min: 0, max: 1 }); // share of its energy under which it starts making reactors
+const powerFlat = param('powerFlat', 0.2, { min: 0, max: 1 }); // share of its energy under which it makes reactors even with an enemy near
 const powerCalm = param('powerCalm', 300, { min: 0, max: 2000 }); // m: no enemy this near for 5 s
 const powerMax = param('powerMax', 10, { min: 0, max: 40 }); // reactors more than it started with, at most
+const deepOn = param('deep', 1, { min: 0, max: 1 }); // 1: boosters of a hurt group made deep in its hull (see deep)
+const deepAt = param('deepAt', 0.7, { min: 0, max: 1 }); // share of what a group had under which it does
+const deepMakes = param('deepMakes', 4, { min: 0, max: 16 }); // batteries sold for it a half beat at most
 const fillOn = param('fill', 1, { min: 0, max: 1 }); // 1: a frame goes in the cell of each battery sold for juice
 const fillMakes = param('fillMakes', 6, { min: 0, max: 16 }); // frames a half beat at most
 const jamsOn = param('jams', 1, { min: 0, max: 1 }); // 1: never sells a jammer pod, and makes back each it lights
@@ -1680,7 +1684,8 @@ function power(orders) {
   if (cap > 0 && self.energy.stored / cap > powerLow) return orders;
   const near = Object.values(state.mind ?? {}).some((e) => Math.hypot(e.pos.x - self.pos.x, e.pos.y - self.pos.y) < powerCalm);
   if (near) state.powerNear = time;
-  if (time - (state.powerNear ?? -100) < 5) return orders;
+  // Under a fifth it goes ahead anyway: by then both sides sit on the ground with their batteries flat.
+  if (time - (state.powerNear ?? -100) < 5 && self.energy.stored / Math.max(1, cap) > powerFlat) return orders;
   state.powerAt = time;
   // Every cell that holds a battery, and the 3 by 3 blocks of them, nearest its middle first.
   const bat = new Map();
@@ -1718,6 +1723,75 @@ function power(orders) {
   return orders;
 }
 
+/**
+ * Boosters made deep (long duels against rw, 2026-11-06): rw's repair builds a lost booster back in its own cell, on
+ * the face that is being shot, where at 1 percent it dies again at once: the nano built 1283 boosters in a duel to
+ * rw's 282 and lost. A push booster pushes the same from anywhere, and an end or lift booster nearly so: for a group
+ * under `deepAt` of what it had, whose lost cells were hit in the last `quiet` s, a battery deep in the hull on that
+ * group's side (one of those it may sell, batteries all round) is sold and a booster of that group made in its cell,
+ * turned as the group's are. `deepMakes` a half beat; what it makes is healed first after its keep.
+ */
+function deep(gone, orders) {
+  if (deepOn < 1 || orders <= 0 || (state.mini && !state.mini.done)) return orders;
+  const work = jobs();
+  let free = work.free;
+  if (free <= 0) return orders;
+  const live = new Set(parts.map((p) => p.id));
+  let money = spendable();
+  // Cells sold for boosters, waiting for the sale to land: make them now.
+  state.deepCells ??= [];
+  const still = [];
+  let made = 0;
+  for (const d of state.deepCells) {
+    if (live.has(d.id)) {
+      if (time - d.at < 10) still.push(d);
+      continue;
+    }
+    if (free <= 0 || orders <= 0 || money < (COST.booster ?? 0.76)) {
+      still.push(d);
+      continue;
+    }
+    const r = make({ part: 'booster', x: d.x, y: d.y, rot: d.rot, tags: [d.g, 'deep'], auto: false });
+    orders--;
+    if (r.ok) {
+      MADE.set(r.id, { x: d.x, y: d.y });
+      COST.booster = r.cost;
+      state.fresh[r.id] = state.keepFresh[r.id] = true;
+      money -= r.cost;
+      free--;
+      made++;
+    } else if (r.why === 'tank short' || r.why === 'busy' || r.why === 'too many orders this tick') still.push(d);
+  }
+  state.deepCells = still;
+  if (made > 0) say(`made ${made} boosters deep in its hull`);
+  // Groups short of what they had, hit where their boosters were: batteries sold for new ones deep inside.
+  const g = groups();
+  const m = state.mid;
+  let sold = 0;
+  for (const k of GROUPS) {
+    if (g[k].now >= deepAt * g[k].had || state.deepCells.length >= 2 * deepMakes) continue;
+    const lostHere = gone.filter((p) => p.type === 'booster' && p.tags[0] === k);
+    if (lostHere.length === 0 || lostHere.every((p) => calm(p.x, p.y))) continue;
+    const rot = lostHere[0].rot;
+    const sideX = lostHere.reduce((n, p) => n + p.x, 0) / lostHere.length < m.x ? -1 : 1;
+    const ids = SELL.filter((id) => live.has(id) && !state.sold[id] && Math.sign(cellOf(id).x - m.x) === sideX).slice(0, 40);
+    if (ids.length === 0) continue;
+    const may = spare(ids) ?? [];
+    for (const id of may) {
+      if (sold >= deepMakes || free <= 0 || orders <= 0) break;
+      const r = scrap(id);
+      orders--;
+      if (!r.ok) continue;
+      state.sold[id] = true;
+      const c = cellOf(id);
+      state.deepCells.push({ id, x: c.x, y: c.y, rot, g: k, at: time });
+      free--;
+      sold++;
+    }
+  }
+  return orders;
+}
+
 /** What its nanotech may spend: the tank, less what its keep and hurt booster groups still need (see think). */
 const spendable = () => Math.max(0, tank() - (state.hardNeed ?? 0));
 
@@ -1734,6 +1808,7 @@ function loadout() {
   orders = shield(lostNow, orders);
   orders = jammers(lostNow, orders);
   orders = refill(orders);
+  orders = deep(lostNow, orders);
   // What of its modules (and its shield) was lost or sold is forgotten: module() gives it back where it is wanted next.
   const gone = lostNow.filter(isLoadout);
   if (gone.length > 0) forget(gone.map((p) => p.id));

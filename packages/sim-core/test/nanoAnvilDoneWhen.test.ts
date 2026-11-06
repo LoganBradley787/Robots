@@ -140,6 +140,20 @@ describe('titan-anvil-nano', () => {
     w.dispose();
   }, 120000);
 
+  it('a push side shot away: boosters of that side made deep in its hull, not back where they were shot', async () => {
+    const w = await World.create({ seed: 1, scripts: host }, flat);
+    const r = w.spawnBlueprint(still, { x: -300, y: 8.5 });
+    steps(w, 2);
+    const pb = [...r.parts.values()].filter((p) => p.def.id === 'booster' && p.tags[0] === 'pb');
+    for (const p of pb.slice(0, 110)) p.health = 0;
+    steps(w, 6);
+    const deep = [...r.parts.values()].filter((p) => p.tags.includes('deep'));
+    expect(deep.length).toBeGreaterThan(4);
+    // The right push side's, turned as they are (pushing left), inside the battery block.
+    expect(deep.every((p) => p.tags[0] === 'pb' && p.rot === 90 && p.x >= 38 && p.x < 60)).toBe(true);
+    w.dispose();
+  }, 120000);
+
   it('a swarm of small enemies: guns down both walls', async () => {
     const w = await World.create({ seed: 1, scripts: host }, flat);
     const r = w.spawnBlueprint(still, { x: -300, y: 8.5 });
