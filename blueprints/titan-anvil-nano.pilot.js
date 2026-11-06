@@ -187,10 +187,6 @@ const nano = param('nano', 0, { min: 0, max: 1 });
 const blind = param('blind', 1, { min: 0, max: 1 }); // Nano: 1, every face fires while it is in a fight (see volleyFaces)
 const stand = param('stand', 1, { min: 0, max: 1 }); // Nano: 1, stands off with its wall cannon and lasers on the enemy before it rams (see standOff)
 const standR = param('standR', 220, { min: 50, max: 600 }); // m off the main enemy it holds (cannon reach 250, laser 300)
-const standClose = param('standClose', 60, { min: 0, max: 500 }); // m: the enemy this near, it rams
-const standMax = param('standMax', 30, { min: 0, max: 300 }); // s it stands off at most
-const standRest = param('standRest', 30, { min: 0, max: 300 }); // s before it stands off again
-const standLoss = param('standLoss', 120, { min: 0, max: 3000 }); // parts lost more than it broke while standing off: losing
 const blindKeep = param('blindKeep', 20, { min: 0, max: 120 }); // s since the main enemy was last seen that still counts as a fight
 const blindR = param('blindR', 700, { min: 0, max: 3000 }); // m from where it was last seen
 
@@ -756,20 +752,17 @@ function flyHurt(ay, wantVx, lean, rollGround, sitting, cut, dt, gap) {
   state.push = 0;
 }
 
-// The faces whose guns all fire this tick (titans round 7, 2026-10): [right, up, left, down] in its own frame, so a
-// tilted brick fires the face that points at the threat. A face is lit by any enemy with a live core within
-// `volleyRange` (a dart, a drone, the main enemy) whose bearing is within 55 degrees of it (one on a diagonal lights
-// two), by where the main enemy was last known while it hides, by the target under it on a bombing pass (`overSpan`),
-// and all of them while it is stuck (whatever holds it may break).
 /**
  * Nano (Logan, watching: "keep its distance and get the cannon shot in, instead of ramming straight away when it knows
  * the ram destroys both"): with a cannon or a laser of its own making on its hull (its repair puts them on the wall
  * toward the enemy, turned to face it), it holds level with the main enemy `standR` m off on the side they face, inside
- * their reach and out of a ram, for at most `standMax` s. It goes back to ramming when they are gone, when the enemy
- * closes inside `standClose` m (it rams), or when standing off is losing (it lost `standLoss` parts more than it broke).
- * Then it waits `standRest` s before it stands off again. Sets `state.standVx` and `state.standH`; whether it stands off.
+ * their reach and out of a ram, backing off as fast as it can when the enemy closes. It never chooses to ram with them
+ * on (Logan, 2026-11-06, after it went in for a ram with a charging cannon and a laser out and lost both: "If I decide
+ * to go for a ram, I get rid of them first, get the juice back, and then go in"). Its repair decides when they go:
+ * contact coming anyway (fired what could fire, the rest sold before it lands), or standing off is losing or doing
+ * nothing; with them sold, it rams as before. Sets `state.standVx` and `state.standH`; whether it stands off.
  */
-function standOff(t, x, y, edge, floor) {
+function standOff(t, x, edge, floor) {
   if (stand < 0.5 || !t) {
     state.standing = false;
     return false;
@@ -786,27 +779,13 @@ function standOff(t, x, y, edge, floor) {
     n++;
     side += Math.sign(lx);
   }
-  const d = Math.hypot(t.x - x, t.y - y);
-  // Its parts and theirs when it started, the enemy's as last seen by radar (a target only extrapolated has none).
-  if (t.parts !== undefined) state.standSeen = t.parts;
-  if (state.standing) {
-    if (state.standTheirs === undefined && state.standSeen !== undefined) state.standTheirs = state.standSeen;
-    const lost = (state.standMine ?? parts.length) - parts.length;
-    const broke = state.standTheirs !== undefined && state.standSeen !== undefined ? Math.max(0, state.standTheirs - state.standSeen) : 0;
-    const over = n === 0 || time - state.standSince > standMax || d < standClose || lost - broke > standLoss;
-    if (over) {
-      state.standing = false;
-      state.standBack = time + standRest;
-      if (say > 0.5) log('standing off over:', n === 0 ? 'its guns are gone' : d < standClose ? 'it closed in' : lost - broke > standLoss ? 'losing' : 'time', 'lost', lost, 'broke', broke);
-      return false;
-    }
-  } else {
-    if (n === 0 || time < (state.standBack ?? -100) || d < standClose + 40) return false;
-    state.standing = true;
-    state.standSince = time;
-    state.standMine = parts.length;
-    state.standTheirs = state.standSeen;
+  if (n === 0) {
+    if (state.standing && say > 0.5) log('standing off over: its guns are gone');
+    state.standing = false;
+    return false;
   }
+  if (!state.standing && say > 0.5) log('standing off: its guns are on, it keeps its distance');
+  state.standing = true;
   // On the side its guns face: the enemy that way from it, `standR` off, level with it.
   const s = side !== 0 ? Math.sign(side) : Math.sign(t.x - x) || 1;
   const goalX = clamp(t.x - s * standR, -edge, edge);
@@ -816,6 +795,11 @@ function standOff(t, x, y, edge, floor) {
   return true;
 }
 
+// The faces whose guns all fire this tick (titans round 7, 2026-10): [right, up, left, down] in its own frame, so a
+// tilted brick fires the face that points at the threat. A face is lit by any enemy with a live core within
+// `volleyRange` (a dart, a drone, the main enemy) whose bearing is within 55 degrees of it (one on a diagonal lights
+// two), by where the main enemy was last known while it hides, by the target under it on a bombing pass (`overSpan`),
+// and all of them while it is stuck (whatever holds it may break).
 function volleyFaces() {
   const lit = [false, false, false, false];
   if (time < state.unstick) return [true, true, true, true];
@@ -2145,7 +2129,7 @@ function tick() {
       wantH = hideHeight;
     }
     // Nano: its wall cannon and lasers on it before the ram (see standOff).
-    const standing = !bombing && !finishing && !raking && time >= state.regroupUntil && standOff(target, x, y, edge, floor);
+    const standing = !bombing && !finishing && !raking && time >= state.regroupUntil && standOff(target, x, edge, floor);
     if (standing) {
       if (state.way !== '') endTry(main);
       plan('standing off: its cannon and lasers on it');

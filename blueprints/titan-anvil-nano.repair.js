@@ -1065,12 +1065,25 @@ const gunR = param('gunR', 450, { min: 0, max: 2000 }); // m: a heavy enemy this
 const levelBy = param('levelBy', 80, { min: 0, max: 500 }); // m up or down that still counts as level with it
 const memory = param('memory', 40, { min: 0, max: 600 }); // s it keeps an enemy in mind that its radar lost (a jammer hides one past 150 m)
 const powerAt = param('powerAt', 0.25, { min: 0, max: 1 }); // share of energy under which its lasers and cannon are sold
+const coastFor = param('coastFor', 3, { min: 0, max: 30 }); // s an enemy the radar lost is carried on at its last speed
+const touchR = param('touchR', 70, { min: 0, max: 300 }); // m between cores at which two Anvils touch (its hull is 76 m wide)
+const sellAt = param('sellAt', 2.5, { min: 0, max: 30 }); // s from contact under which its wall weapons go (see guard)
+const lastSell = param('lastSell', 1, { min: 0, max: 10 }); // s from contact: a weapon left to fire goes now all the same
+const guardR = param('guardR', 700, { min: 0, max: 3000 }); // m: the main enemy this near, it watches every `guardEvery` ticks
+const guardEvery = param('guardEvery', 5, { min: 1, max: 30 }); // ticks between its guard's looks
+const standLoss = param('standLoss', 120, { min: 0, max: 3000 }); // parts lost more than it broke while its weapons were on: losing, it rams
+const standIdle = param('standIdle', 30, { min: 0, max: 600 }); // s its weapons are on with the enemy in `useR` and none of them used: it rams
+const useR = param('useR', 350, { min: 0, max: 2000 }); // m: the enemy this near counts toward `standIdle`
+const restFor = param('restFor', 30, { min: 0, max: 600 }); // s after it chose to ram before it makes weapons again
+const hitFor = param('hitFor', 3, { min: 0, max: 60 }); // s since its front plates last lost health under which no weapon is made there
 const burnt = param('burnt', 3, { min: 1, max: 100 }); // parts of a module shot off within `burntIn` s that make it give the module up
 const burntIn = param('burntIn', 20, { min: 1, max: 300 }); // s
 const coolFor = param('coolFor', 40, { min: 0, max: 600 }); // s it gives it up for
 const powerOn = param('power', 1, { min: 0, max: 1 }); // 1: sells 3 by 3 blocks of batteries for reactors (see power)
 const powerLow = param('powerLow', 0.5, { min: 0, max: 1 }); // share of its energy under which it starts making reactors
 const powerFlat = param('powerFlat', 0.2, { min: 0, max: 1 }); // share of its energy under which it makes reactors even with an enemy near
+const powerFight = param('powerFight', 0.33, { min: 0, max: 1 }); // share of its energy under which it makes reactors in a fight too, with no contact due
+const powerSafe = param('powerSafe', 10, { min: 0, max: 120 }); // s from contact over which a fight counts as no contact due
 const powerCalm = param('powerCalm', 300, { min: 0, max: 2000 }); // m: no enemy this near for 5 s
 const powerMax = param('powerMax', 10, { min: 0, max: 40 }); // reactors more than it started with, at most
 const deepOn = param('deep', 1, { min: 0, max: 1 }); // 1: boosters of a hurt group made deep in its hull (see deep)
@@ -1086,6 +1099,7 @@ const shieldR = param('shieldR', 450, { min: 0, max: 2000 }); // m: an enemy cor
 const shieldMakes = param('shieldMakes', 8, { min: 0, max: 16 }); // plates it makes a half beat at most
 const shieldKeep = param('shieldKeep', 30, { min: 0, max: 600 }); // s a face stays shielded after it stopped being its front
 const shieldHeal = param('shieldHeal', 0.7, { min: 0, max: 1 }); // share of full under which a plate on that face is healed
+const plateUse = param('plateUse', 0.5, { min: 0, max: 1 }); // share of full a plate made on a face under fire must have the juice to be healed to
 const loadOrders = param('loadOrders', 8, { min: 1, max: 16 }); // orders a half beat at most
 const miniOn = param('mini', 1, { min: 0, max: 1 }); // 0: it never makes itself into its mini shape
 const miniAt = param('miniAt', 0.45, { min: 0, max: 1 }); // share of its starting parts under which it does
@@ -1247,7 +1261,26 @@ function wallTurretSpot(i, side, mod, down) {
   const at = { x: wall + side - base.x, y: y - base.y, rot: turn };
   const list = module(mod, at);
   if (!list) return undefined;
-  if (list.some((q) => q.taken !== undefined)) {
+  const taken = list.filter((q) => q.taken !== undefined).map((q) => q.taken);
+  if (taken.length > 0) {
+    // Its own shield plates and side guns there go (seed 1 against rw, 2026-11-06: a weapon sold before contact left
+    // its cells open, the side gun column took them, and no wall weapon was made for the remaining 600 s of the duel).
+    const plates = parts.filter((p) => taken.includes(p.id));
+    if (plates.length === taken.length && plates.every((p) => p.tags[0] === 'shield' || p.tags[0] === 'sideguns')) {
+      // Only once it could make the weapon now: they are what it fights with until then.
+      if (armWhy() !== '') return undefined;
+      let n = 0;
+      for (const p of plates) if (!state.sold[p.id] && scrap(p.id).ok) {
+        state.sold[p.id] = true;
+        n++;
+      }
+      if (n > 0) say(`weapons: sold ${n} shield plates and side guns where ${i.inst} goes`);
+      // Kept clear for it a while: the shield runs first each look, and would fill them again.
+      state.keepClear ??= {};
+      for (const q of list) state.keepClear[key(q.x, q.y)] = time;
+      return undefined;
+    }
+    say(`weapons: ${i.inst} spot at ${at.x},${at.y} taken by ${plates.map((p) => p.tags[0]).join(' ')}`);
     i.tries = ((i.tries ?? 0) + 1) % 6;
     return null;
   }
@@ -1322,15 +1355,17 @@ function see() {
       delete mind[c.id];
       continue;
     }
-    mind[c.id] = { id: c.id, side: c.side, core: true, mass: c.mass, pos: { x: c.pos.x, y: c.pos.y }, vel: { x: c.vel.x ?? 0, y: c.vel.y ?? 0 }, t: time, seen: true };
+    mind[c.id] = { id: c.id, side: c.side, core: true, mass: c.mass, parts: c.parts, pos: { x: c.pos.x, y: c.pos.y }, vel: { x: c.vel.x ?? 0, y: c.vel.y ?? 0 }, t: time, seen: true };
   }
   return mind;
 }
 
-function callsNow() {
-  state.sideOf ??= { at: time };
-  // What its radar shows, and what it showed in the last `memory` s and lost since (jammed, or behind smoke): kept
-  // where it was last seen. One seen as a wreck is gone for good.
+/**
+ * The enemies in its memory heavy enough to be the fight, each where it should be by now: one the radar lost (rw
+ * hides in its own jammer bubble, seen only from 150 m) is carried on at its last speed for `coastFor` s. Read where
+ * it was last seen, a rammer 800 m off 10 s ago read as 800 m off as it hit, and a cannon was made just before a ram.
+ */
+function enemiesNow() {
   const mind = see();
   const enemies = [];
   for (const k in mind) {
@@ -1339,20 +1374,47 @@ function callsNow() {
       delete mind[k];
       continue;
     }
-    const live = m.t === time;
-    const distance = Math.hypot(m.pos.x - self.pos.x, m.pos.y - self.pos.y);
-    if (m.mass >= mainKg && distance <= fightR) enemies.push({ ...m, distance, live });
+    const age = Math.min(time - m.t, coastFor);
+    const pos = { x: m.pos.x + m.vel.x * age, y: m.pos.y + m.vel.y * age };
+    const distance = Math.hypot(pos.x - self.pos.x, pos.y - self.pos.y);
+    if (m.mass >= mainKg && distance <= fightR) enemies.push({ ...m, pos, distance, live: m.t === time });
   }
-  const calls = {};
-  if (enemies.length === 0) return calls;
+  return enemies;
+}
+
+/**
+ * The main enemy (the heaviest), into `state.main`: how far, how fast it closes, and `ttc`, the seconds until the two
+ * hulls touch at that speed (Infinity when it does not close). A weapon's own sight sees through a jammer: one on it
+ * says how far it is when the radar does not. Returns it, or null.
+ */
+function track(enemies) {
+  if (enemies.length === 0) {
+    state.main = null;
+    return null;
+  }
   let main = enemies[0];
   for (const c of enemies) if (c.mass > main.mass) main = c;
-  {
-    const rx = main.pos.x - self.pos.x;
-    const ry = main.pos.y - self.pos.y;
-    const closing = -((main.vel.x - self.vel.x) * rx + (main.vel.y - self.vel.y) * ry) / Math.max(1, Math.hypot(rx, ry));
-    state.main = { distance: main.distance, closing, t: time };
+  const rx = main.pos.x - self.pos.x;
+  const ry = main.pos.y - self.pos.y;
+  const closing = -((main.vel.x - self.vel.x) * rx + (main.vel.y - self.vel.y) * ry) / Math.max(1, Math.hypot(rx, ry));
+  let distance = main.distance;
+  for (const p of parts) {
+    if (p.type !== 'cannon' && !(p.type === 'laser' && !p.tags.includes('zap'))) continue;
+    if (p.out.sightSide === 3 && p.out.sight < distance) distance = p.out.sight;
   }
+  const ttc = closing > 0.5 ? Math.max(0, distance - touchR) / closing : Infinity;
+  state.main = { distance, closing, ttc, t: time, seen: main.t, parts: main.parts, mass: main.mass };
+  return main;
+}
+
+function callsNow() {
+  state.sideOf ??= { at: time };
+  // What its radar shows, and what it showed in the last `memory` s and lost since (jammed, or behind smoke), carried
+  // on from where it was last seen. One seen as a wreck is gone for good.
+  const enemies = enemiesNow();
+  const calls = {};
+  const main = track(enemies);
+  if (!main) return calls;
   // Its roof over its core, as it leans.
   const roof = self.pos.y + (state.roofUp ?? 38) * Math.cos(self.angle);
   const over = enemies.find((c) => c.pos.y > roof + overBy && c.distance <= laserR);
@@ -1505,7 +1567,40 @@ function shield(gone, orders) {
   const kg = MASS.armorplate ?? 20;
   let made = 0;
   let need = 0;
+  // Its plates on that face (the outermost of each row): read every look, for wear and for whether that face is being
+  // shot (a plate that lost health since the last look; shells barely mark a plate, but they mark it).
   const plates = [];
+  for (const o of outer.values()) if (o.p.type === 'armorplate') plates.push(o.p.id);
+  const mine = plates.length > 0 ? (own({ of: plates.slice(0, 200) }) ?? []) : [];
+  const hp = {};
+  for (const q of mine) {
+    hp[q.id] = q.health;
+    if (state.faceHp && state.faceHp[q.id] !== undefined && q.health < state.faceHp[q.id] - 0.01) state.faceHit = time;
+  }
+  state.faceHp = hp;
+  const hot = time - (state.faceHit ?? -100) < hitFor;
+  // Healing first (Logan, 2026-11-06, watching rw's hole "repaired" to 1 percent and shot out again and again): a plate
+  // healed from 1 percent to full costs what making one costs, and gives a hundred times the armor. Most worn first,
+  // what it can pay of each, over the float.
+  let healed = 0;
+  const worn = mine.filter((q) => q.health < shieldHeal * q.maxHealth && !busy.has(q.id));
+  worn.sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
+  for (const q of worn) {
+    if (free <= 0 || orders <= 0) break;
+    const pay = Math.min(q.heal, Math.max(0, money - float));
+    if (q.heal - pay > 0.05) need += q.heal - pay;
+    if (pay < 0.05) continue;
+    const share = q.health / q.maxHealth;
+    orders--;
+    if (heal(q.id, share + ((1 - share) * pay) / Math.max(q.heal, 1e-6)).ok) {
+      money -= pay;
+      free--;
+      healed++;
+    }
+  }
+  // A plate made under fire comes out at 1 percent, 2.5 health, five shells: on a face being shot it is made only with
+  // the juice to heal it to `plateUse` of full on the next look kept back for that (the heal above, most worn first).
+  const heal1 = (JUICE.armorplate ?? 5) * 0.5 * plateUse;
   // The middle rows first: that is where its boosters are.
   const lines = [...outer.keys()].sort((a, b) => Math.abs(a - (flat ? state.mid.y : state.mid.x)) - Math.abs(b - (flat ? state.mid.y : state.mid.x)));
   for (const line of lines) {
@@ -1514,13 +1609,15 @@ function shield(gone, orders) {
     // A gun shot off that face comes back first, whatever is behind it: its side guns sit outside a plate, and with
     // them gone that face never fired again (the Anvil it chased stayed on that side, 200 m off, and shot it up).
     const gunBack = was?.type === 'gun';
-    if (o.p.type === 'armorplate') plates.push(o.p.id);
     if (!gunBack && (o.p.type === 'armorplate' || o.p.type === 'gun' || o.p.type === 'core' || isLoadout(o.p))) continue;
     if (made >= shieldMakes || free <= 0 || orders <= 0 || (room < kg && was?.type !== 'gun')) continue;
     const spec = was ? null : { part: 'armorplate', x: flat ? o.c.x + sd : o.c.x, y: flat ? o.c.y : o.c.y + sd, tags: ['shield', `shield.${faceKey}`] };
+    const cell = was ?? spec;
+    if (time - (state.keepClear?.[key(cell.x, cell.y)] ?? -100) < 5) continue;
     const cost = was ? was.create : (COST.armorplate ?? 2.6);
-    if (money < cost) {
-      need += cost;
+    const keep = hot && !gunBack ? heal1 : 0;
+    if (money < cost + keep) {
+      need += cost + keep;
       continue;
     }
     const r = was ? build(was.id) : make(spec);
@@ -1528,61 +1625,82 @@ function shield(gone, orders) {
     if (r.ok) {
       if (!was) MADE.set(r.id, { x: spec.x, y: spec.y });
       state.fresh[was ? was.id : r.id] = true;
-      money -= r.cost;
+      money -= r.cost + keep;
       room -= was?.type === 'gun' ? 0 : kg;
       free--;
       made++;
     } else if (r.why === 'too many orders this tick' || r.why === 'busy') break;
   }
-  // Its plates on that face, healed to full when worn: most worn first, with what is over the float.
-  let healed = 0;
-  if (plates.length > 0 && free > 0 && orders > 0) {
-    const worn = (own({ of: plates.slice(0, 200) }) ?? []).filter((q) => q.health < shieldHeal * q.maxHealth && !busy.has(q.id));
-    worn.sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
-    for (const q of worn) {
-      if (free <= 0 || orders <= 0) break;
-      if (money - float < q.heal) {
-        need += q.heal;
-        continue;
-      }
-      orders--;
-      if (heal(q.id).ok) {
-        money -= q.heal;
-        free--;
-        healed++;
-      }
-    }
-  }
   // Shield plates on a face that has not been its front for `shieldKeep` s are sold again: each is 20 kg its lift
-  // carries, and 450 of them ran its energy down to nothing in a duel it led.
+  // carries, and 450 of them ran its energy down to nothing in a duel it led. With a hole in its front it cannot pay
+  // for (Logan, 2026-11-06, watching it late in a duel, out of batteries, with a big hole toward the enemy and guns
+  // pouring in: "shift armor from one side to the other?"), at once, and then the outermost plates of the face away
+  // from the enemy, the end rows first, never within `keepR` of its core: armor moved, not batteries sold for it
+  // (selling batteries for its shield is what left it 2.9 MJ to rw's 4.0 to 4.6). The shield builds them back by id
+  // when that face is its front again.
   state.faceAt ??= {};
   state.faceAt[faceKey] = time;
   let sold = 0;
+  let got = 0;
+  const short = need + float - money;
   if (free > 0 && orders > 0) {
     const old = [];
     for (const p of parts) {
       if (p.tags[0] !== 'shield' || busy.has(p.id) || state.sold[p.id]) continue;
       const tag = p.tags.find((t) => t.startsWith('shield.'));
       const face = tag ? tag.slice(7) : '';
-      if (time - (state.faceAt[face] ?? -1000) > shieldKeep) old.push(p.id);
+      if (face !== faceKey && (short > 0 || time - (state.faceAt[face] ?? -1000) > shieldKeep)) old.push(p.id);
+    }
+    if (short > 0 && old.length < 16) {
+      // The far face's outermost plates, by row.
+      const far = new Map();
+      for (const p of parts) {
+        if (p.type !== 'armorplate' || busy.has(p.id) || state.sold[p.id] || p.tags[0] === 'shield') continue;
+        const c = cellOf(p.id);
+        if (!c || fromCore(c.x, c.y) <= keepR) continue;
+        const line = flat ? c.y : c.x;
+        const along = -(flat ? c.x : c.y) * sd;
+        const o = far.get(line);
+        if (!o || along > o.along) far.set(line, { along, id: p.id, line });
+      }
+      // Only a plate with nothing outside it in its row (its wall's own plate, not one behind a gun or a booster).
+      const outerFar = new Map();
+      for (const p of parts) {
+        for (const c of cellsOfPart(p)) {
+          const line = flat ? c.y : c.x;
+          const along = -(flat ? c.x : c.y) * sd;
+          const o = outerFar.get(line);
+          if (o === undefined || along > o) outerFar.set(line, along);
+        }
+      }
+      const mid = flat ? state.mid.y : state.mid.x;
+      const rows = [...far.values()].filter((o) => outerFar.get(o.line) === o.along).sort((a, b) => Math.abs(b.line - mid) - Math.abs(a.line - mid));
+      for (const o of rows) old.push(o.id);
     }
     if (old.length > 0) {
-      const may = new Set(spare(old.slice(0, 100)) ?? []);
-      for (const id of old) {
-        if (free <= 0 || orders <= 0 || sold >= 4) break;
+      const ids = old.slice(0, 100);
+      const may = new Set(spare(ids) ?? []);
+      // What each gives, taken as a plate at 60 percent (not asked: its scans are few a tick, and spent above).
+      const gives = (JUICE.armorplate ?? 5) * 0.8;
+      for (const id of ids) {
+        if (free <= 0 || orders <= 0 || sold >= (short > 0 ? shieldMakes : 4)) break;
+        if (short > 0 && got >= short && sold > 0) break;
         if (!may.has(id)) continue;
         orders--;
         if (scrap(id).ok) {
           state.sold[id] = true;
+          state.due[id] = gives;
+          got += gives;
           free--;
           sold++;
         }
       }
     }
   }
-  state.shieldNeed = need;
-  if (sold > 0) say(`shield: sold ${sold} plates off a face that is not its front any more`);
-  if (made + healed > 0) say(`shield on its ${faceName(f)} face: ${made} plates made, ${healed} healed, tank ${money.toFixed(1)}`);
+  // What the plates sold do not cover, its repair sells batteries for (see loadNeed).
+  state.shieldNeed = Math.max(0, need - got);
+  if (sold > 0) say(short > 0 ? `shield: sold ${sold} plates off faces away from the enemy for its ${faceName(f)} face (${got.toFixed(1)} of ${short.toFixed(1)} short)` : `shield: sold ${sold} plates off a face that is not its front any more`);
+  if (made + healed > 0) say(`shield on its ${faceName(f)} face${hot ? ' (under fire)' : ''}: ${made} plates made, ${healed} healed, tank ${money.toFixed(1)}`);
   return orders;
 }
 
@@ -1712,8 +1830,14 @@ function power(orders) {
   if (cap > 0 && self.energy.stored / cap > powerLow) return orders;
   const near = Object.values(state.mind ?? {}).some((e) => Math.hypot(e.pos.x - self.pos.x, e.pos.y - self.pos.y) < powerCalm);
   if (near) state.powerNear = time;
-  // Under a fifth it goes ahead anyway: by then both sides sit on the ground with their batteries flat.
-  if (time - (state.powerNear ?? -100) < 5 && self.energy.stored / Math.max(1, cap) > powerFlat) return orders;
+  // Under a fifth it goes ahead anyway: by then both sides sit on the ground with their batteries flat. In a fight
+  // under `powerFight` (Logan, 2026-11-06, after it ran its batteries to 1 percent, overdrove its reactors and cooked
+  // its batteries in a duel it led): when no contact is due within `powerSafe` s (a block's sale, the reactor made and
+  // healed, each landing on the half second, take a few), so not in the first ram as df0c30f did.
+  const share = self.energy.stored / Math.max(1, cap);
+  const fight = state.main;
+  const safe = !fight || (fight.ttc > powerSafe && fight.distance > armR);
+  if (time - (state.powerNear ?? -100) < 5 && share > powerFlat && !(share < powerFight && safe)) return orders;
   state.powerAt = time;
   // Every cell that holds a battery, and the 3 by 3 blocks of them, nearest its middle first.
   const bat = new Map();
@@ -1867,14 +1991,149 @@ const spendable = () => Math.max(0, tank() - (state.hardNeed ?? 0));
 
 const WEAPONS = ['toplaser', 'sidelaser', 'cannon'];
 
-/** Whether a weapon made at `spec` has time to be used before the fight reaches it (see loadout). */
+/**
+ * Whether a weapon made at `spec` has time to be used before the fight reaches it (see loadout): not with the main
+ * enemy inside `armR` m or under `armTime` s from contact (carried on from where the radar last saw it), not on a
+ * region that lost a part in the last `quiet` s or, against a heavy enemy, with its front's plates losing health in
+ * the last `hitFor` s (Logan, watching 11efdb3: a cannon made under gunfire just before a ram; at 1 percent a cannon
+ * is 30 shells, a laser 8), and not for `restFor` s after it chose to ram.
+ */
 function timeToUse(spec) {
+  const why = armWhy() || (calm(spec.x, spec.y) ? '' : 'that spot lost a part');
+  if (why !== '') say(`weapons held: ${why}`);
+  return why === '';
+}
+
+/** Why no weapon may be started now, anywhere on it ('' for none): see timeToUse. */
+function armWhy() {
   const m = state.main;
-  if (m && time - m.t < 2) {
-    if (m.distance < armR) return false;
-    if (m.closing > 0 && m.distance / m.closing < armTime) return false;
+  if (time < (state.armHold ?? -1)) return 'it chose to ram';
+  if (m && m.distance < armR) return `the enemy ${m.distance.toFixed(0)} m off`;
+  if (m && m.ttc < armTime) return `contact in ${m.ttc.toFixed(1)} s`;
+  // A heavy enemy's guns only: a laser drone burning its roof is what its roof lasers are for.
+  if (m && m.mass >= cannonKg && time - (state.faceHit ?? -100) < hitFor) return 'its front is being shot';
+  return '';
+}
+
+/** Its wall and roof weapons now, by instance: `{ i, parts, gun }`, `gun` the cannon or laser part. */
+function weaponsNow() {
+  const out = [];
+  for (const p of parts) {
+    if (!WEAPONS.includes(p.tags[0])) continue;
+    const i = INST.find((q) => p.tags.some((t) => t.startsWith(q.inst + '.')));
+    if (!i) continue;
+    let w = out.find((q) => q.i === i);
+    if (!w) out.push((w = { i, parts: [], gun: null }));
+    w.parts.push(p);
+    if (p.type === 'cannon' || p.type === 'laser') w.gun = p;
   }
-  return calm(spec.x, spec.y);
+  return out;
+}
+
+/**
+ * Sells a weapon instance, the gun first and then what holds it (outermost first). Returns the orders it took.
+ */
+function sellWeapon(w, why) {
+  const work = jobs();
+  let free = work.free;
+  const busy = new Set(work.jobs.map((j) => j.part));
+  const ids = w.parts.filter((p) => !busy.has(p.id) && !state.sold[p.id]).sort((a, b) => (b === w.gun ? 1 : 0) - (a === w.gun ? 1 : 0)).map((p) => p.id);
+  if (ids.length === 0) return 0;
+  const may = new Set(spare(ids) ?? []);
+  let n = 0;
+  for (const id of ids) {
+    if (free <= 0 || !may.has(id)) continue;
+    const r = scrap(id);
+    if (!r.ok) {
+      if (r.why === 'too many orders this tick') break;
+      continue;
+    }
+    state.sold[id] = true;
+    free--;
+    n++;
+  }
+  if (n > 0) {
+    state.weaponSold = (state.weaponSold ?? 0) + 1;
+    log(`weapons: sold ${w.i.inst} (${w.i.mod}, ${n} parts): ${why}`);
+  }
+  return n;
+}
+
+/**
+ * The guard (Logan, watching 11efdb3 against rw: it made a wall cannon and a laser, the cannon charging, then went in
+ * for a ram and lost both; "If I decide to go for a ram, I get rid of them first, get the juice back, and then go
+ * in"). Its pilot never rams with them on (see its standOff), so contact comes only when the enemy forces it, at 100
+ * m/s and more. Every `guardEvery` ticks while it has weapons on and the main enemy within `guardR` m: with contact
+ * under `sellAt` s off (or the enemy closer than `touchR` and 30 m, or it chose to ram), what can still fire before it
+ * does is left to: a charged cannon (its turret script lets go at point blank) or one that fills in time, a laser
+ * burning the enemy; until `lastSell` s, then it goes too. Everything else is sold now (a sale lands within half a
+ * second: a cannon's job is 0.09 s, a laser's 0.03, and what lands is landed on the half second), every juice back.
+ */
+function guard() {
+  const ws = weaponsNow();
+  if (ws.length === 0) {
+    state.guardOn = false;
+    return;
+  }
+  const main = track(enemiesNow());
+  const m = state.main;
+  state.guardOn = !!m && m.distance < guardR;
+  if (!m) return;
+  const ram = time - (state.ramCall ?? -100) < 5;
+  const coming = m.ttc < sellAt || m.distance < touchR + 30;
+  if (!ram && !coming) return;
+  for (const w of ws) {
+    const g = w.gun;
+    let wait = false;
+    if (g && !ram && m.ttc > lastSell) {
+      // In its arc: its sight on the enemy, or its barrel within 30 degrees of where it is.
+      const d = Math.atan2(main.pos.y - g.pos.y, main.pos.x - g.pos.x) - g.out.aim;
+      const off = Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+      const arc = g.out.sightSide === 3 || off < 0.5;
+      if (g.type === 'cannon') wait = arc && (g.out.charged >= 0.999 || (g.out.charged > 0 && (1 - g.out.charged) * 6 < m.ttc - lastSell));
+      else wait = g.in.fire > 0.5 && g.out.sightSide === 3;
+    }
+    if (wait) continue;
+    const what = g ? `${g.type}${g.type === 'cannon' ? ` charged ${g.out.charged.toFixed(2)}` : ''}` : 'its mount';
+    sellWeapon(w, ram ? `it rams (${what})` : `contact in ${m.ttc.toFixed(1)} s, ${m.distance.toFixed(0)} m off, seen ${(time - m.seen).toFixed(1)} s ago (${what})`);
+  }
+}
+
+/**
+ * Whether to ram (the pilot's old stand-off rules, now its repair's, as it sells the weapons first): while its weapons
+ * are on, it lost `standLoss` parts more than it broke of the main enemy (as its radar last counted them), or none of
+ * them was used for `standIdle` s with the enemy within `useR` m. Then it sells them (see guard) and makes none for
+ * `restFor` s: the pilot rams once they are gone.
+ */
+function standWatch(ws) {
+  const m = state.main;
+  if (ws.length === 0 || !m) {
+    state.stand = null;
+    return;
+  }
+  // Lost, not sold: what it sells for juice (batteries, plates for its shield) is counted out.
+  const soldN = Object.keys(state.sold).length;
+  const st = (state.stand ??= { at: time, mine: parts.length, sold: soldN, theirs: m.parts, used: time, charged: 0 });
+  if (st.theirs === undefined) st.theirs = m.parts;
+  if (m.distance > useR) st.used = time;
+  for (const w of ws) {
+    const g = w.gun;
+    if (!g) continue;
+    if (g.type === 'laser' && g.in.fire > 0.5 && g.out.sightSide === 3) st.used = time;
+    if (g.type === 'cannon') {
+      if (st.charged >= 0.999 && g.out.charged < 0.5) st.used = time;
+      st.charged = g.out.charged;
+    }
+  }
+  const lost = st.mine - parts.length - (soldN - st.sold);
+  const broke = st.theirs !== undefined && m.parts !== undefined ? Math.max(0, st.theirs - m.parts) : 0;
+  const losing = lost - broke > standLoss;
+  const idle = time - st.used > standIdle;
+  if (!losing && !idle) return;
+  state.ramCall = time;
+  state.armHold = time + restFor;
+  state.stand = null;
+  log(`weapons: it rams, ${losing ? `losing (lost ${lost}, broke ${broke})` : `none used for ${standIdle} s`}: sells them first`);
 }
 
 /** Whether a module instance is wanted: its module is, and it is on the side its module is wanted on, if it has one. */
@@ -1910,6 +2169,10 @@ function loadout() {
     }
   }
   const on = wanted(callsNow());
+  // Its weapons: whether it rams (sold first), and whether its guard watches for contact between looks.
+  const ws = weaponsNow();
+  standWatch(ws);
+  state.guardOn = ws.length > 0 && !!state.main && state.main.distance < guardR;
   // Its module parts by the instance they belong to (each made part's key tag is `<inst>.<something>`).
   const have = new Set();
   const live = {};
@@ -1959,14 +2222,20 @@ function loadout() {
     for (const i of INST) {
       if (i.mod !== mod || !instOn(i, on) || short || i.cool > time) continue;
       const specs = specsOf(i);
-      if (!specs) continue;
+      if (!specs) {
+        if (WEAPONS.includes(i.mod) && time - i.bad < 1) say(`weapons: no spot for ${i.inst}`);
+        continue;
+      }
       // A weapon is made only with time to use it (Logan, watching: a cannon made under fire just before a ram, gone
       // at once; "we just wasted two cannons and a laser"). Not with the enemy inside `armR` m or less than `armTime`
       // s from contact at the speed they close, and not on a face that lost parts in the last `quiet` s.
-      if (WEAPONS.includes(i.mod) && !specs.some((q) => have.has(q.key)) && !timeToUse(specs[0])) continue;
+      // Checked for a part missing of one as well: its guard sold the gun first, and the next look made it again.
+      if (WEAPONS.includes(i.mod) && !timeToUse(specs[0])) continue;
       for (const s of specs) {
         if (have.has(s.key)) continue;
         if (free <= 0 || orders <= 0) break;
+        // Cells cleared for a wall weapon (see wallTurretSpot) are its for a while.
+        if (!WEAPONS.includes(i.mod) && time - (state.keepClear?.[key(s.x, s.y)] ?? -100) < 5) continue;
         const { key: own, ...spec } = s;
         if (COST[spec.part] === undefined) {
           const r = canMake(spec);
@@ -1976,6 +2245,7 @@ function loadout() {
         }
         if (money < COST[spec.part]) {
           // What it wants most waits for the juice: nothing less wanted takes it first.
+          if (WEAPONS.includes(i.mod)) say(`weapons: ${i.inst} waits for juice (${money.toFixed(1)} of ${COST[spec.part].toFixed(1)})`);
           need += COST[spec.part];
           short = true;
           break;
@@ -2226,16 +2496,35 @@ function tick() {
     return;
   }
   const half = every >= 4 ? Math.min(state.half, every - 2) : 0;
+  // Its guard (see guard) between the two, every `guardEvery` ticks while it has weapons on and the enemy is near:
+  // never on the tick of a look, so its few scans and orders never take a look's.
+  const now = Math.round(time * 60);
+  if (state.phase === 2) {
+    if (now < state.nextLook) {
+      guard();
+      sleep(Math.max(0, Math.min(guardEvery, state.nextLook - now) - 1));
+      return;
+    }
+    state.phase = state.nextPhase;
+  }
+  let wait;
   if (half === 0 || state.phase !== 1) {
     think();
     state.phase = 1;
-    if (half > 0) {
-      sleep(half - 1);
-      return;
-    }
+    wait = half;
   }
-  if (state.mini && !state.mini.done) transform();
-  else loadout();
-  state.phase = 0;
-  sleep(every - half - 1);
+  if (wait === undefined || wait === 0) {
+    if (state.mini && !state.mini.done) transform();
+    else loadout();
+    state.phase = 0;
+    wait = every - half;
+  }
+  if (state.guardOn && wait > guardEvery) {
+    state.nextLook = now + wait;
+    state.nextPhase = state.phase;
+    state.phase = 2;
+    sleep(guardEvery - 1);
+    return;
+  }
+  sleep(wait - 1);
 }

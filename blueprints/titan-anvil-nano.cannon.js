@@ -55,6 +55,9 @@ const outside = (param('outside', 40, { min: 0, max: 90 }) * Math.PI) / 180; // 
 const near = (param('near', 4, { min: 0, max: 30 }) * Math.PI) / 180; // degrees off a target a full charge is let go at
 const minClose = param('minClose', 20, { min: 0, max: 200 }); // m/s it takes a target to close at, at least, when it starts a charge
 const chargeTime = param('chargeTime', 6, { min: 0, max: 60 }); // s from empty to full (the cannon part)
+const blank = param('blank', 3, { min: 0, max: 30 }); // s from contact under which a full charge goes at anything near the aim (see aimTurret)
+const blankSize = param('blankSize', 12, { min: 0, max: 100 }); // m off the aim point that is near enough then (its hull is 76 m wide)
+const touch = param('touch', 70, { min: 0, max: 300 }); // m between cores at which two Anvils touch
 const remember = param('remember', 20, { min: 0, max: 120 }); // s a lost enemy is still aimed at, where it should be by now
 const coast = param('coast', 3, { min: 0, max: 30 }); // s its last speed is carried on before it is taken to have stopped
 const repick = param('repick', 0.5, { min: 0, max: 5 }); // s between choosing which part to aim at
@@ -379,7 +382,15 @@ function aimTurret(name, powered) {
   const lastCall = held >= full - spare;
   // Within `near` of it (at the end of its swing, say) is close enough for a bolt 1.5 m wide on a hull 76 m long.
   const close = Math.abs(err) < near && l.distance <= reach && !ground;
-  const go = !ours && (on || close || (enemy && held >= full * patience) || lastCall);
+  // Point blank (Logan, 2026-11-06: contact coming, a charged cannon in its arc fires, it does not wait): its repair
+  // sells it before contact, so a shot held for a perfect aim is a shot never taken. Under `blank` s from contact, its
+  // sight on the enemy or the barrel within `blankSize` m of the aim point will do.
+  const rx = best.c.pos.x - self.pos.x;
+  const ry = best.c.pos.y - self.pos.y;
+  const closing = -((best.c.vel.x - self.vel.x) * rx + (best.c.vel.y - self.vel.y) * ry) / Math.max(0.1, Math.hypot(rx, ry));
+  const soon = closing > 0.5 && Math.max(0, Math.hypot(rx, ry) - touch) / closing < blank;
+  const blankOn = soon && !ground && (enemy || (Math.abs(err) * l.distance <= blankSize && l.distance <= reach));
+  const go = !ours && (on || close || blankOn || (enemy && held >= full * patience) || lastCall);
   set(name + '.cannon', 'fire', go ? 0 : 1);
 }
 
