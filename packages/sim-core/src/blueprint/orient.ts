@@ -72,10 +72,15 @@ export function orientBlueprint(bp: Blueprint, o: Orientation, registry: PartReg
  * `orientBlueprint` on a raw blueprint (a file's JSON with its scripts inline, as deploys and replays pass them),
  * returning raw JSON again, so the spawn log records the robot as it was deployed. An invalid blueprint is returned
  * unchanged, so spawning it reports its own errors.
+ *
+ * The parts keep the order they were built in (the parts form, never a grid read again left to right), so a robot's
+ * parts are in the same order whichever way it faces: what its scripts walk (`parts`, `own()`, `lost()`), what the
+ * world walks, and what a scan of it lists (Logan, 2026-11-06). Read back from a grid, a flipped robot's rows ran
+ * right to left, and a pilot that took its bays and turrets in list order fought differently from each seat.
  */
 export function orientRaw(raw: unknown, o: Orientation, registry: PartRegistry): unknown {
   if (!o.flip && (o.rot ?? 0) === 0) return raw;
   const v = validateBlueprint(raw, registry);
   if (!v.ok || !v.blueprint) return raw;
-  return toFileJson(orientBlueprint(v.blueprint, o, registry), registry, { inlineScripts: true });
+  return toFileJson(orientBlueprint(v.blueprint, o, registry), registry, { inlineScripts: true, keepOrder: true });
 }

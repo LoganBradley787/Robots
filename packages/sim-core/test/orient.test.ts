@@ -16,6 +16,7 @@ import { resolveScripts } from '../src/blueprint/scripts';
 import { validateBlueprint } from '../src/blueprint/validate';
 import type { Blueprint } from '../src/blueprint/types';
 import { defaultRegistry } from '../src/parts/registry';
+import { jobSeconds } from '../src/repair/numbers';
 
 const reg = defaultRegistry();
 const flat = parseWorldFile(flatJson);
@@ -173,5 +174,60 @@ describe('flipping keeps the root part where it is (review E5)', () => {
     expect(recipe(once).parts.find((p) => p.part === root.part && p.x === root.x && p.y === root.y)).toBeDefined();
     expect(recipe(orientBlueprint(once, { flip: true }, reg)).parts).toEqual(recipe(bp).parts);
     expect(recipe(orientBlueprint(bp, { rot: 90 }, reg))).toEqual(recipe(bp));
+  });
+});
+
+describe('a flipped or turned robot keeps its parts in the order it was built (2026-11-06)', () => {
+  // Lopsided on purpose: read again from a flipped grid, each row would run the other way.
+  const lopsided = {
+    format: 1,
+    name: 'lopsided',
+    legend: { a: { part: 'frame', tags: ['a'] }, b: { part: 'frame', tags: ['b'] }, d: { part: 'frame', tags: ['d'] }, c: { part: 'battery', tags: ['c'] }, e: { part: 'frame', tags: ['e'] } },
+    grid: ['a  .  b  .', 'C  d  c  e'],
+  };
+  /** The part's own name: its tag, or its type for the core. */
+  const NAME = 'function name(p) { return p.tags.length > 1 ? p.tags[0] : p.type; }';
+  // Sells `a`, then makes it again; says the order it sees in `parts`, `own()` and `lost()` on the way.
+  const scrapAt = 1;
+  const buildAt = scrapAt + Math.ceil(jobSeconds(reg.get('frame')) * 0.5 * 60) + 30;
+  const endAt = buildAt + Math.ceil(jobSeconds(reg.get('frame')) * 60) + 30;
+  const source = `${NAME}
+var aId;
+function setup() { aId = parts.find(function (p) { return name(p) === 'a'; }).id; log('parts ' + parts.map(name).join(' ')); log('own ' + own().map(function (o) { return name(parts.find(function (p) { return p.id === o.id; })); }).join(' ')); }
+function tick() {
+  if (frame === ${scrapAt}) scrap(parts.find(function (p) { return name(p) === 'e'; }).id);
+  if (frame === ${scrapAt + 1}) scrap(aId);
+  if (frame === ${buildAt}) { log('lost ' + lost().map(function (l) { return l.tags[0]; }).join(' ')); log('parts ' + parts.map(name).join(' ')); build(aId); }
+  if (frame === ${endAt}) log('parts ' + parts.map(name).join(' '));
+}`;
+  const raw = { ...lopsided, scripts: [{ id: 'order', enabled: true, source }] };
+
+  async function seen(o: { flip?: boolean; rot?: 0 | 90 | 180 | 270 }): Promise<string[]> {
+    const w = await World.create({ seed: 1, scripts: host }, flat);
+    w.spawnBlueprint(orientRaw(raw, o, reg), { x: 0, y: 4 });
+    for (let i = 0; i <= endAt; i++) w.step();
+    const logs = [...w.scriptLogs.map((l) => l.text), ...w.events.filter((e) => e.kind === 'scriptCrashed').map((e) => JSON.stringify(e))];
+    w.dispose();
+    return logs;
+  }
+
+  it('its scripts see the same parts in the same order, flipped, turned, or as built, and a part made again goes back in its place', async () => {
+    const built = await seen({});
+    expect(built).toEqual(['parts a b core d c e', 'own a b core d c e', 'lost a e', 'parts b core d c', 'parts a b core d c']);
+    expect(await seen({ flip: true })).toEqual(built);
+    expect(await seen({ rot: 90 })).toEqual(built);
+    expect(await seen({ flip: true, rot: 180 })).toEqual(built);
+  });
+
+  it('orientRaw writes the parts form, in the blueprint order, recipes too', () => {
+    const flipped = orientRaw(shipped('titan-mirage'), { flip: true }, reg) as Record<string, unknown>;
+    expect(flipped.grid).toBeUndefined();
+    const bp = validateBlueprint(shipped('titan-mirage'), reg).blueprint as Blueprint;
+    const back = validateBlueprint(flipped, reg).blueprint as Blueprint;
+    expect(back.parts.map((p) => p.part)).toEqual(bp.parts.map((p) => p.part));
+    expect(back.parts.map((p) => p.tags.filter((t) => t !== p.id))).toEqual(bp.parts.map((p) => p.tags.filter((t) => t !== p.id)));
+    const recipe = (b: Blueprint): Blueprint => (b.recipes?.[0] as { blueprint: Blueprint }).blueprint;
+    expect(recipe(back).parts.map((p) => p.part)).toEqual(recipe(bp).parts.map((p) => p.part));
+    expect(orientBlueprint(back, { flip: true }, reg).parts).toEqual(bp.parts);
   });
 });

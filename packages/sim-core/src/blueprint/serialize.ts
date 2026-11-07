@@ -7,12 +7,14 @@ import type { Blueprint, ScriptSpec } from './types';
 /**
  * The JSON written to a blueprint file: the grid form when a grid can express the blueprint (readable in diffs and
  * by Claude), else the parts form. Empty optional sections are left out. `inlineScripts` puts script code inline
- * (deploys, replays, dirty checks) instead of referencing the script's file.
+ * (deploys, replays, dirty checks) instead of referencing the script's file. `keepOrder` always writes the parts form,
+ * so the file reads back with its parts in this blueprint's order, not in grid reading order (`orientRaw`), its
+ * recipes too.
  */
-export function toFileJson(bp: Blueprint, registry: PartRegistry, opts: { inlineScripts?: boolean } = {}): Record<string, unknown> {
+export function toFileJson(bp: Blueprint, registry: PartRegistry, opts: { inlineScripts?: boolean; keepOrder?: boolean } = {}): Record<string, unknown> {
   const out: Record<string, unknown> = { format: 1, name: bp.name };
   if (bp.kind !== undefined) out.kind = bp.kind;
-  const g = toGrid(bp, registry);
+  const g = opts.keepOrder === true ? undefined : toGrid(bp, registry);
   if (g) {
     out.grid = g.grid;
     if (Object.keys(g.legend).length > 0) out.legend = g.legend;
