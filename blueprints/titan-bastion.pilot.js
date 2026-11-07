@@ -78,20 +78,34 @@ const overTop = param('overTop', 80, { min: 0, max: 300 }); // m over its highes
 const reach = param('reach', 280, { min: 10, max: 300 }); // m: turrets blast within this
 const track = param('track', 450, { min: 10, max: 1000 }); // m: turrets point at things within this
 const turnGain = param('turnGain', 8, { min: 0.1, max: 50 }); // rotator turn rate per radian off the aim
+const regun = param('regun', 20, { min: 1, max: 600 }); // ticks between two looks for the guns (a lost one may be made again)
 
 function setup() {
   state.bays = [];
-  state.turrets = [];
+  state.gunRank = null;
+  const bayAt = {};
+  let jl = 0;
+  let jr = 0;
   for (const p of parts) {
     if (p.type === 'fabbay') {
+      if (p.tags.includes('jl')) jl = p.pos.x;
+      if (p.tags.includes('jr')) jr = p.pos.x;
       const tag = p.tags.find((t) => t.length === 2 && t.charAt(0) === 'd');
-      if (tag !== undefined) state.bays.push(tag);
-    } else if (p.type === 'gun') {
-      const tag = p.tags.find((t) => t.slice(-4) === '.gun');
-      // The part object is the same every tick, updated in place: keep it to read the gun's place and sight.
-      if (tag !== undefined) state.turrets.push({ gun: p, gunTag: tag, rotTag: tag.slice(0, -4) + '.rot' });
+      if (tag !== undefined) {
+        state.bays.push(tag);
+        bayAt[tag] = p.pos.x;
+      }
     }
   }
+  // Which way it was deployed (2026-11, seat bias): 1 as built, -1 flipped. As built the jammer bay `jl` stands to
+  // the right of `jr`; a flip swaps them. Parts come in reading order (left to right) whichever way it faces, so every
+  // order below is taken in its own frame. Before, in a bastion mirror match the left seat walked its bays and turrets
+  // from the back and its sweeps from the other end, and lost every one measured (in 1800 s its darts blew up near
+  // the other core 0 to 4 times, the right seat's about 200). The orders are the flipped seat's, the one that won:
+  // front first.
+  state.face = jl < jr ? -1 : 1;
+  state.bays.sort((a, b) => (bayAt[b] - bayAt[a]) * state.face);
+  findTurrets();
   state.home = { x: self.pos.x, y: self.pos.y };
   state.mirrorX = -self.pos.x;
   state.blind = 0;
@@ -164,7 +178,8 @@ function pick() {
     state.last = null;
   }
   if (state.hidden) {
-    for (const c of contacts) if (c.id === state.hidden.id && (c.side !== 'enemy' || !c.core)) state.hidden = null;
+    const id = state.hidden.id;
+    for (const c of contacts) if (c.id === id && (c.side !== 'enemy' || !c.core)) state.hidden = null;
   }
   return main;
 }
@@ -296,7 +311,11 @@ function wayIn(t) {
   const toUs = self.pos.x < t.pos.x ? 3 : 1;
   const usual = Math.min(L.cover[toUs], L.cover[2]);
   let k = -1;
-  for (let i = 0; i < 8; i++) if (L.cover[i] < Infinity && (k < 0 || L.cover[i] < L.cover[k])) k = i;
+  // Ties go to the first side in its own frame (deployed as built, the sides are taken mirrored: 4, 3, 2, 1, 0, 7, 6, 5).
+  for (let j = 0; j < 8; j++) {
+    const i = state.face > 0 ? (12 - j) % 8 : j;
+    if (L.cover[i] < Infinity && (k < 0 || L.cover[i] < L.cover[k])) k = i;
+  }
   if (debug > 0) log('way: covers ' + L.cover.map((c) => (c < Infinity ? Math.round(c) : '-')).join(' ') + ' top ' + Math.round(L.top) + ' best ' + k);
   if (k < 0 || k === 2 || k === toUs || !(L.cover[k] < wayGain * usual)) {
     state.way = { id: t.id, via: null, at: time };
@@ -335,6 +354,28 @@ function wrap(a) {
   return a;
 }
 
+/**
+ * The guns on the tower's rotators, found by their tags. Looked up again every `regun` ticks: a gun lost and made again
+ * by repair is a new part, and one kept from setup would never aim.
+ */
+function findTurrets() {
+  state.turrets = [];
+  for (const p of parts) {
+    if (p.type !== 'gun') continue;
+    const tag = p.tags.find((t) => t.slice(-4) === '.gun');
+    // The part object is the same every tick, updated in place: keep it to read the gun's place and sight.
+    if (tag !== undefined) state.turrets.push({ gun: p, gunTag: tag, rotTag: tag.slice(0, -4) + '.rot' });
+  }
+  // Front first in its own frame (see `face` in setup), by where each gun stood at setup: a turning gun's place now
+  // could swap two guns' order, and with it their targets.
+  if (!state.gunRank) {
+    state.turrets.sort((a, b) => (b.gun.pos.x - a.gun.pos.x) * state.face);
+    state.gunRank = {};
+    state.turrets.forEach((t, i) => (state.gunRank[t.gunTag] = i));
+  }
+  state.turrets.sort((a, b) => (state.gunRank[a.gunTag] ?? 99) - (state.gunRank[b.gunTag] ?? 99));
+}
+
 /** Turrets: each takes one of the nearest robots of the other side in turn, so they do not all take the same. */
 function turrets() {
   const near = [];
@@ -367,6 +408,7 @@ function turrets() {
 }
 
 function tick() {
+  if (frame % regun === 0) findTurrets();
   jam();
   castAnchors();
   turrets();
@@ -390,8 +432,11 @@ function tick() {
       let r = Math.min(searchMax, 150 + searchGrow * (time - h.at));
       const x0 = arena ? clamp(h.x - r, -arena.x, arena.x) : h.x - r;
       const x1 = arena ? clamp(h.x + r, -arena.x, arena.x) : h.x + r;
-      const from = k % 2 === 0 ? x0 : x1;
-      const to = k % 2 === 0 ? x1 : x0;
+      // The first line from its front end (in its own frame), then each the other way.
+      const front = state.face > 0 ? x1 : x0;
+      const back = state.face > 0 ? x0 : x1;
+      const from = k % 2 === 0 ? front : back;
+      const to = k % 2 === 0 ? back : front;
       aim = { x: to, y, vx: 0, vy: 0, at: time };
       via = [{ x: Math.round(from - to), y: 0 }];
       wait = hiddenGap;
@@ -400,7 +445,7 @@ function tick() {
       // under it (no heights for one on the ground). Measured: the mirage, hidden, came down to the ground while
       // the darts kept looking for it in the air.
       const k = state.sweepK % 15;
-      const dx = ((k % 3) - 1) * 2 * sweep;
+      const dx = -state.face * ((k % 3) - 1) * 2 * sweep; // front side first, in its own frame
       const row = Math.floor(k / 3);
       const y = h.y <= 30 || row === 4 ? 1 : h.y + (row - 1.5) * sweep;
       aim = { x: h.x + dx, y: Math.max(1, y), vx: 0, vy: 0, at: time };
