@@ -98,8 +98,8 @@ function setup() {
     }
   }
   // Which way it was deployed (2026-11, seat bias): 1 as built, -1 flipped. As built the jammer bay `jl` stands to
-  // the right of `jr`; a flip swaps them. Parts come in reading order (left to right) whichever way it faces, so every
-  // order below is taken in its own frame. Before, in a bastion mirror match the left seat walked its bays and turrets
+  // the right of `jr`; a flip swaps them. Parts came in reading order (left to right) whichever way it faced; since
+  // 2026-11-06 they keep the order it was built in, but every order below is still taken by place in its own frame. Before, in a bastion mirror match the left seat walked its bays and turrets
   // from the back and its sweeps from the other end, and lost every one measured (in 1800 s its darts blew up near
   // the other core 0 to 4 times, the right seat's about 200). The orders are the flipped seat's, the one that won:
   // front first.

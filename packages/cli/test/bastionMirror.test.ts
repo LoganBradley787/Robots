@@ -12,9 +12,10 @@ function scriptsOn(raw: unknown): unknown {
 }
 
 describe('titan-bastion in a mirror match', () => {
-  // Parts reach a script in reading order, left to right, whichever way the robot faces. Walked in that order, the
+  // Parts reached a script in reading order, left to right, whichever way the robot faced. Walked in that order, the
   // left seat let its darts go from its back first and the right seat from its front, and the left seat lost every
-  // mirror duel measured (2026-11). The pilot takes its orders in its own frame.
+  // mirror duel measured (2026-11). The pilot takes its orders in its own frame, and since 2026-11-06 a flipped robot
+  // keeps its parts in the order it was built (`orientRaw`), so both hold.
   it.each(['titan-bastion-r', 'titan-bastion'])('%s: both seats let their first darts go from mirrored bays', async (name) => {
     const world = await World.create({ seed: 1, scripts: await scriptHost(), arena: null }, parseWorldFile(arenaJson));
     try {
