@@ -1082,6 +1082,7 @@ const coolFor = param('coolFor', 40, { min: 0, max: 600 }); // s it gives it up 
 const powerOn = param('power', 1, { min: 0, max: 1 }); // 1: sells 3 by 3 blocks of batteries for reactors (see power)
 const powerLow = param('powerLow', 0.5, { min: 0, max: 1 }); // share of its energy under which it starts making reactors
 const powerFlat = param('powerFlat', 0.2, { min: 0, max: 1 }); // share of its energy under which it makes reactors even with an enemy near
+const powerBats = param('powerBats', 5, { min: 1, max: 9 }); // batteries, at least, in the 3 by 3 area a reactor goes in
 const powerFight = param('powerFight', 0.33, { min: 0, max: 1 }); // share of its energy under which it makes reactors in a fight too, with no contact due
 const powerSafe = param('powerSafe', 10, { min: 0, max: 120 }); // s from contact over which a fight counts as no contact due
 const powerCalm = param('powerCalm', 300, { min: 0, max: 2000 }); // m: no enemy this near for 5 s
@@ -1099,6 +1100,7 @@ const shieldR = param('shieldR', 450, { min: 0, max: 2000 }); // m: an enemy cor
 const shieldMakes = param('shieldMakes', 8, { min: 0, max: 16 }); // plates it makes a half beat at most
 const shieldKeep = param('shieldKeep', 30, { min: 0, max: 600 }); // s a face stays shielded after it stopped being its front
 const shieldHeal = param('shieldHeal', 0.7, { min: 0, max: 1 }); // share of full under which a plate on that face is healed
+const farCalm = param('farCalm', 15, { min: 0, max: 600 }); // s the face away from the enemy has not been its front before its plates pay for holes in the front
 const plateUse = param('plateUse', 0.5, { min: 0, max: 1 }); // share of full a plate made on a face under fire must have the juice to be healed to
 const loadOrders = param('loadOrders', 8, { min: 1, max: 16 }); // orders a half beat at most
 const miniOn = param('mini', 1, { min: 0, max: 1 }); // 0: it never makes itself into its mini shape
@@ -1569,6 +1571,7 @@ function shield(gone, orders) {
   const kg = MASS.armorplate ?? 20;
   let made = 0;
   let need = 0;
+  let holes = 0; // what the holes in that face it could not pay for cost (see the sale below)
   // Its plates on that face (the outermost of each row): read every look, for wear and for whether that face is being
   // shot (a plate that lost health since the last look; shells barely mark a plate, but they mark it).
   const plates = [];
@@ -1620,6 +1623,7 @@ function shield(gone, orders) {
     const keep = hot && !gunBack ? heal1 : 0;
     if (money < cost + keep) {
       need += cost + keep;
+      holes += cost + keep;
       continue;
     }
     const r = was ? build(was.id) : make(spec);
@@ -1644,7 +1648,10 @@ function shield(gone, orders) {
   state.faceAt[faceKey] = time;
   let sold = 0;
   let got = 0;
-  const short = need + float - money;
+  // Only for the holes, not for healing what is there: paying the heals too, it sold 8 plates a look against shortfalls
+  // of 80 to 160 and churned 471 plates in a duel, as rw rammed it from one side and then the other.
+  const short = holes > 0 ? holes + float - money : 0;
+  const farFace = (flat ? 'x' : 'y') + -sd;
   if (free > 0 && orders > 0) {
     const old = [];
     for (const p of parts) {
@@ -1653,7 +1660,8 @@ function shield(gone, orders) {
       const face = tag ? tag.slice(7) : '';
       if (face !== faceKey && (short > 0 || time - (state.faceAt[face] ?? -1000) > shieldKeep)) old.push(p.id);
     }
-    if (short > 0 && old.length < 16) {
+    // The far face only once it has not been its front for `farCalm` s.
+    if (short > 0 && old.length < 16 && time - (state.faceAt[farFace] ?? -1000) > farCalm) {
       // The far face's outermost plates, by row.
       const far = new Map();
       for (const p of parts) {
@@ -1685,7 +1693,7 @@ function shield(gone, orders) {
       // What each gives, taken as a plate at 60 percent (not asked: its scans are few a tick, and spent above).
       const gives = (JUICE.armorplate ?? 5) * 0.8;
       for (const id of ids) {
-        if (free <= 0 || orders <= 0 || sold >= (short > 0 ? shieldMakes : 4)) break;
+        if (free <= 0 || orders <= 0 || sold >= 4) break;
         if (short > 0 && got >= short && sold > 0) break;
         if (!may.has(id)) continue;
         orders--;
@@ -1806,6 +1814,12 @@ function power(orders) {
     }
     if (spendable() < (COST.reactor ?? 76)) {
       state.powerNeed = COST.reactor ?? 76;
+      // Waiting for juice that does not come (its batteries sold down to their floor) for 20 s, it gives the plan up.
+      if (time - plan.at > 20) {
+        say(`power: gave up the reactor at ${plan.x},${plan.y}: short of juice`);
+        state.power = null;
+        state.powerNeed = 0;
+      }
       return orders;
     }
     const r = make({ part: 'reactor', x: plan.x, y: plan.y, tags: ['power'] });
@@ -1825,7 +1839,11 @@ function power(orders) {
     return orders;
   }
   if (reactors >= state.reactors0 + powerMax || time - (state.powerAt ?? -100) < 5) return orders;
-  if (liftKg() / liftMargin - self.mass < 80 || state.hardNeed > 0) return orders;
+  const low = self.energy.capacity > 0 && self.energy.stored / self.energy.capacity < powerFight;
+  if (liftKg() / liftMargin - self.mass < 80 || state.hardNeed > 0) {
+    if (low) say(`power: no reactor: ${state.hardNeed > 0 ? 'its repairs come first' : 'no lift to carry one'}`);
+    return orders;
+  }
   // Only in a lull, once its batteries are going: selling 36 of them during the first ram left it short of what that
   // ram broke. Under `powerLow` of its energy, with no enemy in mind within `powerCalm` m for 5 s.
   const cap = self.energy.capacity;
@@ -1841,23 +1859,52 @@ function power(orders) {
   const safe = !fight || (fight.ttc > powerSafe && fight.distance > armR);
   if (time - (state.powerNear ?? -100) < 5 && share > powerFlat && !(share < powerFight && safe)) return orders;
   state.powerAt = time;
-  // Every cell that holds a battery, and the 3 by 3 blocks of them, nearest its middle first.
-  const bat = new Map();
-  for (const p of parts) if (p.type === 'densebattery' && !state.sold[p.id]) bat.set(key(cellOf(p.id).x, cellOf(p.id).y), p.id);
+  // Every 3 by 3 area of batteries, frames it put where batteries were and empty cells, with at least `powerBats`
+  // batteries in it, nearest its middle first. Whole blocks of 9 only, and none was left once it had sold down to its
+  // floor (it sells the middles of blocks): at 25 percent energy in a fight, 491 batteries and no reactor made.
+  const occ = occupancy();
   const m = state.mid;
   const blocks = [];
-  for (const [k, id] of bat) {
-    const c = cellOf(id);
-    if (fromCore(c.x, c.y) <= keepR + 2) continue;
-    const ids = [];
-    for (let dx = 0; dx < 3 && ids.length === dx * 3; dx++) for (let dy = 0; dy < 3; dy++) {
-      const b = bat.get(key(c.x + dx, c.y + dy));
-      if (b) ids.push(b);
+  const tried = new Set();
+  for (const p of parts) {
+    if (p.type !== 'densebattery' || state.sold[p.id]) continue;
+    const c0 = cellOf(p.id);
+    // Each area this battery could be the corner of, toward its middle.
+    for (const ox of [0, -1, -2]) for (const oy of [0, -1, -2]) {
+      const x = c0.x + ox;
+      const y = c0.y + oy;
+      const k = key(x, y);
+      if (tried.has(k)) continue;
+      tried.add(k);
+      if (fromCore(x + 1, y + 1) <= keepR + 3) continue;
+      const ids = [];
+      let bats = 0;
+      let ok = true;
+      for (let dx = 0; dx < 3 && ok; dx++) for (let dy = 0; dy < 3 && ok; dy++) {
+        const q = occ.at.get(key(x + dx, y + dy));
+        if (!q) continue;
+        if (state.sold[q.id] || !(q.type === 'densebattery' || (q.type === 'frame' && q.tags[0] === 'fill'))) ok = false;
+        else if (!ids.includes(q.id)) {
+          ids.push(q.id);
+          if (q.type === 'densebattery') bats++;
+        }
+      }
+      if (ok && bats >= powerBats) blocks.push({ x, y, ids, d: Math.hypot(x + 1 - m.x, y + 1 - m.y) });
     }
-    if (ids.length === 9) blocks.push({ x: c.x, y: c.y, ids, d: Math.hypot(c.x + 1 - m.x, c.y + 1 - m.y) });
-    void k;
   }
-  if (blocks.length === 0) return orders;
+  if (blocks.length === 0) {
+    say('power: no reactor: no block of 9 batteries left to sell for one');
+    return orders;
+  }
+  // Only with the juice to make it, from its tank and the batteries it may still sell (over its floor): a reactor is 76
+  // to make (151 healed), 25 batteries' worth. In fights it sold a block five times in six duels and waited for the
+  // rest for good, its batteries down to their floor.
+  let dense = 0;
+  for (const p of parts) if (p.type === 'densebattery' && !state.sold[p.id]) dense++;
+  if (spendable() + 3 * powerBats + 3 * Math.max(0, dense - state.dense) < (COST.reactor ?? 76)) {
+    say('power: no reactor: short of juice');
+    return orders;
+  }
   blocks.sort((a, b) => a.d - b.d);
   for (const b of blocks.slice(0, 3)) {
     const may = new Set(spare(b.ids) ?? []);
@@ -1870,8 +1917,13 @@ function power(orders) {
       }
       orders--;
     }
+    // Its frames are not put back where the reactor goes.
+    for (const id in state.refill) {
+      const c = state.refill[id];
+      if (c.x >= b.x && c.x < b.x + 3 && c.y >= b.y && c.y < b.y + 3) delete state.refill[id];
+    }
     state.power = { x: b.x, y: b.y, ids: b.ids, at: time };
-    say(`power: selling 9 batteries at ${b.x},${b.y} for a reactor`);
+    say(`power: selling ${b.ids.length} batteries and frames at ${b.x},${b.y} for a reactor`);
     return orders;
   }
   return orders;
