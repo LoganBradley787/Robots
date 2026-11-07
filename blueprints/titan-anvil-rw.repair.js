@@ -23,9 +23,10 @@
 // what it makes in the middle of a ram dies with the next hit.
 // What it cannot pay for it sells for, keeping a `float` in the tank: jammers first (never made again), then batteries,
 // a hole at a time: one with three sides or more filled, whose every neighbor keeps two sides or more, down to
-// `minDense` (for the keep, or a hurt group, `minDenseHard`), then push boosters, a pair at a time (one a side), down to
-// `pushKeep` of each side. Never a battery that ties anything else in (built next to anything but batteries), a lift or
-// end booster, or a plate, and never what would cut it in two (`spare`).
+// `minDense` (for the keep, or a hurt group, `minDenseHard`; at peace, no enemy on its radar, `minDensePeace`), then
+// push boosters, a pair at a time (one a side), down to `pushKeep` of each side. Never a battery that ties anything else
+// in (built next to anything but batteries), a lift or end booster, or a plate, and never what would cut it in two
+// (`spare`).
 //
 // Grounded, it sheds weight (Logan, 2026-11-05: on the ground it is useless, so it gets up by any means). Its lift rows
 // at full throttle for `climbAt` s without climbing, or too few lift boosters left to hold its weight at all: it sells
@@ -43,13 +44,16 @@
 // s, it sells the keep's plates, the outermost first and the bottom first, never the ring of `keepRing` round the core;
 // none of those left, its reactors, the furthest from the core first, keeping enough to run the lift it needs (a
 // reactor gives 1200 W, a lift booster at full draws 60). A keep plate it sold comes back once it is up, ahead of the
-// rest, as far as its lift has room for it.
+// rest, as far as its lift has room for it; with an enemy at its front, those within `armorRing` whatever the room,
+// down to `armorLift` times its weight.
 // In the air with a push side all but gone (`steerAt`) and nothing else to sell, it sells the keep's plates and then
 // batteries for it, as on the ground (it cannot steer: it leans to go anywhere, and only one way leaned well).
+// Meanwhile it makes none of the keep's plates past `keepRing` (it sold one and made another with it).
 // Grounded, it also builds its way to its lift: the lost parts that lead to a lost lift booster, the nearest first (in
 // Logan's replay its lift boosters sat three batteries apart, the batteries gone, and none it had lost touched it: it
 // sat 3 minutes with 38 in the tank it could spend on nothing); in the air, to any booster group under `hurtAt` with no
-// lost booster it can reach. Not past `bridgeMax` cells, and never a jammer (the
+// lost booster it can reach, as hard as that group's boosters and in its place among them, the weakest group first. Not
+// past `bridgeMax` cells, and never a jammer (the
 // pilot lit each one it made, every 5 s). What it makes to fly (lift boosters, and the way to them) it heals to full,
 // the weakest first, with what is over the float: in the air before anything else past the keep, on the ground with
 // half its jobs. Made at 1 percent, two bumps in that replay took 27 lift boosters and 53 batteries it had just made,
@@ -63,6 +67,7 @@ const region = param('region', 10, { min: 1, max: 80 }); // cells to a side of a
 const hurtAt = param('hurtAt', 0.7, { min: 0, max: 1 }); // share of a booster group under which its boosters come back even under fire
 const minDense = param('minDense', 400, { min: 0, max: 1000 }); // dense batteries it keeps (it has 803): its energy for the rams (600 left it nothing to sell for its last 999 parts lost)
 const minDenseHard = param('minDenseHard', 250, { min: 0, max: 1000 }); // and for the keep or a hurt group
+const minDensePeace = param('minDensePeace', 40, { min: 0, max: 1000 }); // and with no enemy on its radar and nothing hit for `quiet` s
 const pushKeep = param('pushKeep', 0.8, { min: 0, max: 1 }); // share of each push side (154) it keeps when the batteries are down to their floor
 const float = param('float', 15, { min: 0, max: 300 }); // juice it keeps in the tank ahead of need
 const plateAt = param('plateAt', 0.5, { min: 0, max: 1 }); // share of health under which a plate is healed with what is over the float
@@ -77,6 +82,8 @@ const ramClose = param('ramClose', 6, { min: 0, max: 100 }); // m/s it and that 
 const backAt = param('backAt', -0.2, { min: -1, max: 1 }); // lean, a plate or gun facing the front less than this is not made
 const bareAt = param('bareAt', 6, { min: 0, max: 60 }); // s grounded with nothing else sold before it sells its keep's plates, then reactors
 const keepRing = param('keepRing', 1, { min: 0, max: 6 }); // cells round the core whose plates it never sells, even then
+const armorRing = param('armorRing', 3, { min: 0, max: 6 }); // cells round the core whose plates, with an enemy at its front, come back whatever the room
+const armorLift = param('armorLift', 1.1, { min: 1, max: 3 }); // its lift over its weight those plates may take it down to
 const bridgeMax = param('bridgeMax', 12, { min: 0, max: 60 }); // cells it builds through, grounded, to reach a lost lift booster
 const liftEnough = param('liftEnough', 1.6, { min: 1, max: 5 }); // its lift over its weight past which a hurt lift half is no longer first
 const leanMargin = param('leanMargin', 1.6, { min: 1, max: 3 }); // the lift over its weight it builds no further than with its push sides gone
@@ -257,7 +264,7 @@ function wants(gone, g, at, front, lean, grounded, liftShort) {
   const add = (p, why, hard, to) => {
     if (open.has(p.id) || time - (state.blocked[p.id] ?? -1000) < 10) return;
     open.add(p.id);
-    list.push({ id: p.id, cost: p.create, why, hard, lift: p.type === 'booster' && (p.tags[0] === 'la' || p.tags[0] === 'lb'), kg: MASS[p.type] ?? p.juice, shed: !!state.shed[p.id], to: to ?? (p.type === 'booster' ? p.tags[0] : '') });
+    list.push({ id: p.id, type: p.type, far: fromCore(p.x, p.y), cost: p.create, why, hard, lift: p.type === 'booster' && (p.tags[0] === 'la' || p.tags[0] === 'lb'), kg: MASS[p.type] ?? p.juice, shed: !!state.shed[p.id], to: to ?? (p.type === 'booster' ? p.tags[0] : '') });
   };
   const reach = gone.filter((p) => p.touching);
   // 1: the keep, nearest the core first.
@@ -271,49 +278,54 @@ function wants(gone, g, at, front, lean, grounded, liftShort) {
   // first until it had 81 lift boosters, 2.5 times its weight, and nothing left for the push sides it had lost.
   const order = GROUPS.filter((k) => share(k) < 1 && (liftShort || (k !== 'la' && k !== 'lb'))).sort((a, b) => share(a) - share(b));
   const later = GROUPS.filter((k) => share(k) < 1 && !liftShort && (k === 'la' || k === 'lb'));
-  for (const k of order) {
-    const hurt = share(k) < hurtAt;
-    for (const p of reach.filter((q) => q.type === 'booster' && q.tags[0] === k && (hurt || calm(q.x, q.y)))) add(p, hurt ? 'hurt' : 'boosters', hurt);
-  }
   // The way to its boosters, each lost part by how many lost cells lie between it and a lost booster of a group:
   // grounded, its lift halves; else any group under `hurtAt` with no lost booster it can reach (stripped, its push
   // sides were all gone and none it could reach: it crept 1 m/s along the ground at a tower it meant to ram, with 153
   // in the tank).
-  if (bridgeMax > 0) {
-    const lostAt = new Map();
-    for (const p of gone) if (p.type !== 'reactor' && p.type !== 'jammer') lostAt.set(key(p.x, p.y), p);
-    // The half with the smaller share of its lift first: one half built back alone (6 of 132 to 63) it could not
-    // climb at 2.25 times its weight, the pilot holding the strong half back to stay level.
-    const half = (k) => {
-      const dist = new Map();
-      let queue = [];
-      for (const p of gone) {
-        if (p.type === 'booster' && p.tags[0] === k) {
-          dist.set(key(p.x, p.y), 0);
-          queue.push(p);
+  const lostAt = new Map();
+  for (const p of gone) if (p.type !== 'reactor' && p.type !== 'jammer') lostAt.set(key(p.x, p.y), p);
+  const half = (k) => {
+    const dist = new Map();
+    let queue = [];
+    for (const p of gone) {
+      if (p.type === 'booster' && p.tags[0] === k) {
+        dist.set(key(p.x, p.y), 0);
+        queue.push(p);
+      }
+    }
+    for (let d = 1; d <= bridgeMax && queue.length > 0; d++) {
+      const next = [];
+      for (const p of queue) {
+        for (const [dx, dy] of SIDES) {
+          const c = key(p.x + dx, p.y + dy);
+          const q = lostAt.get(c);
+          if (q === undefined || dist.has(c)) continue;
+          dist.set(c, d);
+          next.push(q);
         }
       }
-      for (let d = 1; d <= bridgeMax && queue.length > 0; d++) {
-        const next = [];
-        for (const p of queue) {
-          for (const [dx, dy] of SIDES) {
-            const c = key(p.x + dx, p.y + dy);
-            const q = lostAt.get(c);
-            if (q === undefined || dist.has(c)) continue;
-            dist.set(c, d);
-            next.push(q);
-          }
-        }
-        queue = next;
-      }
-      const way = reach.filter((q) => !isLift(q) && dist.has(key(q.x, q.y)));
-      way.sort((a, b) => dist.get(key(a.x, a.y)) - dist.get(key(b.x, b.y)) || a.create - b.create);
-      return way;
-    };
-    const cut = (k) => share(k) < hurtAt && !reach.some((q) => q.type === 'booster' && q.tags[0] === k);
-    const groupsTo = grounded ? ['la', 'lb'] : GROUPS.filter(cut);
-    for (const k of groupsTo.sort((a, b) => share(a) - share(b))) for (const p of half(k)) add(p, 'bridge', false, k);
+      queue = next;
+    }
+    const way = reach.filter((q) => !isLift(q) && dist.has(key(q.x, q.y)));
+    way.sort((a, b) => dist.get(key(a.x, a.y)) - dist.get(key(b.x, b.y)) || a.create - b.create);
+    return way;
+  };
+  const cut = (k) => share(k) < hurtAt && !reach.some((q) => q.type === 'booster' && q.tags[0] === k);
+  const bridged = new Set(bridgeMax <= 0 ? [] : grounded ? ['la', 'lb'] : GROUPS.filter(cut));
+  // Group by group, the weakest first, each with its way to it: a hurt group's way is as hard as its boosters. Its
+  // way came after every group's boosters, and a hurt push side it could reach took every juice: it ended on 6 push
+  // boosters a side to 22, the 6 cut off (Logan's replay, 2026-11-05). Grounded, the half with the smaller share of
+  // its lift first: one half built back alone (6 of 132 to 63) it could not climb at 2.25 times its weight, the pilot
+  // holding the strong half back to stay level.
+  const bridge = (k) => {
+    if (bridged.has(k)) for (const p of half(k)) add(p, 'bridge', share(k) < hurtAt && !grounded, k);
+  };
+  for (const k of order) {
+    const hurt = share(k) < hurtAt;
+    for (const p of reach.filter((q) => q.type === 'booster' && q.tags[0] === k && (hurt || calm(q.x, q.y)))) add(p, hurt ? 'hurt' : 'boosters', hurt);
+    bridge(k);
   }
+  for (const k of GROUPS.filter((k) => !order.includes(k)).sort((a, b) => share(a) - share(b))) bridge(k);
   for (const k of later) for (const p of reach.filter((q) => q.type === 'booster' && q.tags[0] === k && calm(q.x, q.y))) add(p, 'boosters', false);
   // 3: the lasers and what brings them out.
   for (const p of reach.filter((q) => ['laser', 'piston', 'rotator', 'decoupler'].includes(q.type) && calm(q.x, q.y))) add(p, 'lasers', false);
@@ -341,12 +353,12 @@ function wants(gone, g, at, front, lean, grounded, liftShort) {
  * enough to cover it twice over, so what `spare` turns down still leaves enough. A push booster comes with the one it
  * is paired with (`pair`): the two go together or not at all.
  */
-function offers(short, hard) {
+function offers(short, hard, peace) {
   const out = [];
   const live = new Set();
   // Cells filled now, less what is already sold (it is still there until its scrap lands).
   const at = new Set();
-  let dense = -(hard ? minDenseHard : minDense);
+  let dense = -(peace ? minDensePeace : hard ? minDenseHard : minDense);
   const side = { pa: 0, pb: 0 };
   for (const p of parts) {
     if (state.sold[p.id]) continue;
@@ -658,13 +670,16 @@ function sellToSteer(short, free, busy) {
   const back = backbone(new Set());
   const ok = (p) => !state.sold[p.id] && !busy.has(p.id) && !state.bridge[p.id] && !back.hold.has(p.id) && time - (state.held[p.id] ?? -1000) >= 5;
   const far = (p) => fromCore(cellOf(p.id).x, cellOf(p.id).y);
-  const plates = parts.filter((p) => p.type === 'armorplate' && ok(p) && far(p) > keepRing).sort((a, b) => far(b) - far(a) || cellOf(a.id).y - cellOf(b.id).y);
+  const ring = state.front ? armorRing : keepRing; // with an enemy at its front, the plates it would make again are not sold
+  const plates = parts.filter((p) => p.type === 'armorplate' && ok(p) && far(p) > ring).sort((a, b) => far(b) - far(a) || cellOf(a.id).y - cellOf(b.id).y);
   const cells = parts.filter((p) => p.type === 'densebattery' && ok(p) && far(p) > keepRing).sort((a, b) => far(b) - far(a));
   const head = plates.concat(cells).slice(0, 200);
   if (head.length === 0) return;
   const may = new Set(spare(head.map((p) => p.id)) ?? []);
   for (const p of head) if (!may.has(p.id)) state.held[p.id] = time;
+  // What each gives; past the tick's scans, half what it is worth new (a plate 5, a battery 3).
   const worth = new Map((own({ of: head.filter((p) => may.has(p.id)).map((p) => p.id) }) ?? []).map((q) => [q.id, q.gives]));
+  const guess = (p) => (p.type === 'armorplate' ? 2.5 : 1.5);
   let got = 0;
   let n = 0;
   for (const p of head) {
@@ -672,7 +687,7 @@ function sellToSteer(short, free, busy) {
     if (!may.has(p.id)) continue;
     const done = scrap(p.id);
     if (done.ok) {
-      const gives = worth.get(p.id) ?? 0;
+      const gives = worth.get(p.id) ?? guess(p);
       state.sold[p.id] = true;
       state.due[p.id] = gives;
       state.shed[p.id] = true;
@@ -767,6 +782,12 @@ function think() {
   // Its front, and whether it is lean: the plates it lost weigh more than its lift has room for, or its faces and guns
   // cost more than it has and can sell (a battery over its floor gives 3).
   const front = frontNow();
+  let underFire = false;
+  for (const k in state.heat) if (time - state.heat[k] <= quiet) underFire = true;
+  // At peace (no enemy on its radar, nothing lost for `quiet` s) its batteries go down to `minDensePeace`: the floor
+  // for a ram left it on its side after the fight with 97 batteries, 148 push boosters a side lost, and 0.2 in the
+  // tank, building nothing for minutes (Logan's replay, 2026-11-05).
+  const peace = !underFire && !contacts.some((c) => c.side === 'enemy' && c.core);
   let plateKg = 0;
   let faceCost = 0;
   for (const p of gone) {
@@ -781,23 +802,35 @@ function think() {
   state.lean = lean;
   if (front && (!state.front || faceName(front) !== faceName(state.front))) log(`front: its ${faceName(front)} face, ${front.d.toFixed(0)} m`);
   state.front = front;
-  const wish = wants(gone, g, cells(), front, lean, grounded, lift < Math.max(liftEnough, margin) * self.mass).filter((w) => !busy.has(w.id) && (!grounded || w.lift || (w.why === 'keep' && !w.shed) || w.why === 'bridge'));
+  // Can't steer (a push side under `steerAt`, in the air): it sells the keep's plates for its push sides, so it makes
+  // none of them past `keepRing` (it sold one and made another with it, a look at a time).
+  const cantSteer = !grounded && push < steerAt;
+  const wish = wants(gone, g, cells(), front, lean, grounded, lift < Math.max(liftEnough, margin) * self.mass)
+    .filter((w) => !busy.has(w.id) && (!grounded || w.lift || (w.why === 'keep' && !w.shed) || w.why === 'bridge'))
+    .filter((w) => !(cantSteer && w.why === 'keep' && w.type === 'armorplate' && w.far > (front ? armorRing : keepRing)));
   const made = {};
   let need = 0;
   let hard = false;
   let why = '';
-  let steer = false; // what it cannot pay for leads to a push side it has all but lost
+  const built = new Set();
+  // With an enemy at its front, the plates of the keep within `armorRing` come back whatever room its lift has, down
+  // to `armorLift` times its weight: up again on the keep plates it had sold, it rebuilt lift and push, and a cannon
+  // took its bare core in one shot (Logan's stripped Anvil, 2026-11-05).
+  let addedKg = 0;
+  const armor = (w) => front && w.why === 'keep' && w.type === 'armorplate' && w.far <= armorRing && lift >= armorLift * (self.mass + addedKg + w.kg);
   const make = (list) => {
     for (const w of list) {
-      if (!w.lift && (w.why !== 'keep' || w.shed) && w.why !== 'bridge' && w.kg > room) continue;
+      if (!w.lift && (w.why !== 'keep' || w.shed) && w.why !== 'bridge' && w.kg > room && !armor(w)) continue;
       if (free > 0 && money >= w.cost) {
         const done = build(w.id);
         if (done.ok) {
           delete state.shed[w.id];
+          built.add(w.id);
           if (w.why === 'bridge') state.bridge[w.id] = true;
           if (w.lift || w.why === 'bridge') state.fresh[w.id] = true;
           money -= w.cost;
           room += w.lift ? BOOST_N / 9.81 / margin - w.kg : -w.kg;
+          addedKg += w.kg;
           free--;
           made[w.why] = (made[w.why] ?? 0) + 1;
         } else if (done.why === 'blocked') state.blocked[w.id] = time;
@@ -807,7 +840,6 @@ function think() {
         need += w.cost;
         hard = hard || w.hard;
         if (why === '') why = w.why;
-        if (w.to === 'pa' || w.to === 'pb') steer = true;
         if (need > 60) return;
       }
     }
@@ -822,8 +854,6 @@ function think() {
   };
   // Only for a ram or under fire: finishing a gutted Mirage 44 m off for 40 s, it healed whatever face pointed at it,
   // sold its batteries and jammers for that, and had nothing left to rebuild with (Logan, 2026-11-05).
-  let underFire = false;
-  for (const k in state.heat) if (time - state.heat[k] <= quiet) underFire = true;
   if (front && front.d < ramR && (front.closing > ramClose || underFire) && !grounded && need <= 60) {
     const face = plates()
       .filter((q) => q.health < q.maxHealth && !busy.has(q.id))
@@ -851,12 +881,18 @@ function think() {
     if (n > 0) say(`hardening its ${faceName(front)} face: an enemy ${front.d.toFixed(0)} m off`);
   }
   // What it made to fly, healed: the weakest first, with what is over the float. Gone or whole, it is crossed off.
+  // One `own` a look for it (a tick has 4 of `lost`, `own` and `spare`: past that they give null, and the sale to
+  // steer, last in the look, never ran): what it makes in between is healed from the next look.
+  let freshMine = null;
   const healFresh = (most) => {
     const ids = Object.keys(state.fresh).slice(0, 400);
     if (ids.length === 0 || free <= 0 || most <= 0 || money <= float) return;
-    const mine = own({ of: ids }) ?? [];
-    const alive = new Set(mine.map((q) => q.id));
-    for (const id of ids) if (!alive.has(id) && !busy.has(id)) delete state.fresh[id];
+    if (freshMine === null) {
+      freshMine = own({ of: ids }) ?? [];
+      const alive = new Set(freshMine.map((q) => q.id));
+      for (const id of ids) if (!alive.has(id) && !busy.has(id)) delete state.fresh[id];
+    }
+    const mine = freshMine.filter((q) => state.fresh[q.id]);
     const weak = mine.filter((q) => !busy.has(q.id) && q.health < q.maxHealth).sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
     for (const q of mine) if (q.health >= q.maxHealth) delete state.fresh[q.id];
     let n = 0;
@@ -879,11 +915,14 @@ function think() {
   make(wish.filter((w) => !w.hard));
   healFresh(free);
   const short = need + float - money;
+  // What it wants for a push side, left unmade: counted over all it wants, as what it looks at stops at 60 juice owed
+  // (the keep's plates alone ran to that, and it sold nothing to steer).
+  const steer = wish.some((w) => (w.to === 'pa' || w.to === 'pb') && !built.has(w.id));
   if (grounded) {
     // Shedding: it sells only for weight, above.
   } else if (short > 0 && free > 0) {
-    const offer = offers(short, hard);
-    const may = new Set(spare(offer.map((s) => s.id)) ?? []);
+    const offer = offers(short, hard, peace);
+    const may = new Set(offer.length > 0 ? spare(offer.map((s) => s.id)) ?? [] : []);
     let got = 0;
     let n = 0;
     for (const s of offer) {
@@ -924,7 +963,7 @@ function think() {
     }
     if (n > 0) log(`sell ${n} for ${why || 'the float'}: need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
     // Can't steer: a push side all but gone, what would bring it back unpaid, and nothing else to sell.
-    if (steer && got < short && free > 0 && Math.min(g.pa.now / g.pa.had, g.pb.now / g.pb.had) < steerAt) sellToSteer(short - got, free, busy);
+    if (steer && got < short && free > 0 && cantSteer) sellToSteer(short - got, free, busy);
   } else if (need === 0 && free > 0 && money > float) {
     // Plates worn thin, the most worn first, with what is over the float.
     let spareMoney = money - float;

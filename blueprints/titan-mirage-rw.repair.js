@@ -439,8 +439,11 @@ function wants(gone, h, l) {
   return list;
 }
 
-/** Heals what it may with what the tank holds over the wants. */
-function mend(free, spare, h) {
+/**
+ * Heals what it may with what the tank holds over the wants. `bays0`: its own bays as `own` read them this look, or null
+ * (a tick has 4 of `lost`, `own` and `spare`, past that they give null: read a fifth time, its bays were never healed).
+ */
+function mend(free, spare, h, bays0) {
   let left = free;
   const list = own({ near: self.pos, most: 80 }) ?? [];
   const hurt = list.filter((p) => p.health < 0.95 * p.maxHealth && !h.busy.has(p.id)).sort((a, b) => b.maxHealth / Math.max(1, b.juice) - a.maxHealth / Math.max(1, a.juice));
@@ -456,7 +459,7 @@ function mend(free, spare, h) {
     }
   }
   if (left > 0 && money > 2) {
-    const bays = own({ of: 'fabbay' }) ?? [];
+    const bays = bays0 ?? own({ of: 'fabbay' }) ?? [];
     for (const p of bays.filter((q) => q.health < bayHeal * q.maxHealth && calm(cellOf(q.id).x) && !h.busy.has(q.id))) {
       if (left <= 0) break;
       if (heal(p.id, bayHeal).ok) left--;
@@ -494,8 +497,10 @@ function think() {
   }
   // Bays still standing, nearest the core first: a bay kept is cheaper than a bay made, and it never stops firing.
   const mend2 = [];
+  let bayList = null;
   if (bayMend > 0 && !wish.some((w) => w.why === 'keep') && h.dense.length > bayDense) {
-    for (const p of own({ of: 'fabbay' }) ?? []) if (p.health < bayMend * p.maxHealth && !h.busy.has(p.id)) mend2.push(p);
+    bayList = own({ of: 'fabbay' }) ?? [];
+    for (const p of bayList) if (p.health < bayMend * p.maxHealth && !h.busy.has(p.id)) mend2.push(p);
     mend2.sort((a, b) => fore(cellOf(a.id).x) - fore(cellOf(b.id).x));
   }
   // What it can pay for now it makes; what it cannot, it sells for, and the sale is kept for that want.
@@ -544,6 +549,7 @@ function think() {
     if (heal(p.id, share + ((1 - share) * pay) / Math.max(p.heal, 1e-6)).ok) {
       money -= pay;
       free--;
+      h.busy.add(p.id);
     }
   }
   const short = need + float - money;
@@ -575,7 +581,7 @@ function think() {
     }
     if (n > 0) log(`sell ${n} for ${light.length > 0 ? 'weight' : why || 'the float'}: lift ${l.times.toFixed(2)}, need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
   } else if (need === 0 && free > 0 && money > float) {
-    mend(free, money - float, h);
+    mend(free, money - float, h, bayList);
   }
   const list = Object.keys(made).map((k) => `${k} ${made[k]}`).join(', ');
   if (list !== '') say(`made ${list}: lift ${l.times.toFixed(2)}, link ${h.worst}${h.necks.length > 0 ? ` at ${fore(h.necks[0].x)}` : ''}, tank ${money.toFixed(1)}, ${gone.length} lost`);
