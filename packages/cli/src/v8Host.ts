@@ -439,7 +439,7 @@ export async function createV8Host(): Promise<V8Host> {
         };
         g.__send = (to: unknown, json: unknown): string => (typeof to === 'string' && typeof json === 'string' && (services.current?.send(to, json) ?? false) ? 'true' : 'false');
         g.__repair = (op: unknown, json: unknown): string => (typeof op === 'string' && typeof json === 'string' ? (services.current?.repair?.(op, json) ?? 'null') : 'null');
-        vm.runInContext(`var __seed = ${JSON.stringify([...seed])}; var __params = ${JSON.stringify(opts.params ?? {})}; var __inspect = ${opts.inspect === true}; var __arena = ${opts.arena ? JSON.stringify({ x: opts.arena.x, y: opts.arena.y }) : 'null'};`, g);
+        vm.runInContext(`var __seed = ${JSON.stringify([...seed])}; var __params = ${JSON.stringify(opts.params ?? {})}; var __inspect = ${opts.inspect === true}; var __arena = ${opts.arena ? JSON.stringify({ x: opts.arena.x, y: opts.arena.y }) : 'null'}; var __ground = ${opts.ground ? JSON.stringify({ x: opts.ground.x, y: opts.ground.y }) : 'null'};`, g);
         const entry = PRELUDE_SCRIPT.runInContext(g) as Entry;
         const key = `${opts.name}\n${source}`;
         let user = scripts.get(key);
