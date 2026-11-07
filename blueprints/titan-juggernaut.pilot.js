@@ -61,6 +61,7 @@ const holdMax = param('holdMax', 25, { min: 1, max: 600 }); // s it holds under 
 const weaveAmp = param('weaveAmp', 12, { min: 0, max: 200 }); // m either way it drifts while parked under something
 const weavePeriod = param('weavePeriod', 30, { min: 2, max: 120 }); // s for one drift there and back
 const standBack = param('standBack', 1150, { min: 100, max: 3000 }); // m it keeps from a ground enemy it cannot move nor burn, with no arena edge: past a radar's 1000 m, where nothing is sent after it
+const cliffKeep = param('cliffKeep', 90, { min: 10, max: 2000 }); // m inside the ground's end it keeps its core (its nose and tail reach about 50 m)
 const roam = param('roam', 300, { min: 0, max: 2000 }); // m either side of the last sighting it patrols with no arena edge
 const rest = param('rest', 60, { min: 0, max: 3600 }); // s with nothing seen before it stops to save energy (no arena edge)
 const forget = param('forget', 90, { min: 5, max: 3600 }); // s unseen before a main enemy that vanished alive is let go
@@ -154,6 +155,8 @@ function setup() {
   state.restY = self.pos.y; // the core's height with the wheels on the ground
   // The arena's edge, read once (it never changes in a run); none in the sandbox (titans v2: was a typed-in 955).
   state.edge = arena ? Math.max(100, arena.x - margin) : Infinity;
+  // Where the ground ends (2026-11-06: chasing a flier with no arena, it drove off the end of the world and fell).
+  state.cliff = ground ? Math.max(0, ground.x - cliffKeep) : Infinity;
   state.home = self.pos.x; // where it patrols around with no edge, until it has seen an enemy
   state.tid = -1;
   state.tmass = 0;
@@ -577,8 +580,10 @@ function tick() {
   }
 
   // Stay inside the arena: never faster toward an edge than the bank that brakes that way can stop it from.
-  vdes = Math.min(vdes, Math.sqrt(2 * 0.6 * aL * Math.max(0, edgeX - me.x)));
-  vdes = Math.max(vdes, -Math.sqrt(2 * 0.6 * aR * Math.max(0, edgeX + me.x)));
+  // And on the ground: the same where it ends, which the arena's edge is always inside of in a match.
+  const stopX = Math.min(edgeX, state.cliff);
+  vdes = Math.min(vdes, Math.sqrt(2 * 0.6 * aL * Math.max(0, stopX - me.x)));
+  vdes = Math.max(vdes, -Math.sqrt(2 * 0.6 * aR * Math.max(0, stopX + me.x)));
   if (self.energy.stored < low * self.energy.capacity) vdes = 0;
 
   if (state.ram === 0 && !besiege) {
