@@ -15,7 +15,7 @@ import type { MatchResult, MatchRunner, MatchSpec, Titan, TournamentOptions } fr
 export const DUEL_CACHE_DIR = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'robots-sim', 'duels');
 
 /** What a result depends on besides its robots and settings: the sim's code, how a duel is run, and the locked packages. */
-const ENGINE_PATHS = ['packages/sim-core/src', 'packages/cli/src/commands/duel.ts', 'packages/cli/src/scriptHost.ts', 'pnpm-lock.yaml'];
+const ENGINE_PATHS = ['packages/sim-core/src', 'packages/cli/src/commands/duel.ts', 'packages/cli/src/duelPool.ts', 'packages/cli/src/spotCheck.ts', 'packages/cli/src/scriptHost.ts', 'packages/cli/src/v8Host.ts', 'packages/cli/libm', 'pnpm-lock.yaml'];
 
 function addFiles(path: string, hash: ReturnType<typeof createHash>, root: string): void {
   if (statSync(path).isDirectory()) {
@@ -42,7 +42,7 @@ function robotKey(t: Titan, load: (name: string) => unknown): unknown {
 }
 
 /** The key of a duel: `seconds` in `opts` is the length this duel runs (a speed check's, when it is one). */
-export function duelKey(m: MatchSpec, opts: Pick<TournamentOptions, 'seconds' | 'world' | 'bounds' | 'add'>, stamp: string, load: (name: string) => unknown = loadBlueprintFile): string {
+export function duelKey(m: MatchSpec, opts: Pick<TournamentOptions, 'seconds' | 'world' | 'bounds' | 'add' | 'engine'>, stamp: string, load: (name: string) => unknown = loadBlueprintFile): string {
   const key = {
     stamp,
     kind: m.kind,
@@ -53,6 +53,8 @@ export function duelKey(m: MatchSpec, opts: Pick<TournamentOptions, 'seconds' | 
     world: opts.world !== undefined ? readJson(opts.world) : defaultDuelWorld(opts.bounds ?? DEFAULT_BOUNDS),
     bounds: opts.bounds,
     add: (opts.add ?? []).map((text) => ({ text, raw: load(parseAdd(text).name) })),
+    // V8 is not proven to match QuickJS (v8Host.ts), so its results are kept apart. QuickJS keys stay as they were.
+    ...(opts.engine === 'v8' ? { engine: 'v8' } : {}),
   };
   return createHash('sha256').update(JSON.stringify(key)).digest('hex');
 }

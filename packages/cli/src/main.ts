@@ -11,16 +11,18 @@ import { placeCommand } from './commands/place';
 import { mirrorCommand } from './commands/mirror';
 import { formatParts, partRows } from './commands/parts';
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
 import { basename, dirname, resolve } from 'node:path';
 import { defaultRegistry, isRotation, orientRaw, parseReplay, type ReplayFile, type Rotation } from '@robots/sim-core';
 import { parseTeam } from './spawnSpec';
 import { parseDrop } from './drops';
 import { flagProblem } from './flags';
 import { bench, BENCH_SCENES, formatBench, type BenchScene } from './commands/bench';
-import { duel, formatDuel, parseAdd, SpawnRefused, type Bounds, type DuelAdd, type DuelEntry } from './commands/duel';
+import { duel, DuelStopped, formatDuel, parseAdd, SpawnRefused, type Bounds, type DuelAdd, type DuelEntry, type DuelReport } from './commands/duel';
+import { createV8Host } from './v8Host';
 import { cachedDuels } from './commands/duelCache';
-import { childDuel, formatResults, parseRoster, rankingTable, runTournament, speedTable } from './commands/tournament';
+import { defaultWorkers, DuelPool } from './duelPool';
+import { DEFAULT_CHECK_EVERY, spotCheckCount, spotCheckSummary, spotChecked } from './spotCheck';
+import { formatResults, parseRoster, rankingTable, runTournament, speedTable, type Engine } from './commands/tournament';
 import { compareTickHashes, formatTickHashes, HASH_SCENES, readTickHashes, sceneReplay, tickHashes, type HashScene, type TickHashes } from './commands/hashes';
 
 const USAGE = `robots sim <command> <blueprint> [flags]
@@ -42,7 +44,7 @@ commands
   replay <file>      rerun a replay saved from the app (a path, or a name in replays/) and check it; says
                      which commit made it, and warns when this checkout is not that build
                      ends in the same state (exit 1 on mismatch)
-  hashes <arena|battle|replay> [--seconds <n>] [--save <file>] [--against <file>]
+  hashes <arena|battle|replay> [--seconds <n>] [--save <file>] [--against <file>] [--engine quickjs|v8]
                      the state hash after every tick (M16), to prove another engine reaches the same bits:
                      arena (a laser tower and a truck against a many-gun drone and a drone, 21 s), battle
                      (the Sandbox menu's 6 against 6, 20 s), or a replay file. Prints the tick count, the
@@ -66,7 +68,7 @@ commands
                      print the blueprint flipped left to right (x becomes axis - x; the default axis keeps it
                      in place). --save works as for place
   duel <a> <b> [--ya <m>] [--yb <m>] [--seed <n>] [--seconds <n>] [--world <path>] [--bounds <x>,<y>] [--no-smoke-jam]
-                     [--add <bp>@<x>[,<y>][,team=<a|b|0|1>][,at=<s>][,flip=<0|1>]] [--json]
+                     [--add <bp>@<x>[,<y>][,team=<a|b|0|1>][,at=<s>][,flip=<0|1>]] [--engine quickjs|v8] [--json]
                      a match between two robots that run themselves (the rules: tournaments/README.md), in
                      worlds/arena.json: <a> with its main core at x -400 on team 0, <b> at x 400 on team 1 and
                      flipped, every script on, no keys. --ya and --yb are the main cores' heights (default: on
@@ -86,17 +88,29 @@ commands
                      main robots, so they are not robots 1 and 2. Repeat it for more. Added robots never
                      decide the match and are left out of the sides' counts; the report lists each:
                      --add enemy-gun-drone@-700,30,team=b,at=60
-  tournament <roster.json> [--seeds 1,2,3] [--seconds 240] [--jobs <n>] [--out <dir>] [--only <name>]
+                     --engine v8 (experimental, also for tournament) runs the scripts on Node's V8 instead of
+                     QuickJS, with QuickJS's own libm; a duel where a script throws or hangs is run again on
+                     QuickJS. Not proven to match QuickJS: a script near its budget, memory or stack limit can
+                     end differently (packages/cli/src/v8Host.ts)
+  tournament <roster.json> [--seeds 1,2,3] [--seconds 240] [--workers <n>] [--out <dir>] [--only <name>]
                      [--world <path>] [--bounds <x>,<y>] [--speed-seconds <n>] [--add <as for duel>] [--fresh]
+                     [--engine quickjs|v8] [--check-every <n>]
                      every pair of the roster's titans ({ "titans": [{ "name": "titan-x", "y": 40 }] }, y
-                     optional) duels on each seed, both ways round, --jobs at once (default: cores minus 2).
+                     optional) duels on each seed, both ways round, --workers at once on worker threads
+                     (default: cores minus 1, at most 4; --jobs is its old name). Results are the same for any
+                     --workers.
                      First each titan meets a copy of itself, one at a time, as its speed check (average at
                      most 16 ms per tick; a 95th percentile over 33 is a warning). Writes results.json and
                      results.md (ranking with 1 point a win and a half a draw, pair by pair, speed, what beat
                      each titan, scripts that stopped) to --out (default tournaments/out). --only <name> runs
                      just that titan's pairings. --add (repeatable) is passed to every duel, speed checks too.
                      A duel already run with the same code, robots, scripts and settings is not run again: its
-                     result is kept in ~/.cache/robots-sim/duels (shared by worktrees). --fresh runs them all
+                     result is kept in ~/.cache/robots-sim/duels (shared by worktrees). --fresh runs them all.
+                     --engine v8 runs the scripts on V8 (as for duel) with a spot check: 1 duel in --check-every
+                     (default 20, 0 for none) of those run fresh is run again on QuickJS and compared tick by
+                     tick. One that ends differently is printed (SPOT CHECK FAILED: both hashes, the tick they
+                     part), keeps the QuickJS result, and the run exits 1: the unchecked V8 results are not
+                     trusted
 
 flags (for run and determinism unless a command lists its own; a flag a command does not read is refused, exit 2)
   --world <path>     world json (default: worlds/flat.json; for duel and tournament, worlds/arena.json, its
@@ -305,8 +319,12 @@ async function hashesCommand(positional: string[], flags: Map<string, string>): 
     }
     replay = await sceneReplay(arg as HashScene, seconds);
   } else replay = parseReplay(readJson(resolveReplay(arg)));
-  const here: TickHashes = await tickHashes(replay);
+  const engine = engineFlag(flags);
+  if (engine === null) return 2;
+  const v8 = engine === 'v8' ? await createV8Host() : undefined;
+  const here: TickHashes = await tickHashes(replay, v8, v8 ? 'V8 scripts' : undefined);
   console.log(formatTickHashes(here));
+  if (v8?.unsure !== undefined) console.log(`V8 is unsure of this run: ${v8.unsure}`);
   const save = flags.get('save');
   if (save !== undefined) {
     writeFileSync(resolveUserPath(save), `${JSON.stringify(here)}\n`);
@@ -359,8 +377,26 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
   const bounds = boundsFlag(flags);
   if (bounds === null) return 2;
   const add = addFlags(adds);
+  const engine = engineFlag(flags);
+  if (engine === null) return 2;
   try {
-    const r = await duel(entry(aArg, 'ya'), entry(bArg, 'yb'), { seed: seedFlag(flags), seconds, ...(flags.has('world') ? { file: loadWorld(flags) } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(add.length > 0 ? { add } : {}) });
+    const opts = { seed: seedFlag(flags), seconds, ...(flags.has('world') ? { file: loadWorld(flags) } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(add.length > 0 ? { add } : {}) };
+    const a = entry(aArg, 'ya');
+    const b = entry(bArg, 'yb');
+    let r: DuelReport | undefined;
+    if (engine === 'v8') {
+      const v8 = await createV8Host();
+      try {
+        r = await duel(a, b, { ...opts, stop: () => v8.unsure, world: { scripts: v8 } });
+      } catch (e) {
+        if (!(e instanceof DuelStopped)) throw e;
+      }
+      if (v8.unsure !== undefined) {
+        console.error(`V8 gave up (${v8.unsure}): running the duel again on QuickJS`);
+        r = undefined;
+      }
+    }
+    r ??= await duel(a, b, opts);
     console.log(flags.has('json') ? JSON.stringify(r) : formatDuel(r));
     return 0;
   } catch (e) {
@@ -370,6 +406,14 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
     }
     throw e;
   }
+}
+
+/** `--engine quickjs|v8`: QuickJS when absent, null (after saying why) when it is neither. */
+function engineFlag(flags: Map<string, string>): Engine | undefined | null {
+  const raw = flags.get('engine');
+  if (raw === undefined || raw === 'quickjs' || raw === 'v8') return raw;
+  console.error(`--engine must be quickjs or v8, got ${raw}`);
+  return null;
 }
 
 /** `--bounds 1000,250` (how far to either side, how high), or `--bounds off`. Undefined without the flag, null when it cannot be read. */
@@ -400,9 +444,13 @@ async function tournamentCommand(positional: string[], flags: Map<string, string
     return 2;
   }
   const seconds = numberFlag(flags, 'seconds', 240);
-  const jobs = numberFlag(flags, 'jobs', Math.max(1, availableParallelism() - 2));
+  if (flags.has('workers') && flags.has('jobs')) {
+    console.error('--jobs is the old name of --workers: give one of them');
+    return 2;
+  }
+  const jobs = numberFlag(flags, flags.has('jobs') ? 'jobs' : 'workers', defaultWorkers());
   if (seconds <= 0 || !Number.isInteger(jobs) || jobs < 1) {
-    console.error('--seconds must be more than 0 and --jobs a whole number of at least 1');
+    console.error('--seconds must be more than 0 and --workers a whole number of at least 1');
     return 2;
   }
   const speedSeconds = flags.has('speed-seconds') ? numberFlag(flags, 'speed-seconds', seconds) : undefined;
@@ -419,13 +467,35 @@ async function tournamentCommand(positional: string[], flags: Map<string, string
   // Checked here so a bad one stops the run before any duel; every duel gets the same text.
   addFlags(adds);
   const out = flags.has('out') ? resolveUserPath(flags.get('out') ?? '') : resolve(REPO_ROOT, 'tournaments/out');
-  const opts = { seeds, seconds, jobs, ...(speedSeconds !== undefined ? { speedSeconds } : {}), ...(only !== undefined ? { only } : {}), ...(world !== undefined ? { world } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(adds.length > 0 ? { add: [...adds] } : {}) };
-  const result = await runTournament(titans, opts, cachedDuels(childDuel, { fresh: flags.has('fresh') }));
+  const engine = engineFlag(flags);
+  if (engine === null) return 2;
+  if (flags.has('check-every') && engine !== 'v8') {
+    console.error('--check-every checks V8 against QuickJS: it needs --engine v8');
+    return 2;
+  }
+  const checkEvery = numberFlag(flags, 'check-every', DEFAULT_CHECK_EVERY);
+  if (!Number.isInteger(checkEvery) || checkEvery < 0) {
+    console.error(`--check-every must be a whole number, 0 for no check; got ${flags.get('check-every') ?? ''}`);
+    return 2;
+  }
+  const opts = { seeds, seconds, jobs, ...(engine !== undefined ? { engine } : {}), ...(engine === 'v8' ? { checkEvery } : {}), ...(speedSeconds !== undefined ? { speedSeconds } : {}), ...(only !== undefined ? { only } : {}), ...(world !== undefined ? { world } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(adds.length > 0 ? { add: [...adds] } : {}) };
+  const pool = new DuelPool(jobs);
+  let result;
+  try {
+    result = await runTournament(titans, opts, cachedDuels(spotChecked(pool.run, checkEvery), { fresh: flags.has('fresh') }));
+  } finally {
+    await pool.close();
+  }
   mkdirSync(out, { recursive: true });
   writeFileSync(resolve(out, 'results.json'), `${JSON.stringify(result, null, 2)}\n`);
   writeFileSync(resolve(out, 'results.md'), formatResults(result));
   console.log(['', ...rankingTable(result), '', ...speedTable(result), '', `${result.matches.length} matches in ${result.wallSeconds.toFixed(0)} s. Wrote ${resolve(out, 'results.md')} and results.json`].join('\n'));
-  return 0;
+  if (engine !== 'v8') return 0;
+  // Last, so it is what is on screen when the batch ends; exit 1 when V8 and QuickJS parted on any checked duel.
+  const all = [...result.speed, ...result.matches];
+  const parted = spotCheckCount(all).parted.length > 0;
+  (parted ? console.error : console.log)(['', ...spotCheckSummary(all, checkEvery)].join('\n'));
+  return parted ? 1 : 0;
 }
 
 function place(positional: string[], flags: Map<string, string>): number {

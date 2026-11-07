@@ -58,6 +58,8 @@ export interface DuelOptions {
   add?: readonly DuelAdd[];
   /** Tests: half the distance between the main cores in place of DUEL_X. */
   x?: number;
+  /** Called after every tick: a reason ends the duel there with an error (`DuelStopped`). The pool's heartbeat, and a V8 run gone unsure. */
+  stop?: (world: World) => string | undefined;
   /** Tests: a script host in place of the default. */
   world?: Pick<WorldOptions, 'scripts' | 'scriptProbe'>;
 }
@@ -204,6 +206,9 @@ export interface DuelReport {
 
 /** A spot the world will not take a robot at. */
 export class SpawnRefused extends Error {}
+
+/** A duel ended early by its `stop` option. */
+export class DuelStopped extends Error {}
 
 /**
  * One side's starting robot, followed through the match. A piece that breaks off (a split, a decoupler, a bay letting
@@ -419,6 +424,8 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
       const t0 = performance.now();
       world.step();
       times.push(performance.now() - t0);
+      const stop = opts.stop?.(world);
+      if (stop !== undefined) throw new DuelStopped(stop);
       for (; seenEvents < world.events.length; seenEvents++) {
         const e = world.events[seenEvents];
         if (!e) continue;

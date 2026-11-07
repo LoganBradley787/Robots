@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import type { Bounds, DuelReport, Side } from './duel';
+import { checkNote, mismatchLines, spotCheckSummary, type SpotCheck } from '../spotCheck';
 
 /**
  * The speed rule (docs/plans/titans-tournament.md): a titan against a copy of itself must average under SPEED_AVG_MS
@@ -39,6 +40,12 @@ export interface MatchResult {
   report?: DuelReport;
   /** Why the duel did not run (a refused spawn spot, a broken blueprint). */
   error?: string;
+  /** Which engine ran the scripts, when it was not QuickJS from the start: `v8`, or QuickJS after V8 gave up and why. */
+  engine?: string;
+  /** A V8 duel run again on QuickJS to check it (`spotCheck.ts`), and whether the two ended the same. */
+  spotCheck?: SpotCheck;
+  /** The state hash after every tick, when the duel was run with `trace` (a spot check reads them, then drops them). */
+  tickHashes?: string[];
 }
 
 export interface TournamentOptions {
@@ -56,6 +63,10 @@ export interface TournamentOptions {
   bounds?: Bounds | false;
   /** `--add` texts, passed as they are to every duel (speed checks too). */
   add?: readonly string[];
+  /** The script engine: QuickJS (the default, the browser's) or V8 (experimental, `v8Host.ts`). */
+  engine?: Engine;
+  /** With V8: 1 duel in this many run fresh is run again on QuickJS to check it (`spotCheck.ts`); 0 for none. */
+  checkEvery?: number;
 }
 
 export interface TournamentResult {
@@ -67,12 +78,19 @@ export interface TournamentResult {
   world?: string;
   bounds?: Bounds | false;
   add?: string[];
+  engine?: Engine;
+  checkEvery?: number;
   wallSeconds: number;
   speed: MatchResult[];
   matches: MatchResult[];
 }
 
-export type MatchRunner = (m: MatchSpec, opts: Pick<TournamentOptions, 'seconds' | 'world' | 'bounds' | 'add'>) => Promise<MatchResult>;
+/** What one duel reads besides its robots. `trace` asks for the state hash after every tick (`tickHashes`). */
+export type MatchOptions = Pick<TournamentOptions, 'seconds' | 'world' | 'bounds' | 'add' | 'engine'> & { trace?: boolean };
+
+export type MatchRunner = (m: MatchSpec, opts: MatchOptions) => Promise<MatchResult>;
+
+export type Engine = 'quickjs' | 'v8';
 
 /** `{ "titans": [ { "name": "titan-x", "y": 40 }, ... ] }`; `y` may be left out. */
 export function parseRoster(raw: unknown): Titan[] {
@@ -119,6 +137,7 @@ export const childDuel: MatchRunner = (m, opts) => {
   for (const add of opts.add ?? []) args.push('--add', add);
   if (m.a.y !== undefined) args.push('--ya', String(m.a.y));
   if (m.b.y !== undefined) args.push('--yb', String(m.b.y));
+  if (opts.engine !== undefined) args.push('--engine', opts.engine);
   const started = performance.now();
   return new Promise((done) => {
     const finish = (rest: Pick<MatchResult, 'report' | 'error'>): void => done({ kind: m.kind, a: m.a.name, b: m.b.name, seed: m.seed, wallSeconds: (performance.now() - started) / 1000, ...rest });
@@ -151,7 +170,7 @@ function progress(done: number, of: number, r: MatchResult): string {
   const head = `${r.kind === 'speed' ? 'speed' : 'match'} ${done}/${of}`;
   const stops = r.report?.scriptCrashes ?? [];
   const stopped = stops.length > 0 ? `  scripts stopped: ${(['a', 'b'] as const).map((k) => `${k} ${stops.filter((c) => c.side === k).length}`).join(', ')}` : '';
-  const took = `${stopped}  [${r.cached ? 'kept result' : `${r.wallSeconds.toFixed(0)} s`}]`;
+  const took = `${stopped}${checkNote(r)}  [${r.cached ? 'kept result' : `${r.wallSeconds.toFixed(0)} s`}]`;
   if (!r.report) return `${head}  ${r.a} against ${r.kind === 'speed' ? 'itself' : r.b}: did not run: ${(r.error ?? '').split('\n')[0] ?? ''}${took}`;
   const t = r.report.timing;
   if (r.kind === 'speed') return `${head}  ${r.a} against itself: ${t.avgMs.toFixed(2)} ms average, ${t.p95Ms.toFixed(2)} ms 95th percentile: ${speedVerdict(r.report)}${took}`;
@@ -171,6 +190,7 @@ export async function runTournament(titans: readonly Titan[], opts: TournamentOp
     const r = await run(m, { ...opts, seconds: opts.speedSeconds ?? opts.seconds });
     speed.push(r);
     log(progress(speed.length, plan.speed.length, r));
+    for (const line of mismatchLines(r)) log(line);
   }
   const matches = new Array<MatchResult>(plan.matches.length);
   let next = 0;
@@ -181,6 +201,7 @@ export async function runTournament(titans: readonly Titan[], opts: TournamentOp
       const r = await run(plan.matches[i] as MatchSpec, opts);
       matches[i] = r;
       log(progress(++done, plan.matches.length, r));
+      for (const line of mismatchLines(r)) log(line);
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.jobs, plan.matches.length)) }, worker));
@@ -193,6 +214,8 @@ export async function runTournament(titans: readonly Titan[], opts: TournamentOp
     ...(opts.world !== undefined ? { world: opts.world } : {}),
     ...(opts.bounds !== undefined ? { bounds: opts.bounds } : {}),
     ...(opts.add !== undefined && opts.add.length > 0 ? { add: [...opts.add] } : {}),
+    ...(opts.engine !== undefined ? { engine: opts.engine } : {}),
+    ...(opts.engine === 'v8' && opts.checkEvery !== undefined ? { checkEvery: opts.checkEvery } : {}),
     wallSeconds: (performance.now() - started) / 1000,
     speed,
     matches,
@@ -312,7 +335,7 @@ export function formatResults(result: TournamentResult): string {
   const lines = [
     '# Tournament results',
     '',
-    `${names.length} titans, seeds ${result.seeds.join(', ')}, up to ${result.seconds} s a match, ${result.matches.length} matches${result.only !== undefined ? ` (only those with ${result.only})` : ''}, ${result.jobs} at once${result.world !== undefined ? `, on ${result.world}` : ''}${result.add !== undefined ? `, with robots added (${result.add.map((a) => `--add ${a}`).join(' ')})` : ''}. Took ${result.wallSeconds.toFixed(0)} s.`,
+    `${names.length} titans, seeds ${result.seeds.join(', ')}, up to ${result.seconds} s a match, ${result.matches.length} matches${result.only !== undefined ? ` (only those with ${result.only})` : ''}, ${result.jobs} at once${result.world !== undefined ? `, on ${result.world}` : ''}${result.add !== undefined ? `, with robots added (${result.add.map((a) => `--add ${a}`).join(' ')})` : ''}${result.engine === 'v8' ? `, scripts on V8 (experimental; ${[...result.speed, ...result.matches].filter((m) => m.engine !== 'v8').length} duels fell back to QuickJS)` : ''}. Took ${result.wallSeconds.toFixed(0)} s.`,
     '',
     '## Ranking',
     '',
@@ -357,6 +380,7 @@ export function formatResults(result: TournamentResult): string {
     if (drawn.length > 0) lines.push(`- drew with: ${drawn.join(', ')}`);
     lines.push(...stoppedScripts(name, result).map((c) => `- script stopped: ${c}`));
   }
+  if (result.engine === 'v8') lines.push('', '## V8 spot check', '', ...spotCheckSummary([...result.speed, ...result.matches], result.checkEvery ?? 0).map((l) => (l.startsWith('  ') ? `- ${l.trim()}` : l)));
   const failed = [...result.speed, ...result.matches].filter((m) => m.error !== undefined);
   if (failed.length > 0) {
     lines.push('', '## Matches that did not run', '', 'These count for nobody.', '');
