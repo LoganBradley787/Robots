@@ -96,3 +96,52 @@ describe('arena', () => {
     expect(parseReplay({ ...replay, arena: null }).arena).toBeUndefined();
   });
 });
+
+describe('ground', () => {
+  // Says what `ground` is and tries to change it, then goes up only when the ground runs more than 10 km either way.
+  const groundRocket = {
+    ...rocket,
+    scripts: [
+      {
+        id: 'up',
+        enabled: true,
+        source: [
+          "function setup() { log('ground ' + JSON.stringify(ground) + ' frozen ' + Object.isFrozen(ground)); ground = 5; log('after ' + JSON.stringify(ground)); }",
+          "function tick() { set('thruster', 'throttle', ground.x > 10000 ? 1 : 0); }",
+        ].join('\n'),
+      },
+    ],
+  };
+  const wide = parseWorldFile({ ...flatJson, ground: { width: 80000, thickness: 2 } });
+
+  async function runOn(file: typeof flat): Promise<World> {
+    const world = await World.create({ seed: 1, scripts: host }, file);
+    world.spawnBlueprint(groundRocket, { x: 0, y: 3 });
+    for (let i = 0; i < 60; i++) world.step();
+    return world;
+  }
+
+  it("is the world file's ground, half its width either side of 0 with its top at 0, frozen and not assignable", async () => {
+    const world = await runOn(flat);
+    expect(world.ground).toEqual({ x: 2000, y: 0 });
+    expect(world.scriptLogs.map((l) => l.text)).toEqual(['ground {"x":2000,"y":0} frozen true', 'after {"x":2000,"y":0}']);
+    world.dispose();
+    const far = await runOn(wide);
+    expect(far.scriptLogs[0]?.text).toBe('ground {"x":40000,"y":0} frozen true');
+    far.dispose();
+  });
+
+  it('comes with the world file, so a replay of a script that reads it matches with nothing more in the file', async () => {
+    const world = await runOn(wide);
+    const replay = parseReplay(JSON.parse(JSON.stringify(buildReplay(world))));
+    expect('ground' in replay).toBe(false);
+    const r = await runReplay(replay, undefined, host);
+    expect(r.matches).toBe(true);
+    expect(r.world.ground).toEqual({ x: 40000, y: 0 });
+    r.world.dispose();
+    const narrow = await runOn(flat);
+    expect(narrow.hash()).not.toBe(world.hash());
+    narrow.dispose();
+    world.dispose();
+  });
+});

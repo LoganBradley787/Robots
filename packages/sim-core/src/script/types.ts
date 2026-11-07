@@ -2,6 +2,7 @@ import type { ScriptFrame } from './frame';
 import type { ScriptPartSpec } from './partSpec';
 import type { ScanOptions } from './scanOptions';
 import type { Arena } from '../world/arena';
+import type { Ground } from '../world/ground';
 
 /** Why a script stopped. Uniform across backends, so the UI, replays, and reports never learn which one ran it. */
 export interface ScriptError {
@@ -184,6 +185,8 @@ export interface CompileOptions {
   inspect?: boolean;
   /** The world's arena, which the script reads as the global `arena` (null when absent or null). */
   arena?: Arena | null;
+  /** The world's ground, which the script reads as the global `ground` (null when absent or null). */
+  ground?: Ground | null;
 }
 
 export type CompileResult = { ok: true; instance: ScriptInstance } | { ok: false; error: ScriptError };

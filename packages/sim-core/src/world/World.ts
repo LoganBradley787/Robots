@@ -13,6 +13,7 @@ import type { PlannedAction } from '../behaviors/registry';
 import { ScriptRunner, type ScriptTickOutput } from '../script/runner';
 import type { ScannedPart, ScriptContact, ScriptError, ScriptHost, ScriptInput, ScriptMark, ScriptServices } from '../script/types';
 import type { Arena } from './arena';
+import { groundOf, type Ground } from './ground';
 import { contactFrame, extrasJson, HEADER, layoutJson, layoutPatch, numberCount, put, sameNames, SELF, type LayoutPart, type ScriptFrame, type ScriptLayout } from '../script/frame';
 import { partSpec, partSpecsJson } from '../script/partSpec';
 import { readScanOptions, scanAsks, selectScanned, type ScanOptions } from '../script/scanOptions';
@@ -399,6 +400,8 @@ export class World {
   readonly file: WorldFile;
   /** The match's edge scripts read (`WorldOptions.arena`), or null. A replay carries it. */
   readonly arena: Arena | null;
+  /** Where the ground is (`world/ground.ts`), from the world's file, for scripts to read (the global `ground`). */
+  readonly ground: Ground | null;
   readonly registry: PartRegistry;
   /** Spawned robots in spawn order. Render and UI read these; only the sim mutates them. */
   readonly robots: Robot[] = [];
@@ -592,6 +595,7 @@ export class World {
     const arena = opts.arena ?? null;
     if (arena && !(Number.isFinite(arena.x) && Number.isFinite(arena.y) && arena.x > 0)) throw new Error(`arena must have a finite x above 0 and a finite y, got ${JSON.stringify(arena)}`);
     this.arena = arena ? { x: arena.x, y: arena.y } : null;
+    this.ground = groundOf(file);
     this.scriptHost = opts.scripts;
     if (opts.scriptProbe) this.scriptProbe = opts.scriptProbe;
     this.fullRebuild = opts.fullRebuild === true;
@@ -2986,7 +2990,7 @@ export class World {
   private startScripts(robot: Robot, scripts: readonly ScriptSpec[]): void {
     if (scripts.length === 0) return;
     const seed = (i: number): number => (Math.imul(this.seed ^ 0x9e3779b9, 31) + Math.imul(robot.id, 65537) + i * 7919) >>> 0;
-    this.runners.set(robot.id, new ScriptRunner(scripts, this.scriptHost, seed, this.arena));
+    this.runners.set(robot.id, new ScriptRunner(scripts, this.scriptHost, seed, this.arena, this.ground));
   }
 
   /**
