@@ -12,6 +12,8 @@ How the commands read the rules where a rule left room (the constants are at the
 
 - **Main core.** The robot's primary core at spawn, followed as the same part wherever it goes. Destroyed means no robot in the world holds it any more.
 - **Bounds.** Checked on the main core's own position every tick. Pieces, copies, and the rest of the body may be anywhere.
+- **Bounds off.** `--bounds off` judges by the main core only. Without `--world` the arena's ground is then 80 km wide (40 km either way) instead of 4, so a chase never runs off its end and only a destroyed core decides. `--world` still picks the world as it is.
+- **Scripts see the ground** as the global `ground` (`{ x, y }`: its top at y 0, from -x to x; `{ x: 2000, y: 0 }` on the arena, `{ x: 40000, y: 0 }` with the bounds off).
 - **Scripts see the bounds** as the global `arena` (`{ x: 1000, y: 250 }`, or `null` with `--bounds off` and in the plain sandbox; `docs/design/04-control-and-scripting.md`).
 - **Added robots** (`--add <bp>@<x>[,<y>][,team=<a|b|0|1>][,at=<s>][,flip=<0|1>]`, repeatable, for testing): another robot for side a or b, at the start (placed before the main robots, so they are not robots 1 and 2) or later. They never decide the match and are left out of the sides' counts and stopped scripts; the report lists each one.
 - **Draws.** A match stops 2 s after the first loss; if the other side has lost by then, it is a draw. Time running out is a draw.

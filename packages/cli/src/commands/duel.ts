@@ -7,6 +7,23 @@ import { InvalidBlueprint } from './run';
 
 /** The rules of a match (docs/plans/titans-tournament.md). */
 export const ARENA_WORLD = resolve(REPO_ROOT, 'worlds/arena.json');
+/**
+ * How wide the arena world's ground is in a duel with no bounds and no world given (Logan, 2026-11-06): 80 km, so a
+ * chase never runs off the 4 km ground's end at x -2000 and a judging duel is decided by a destroyed core, never by
+ * the cliff. Scripts read where it ends as the global `ground`.
+ */
+export const BOUNDS_OFF_GROUND = 80000;
+
+/**
+ * The world file a duel runs in when none is given, as JSON: the arena, its ground `BOUNDS_OFF_GROUND` wide with the
+ * bounds off. What a tournament's kept results are keyed by too.
+ */
+export function defaultDuelWorld(bounds: Bounds | false): Record<string, unknown> {
+  const arena = readJson(ARENA_WORLD) as Record<string, unknown>;
+  if (bounds !== false) return arena;
+  return { ...arena, ground: { ...(arena.ground as Record<string, unknown>), width: BOUNDS_OFF_GROUND } };
+}
+
 /** How far from the middle each main core spawns, meters: a on the left, b on the right. */
 export const DUEL_X = 400;
 /** The highest a main core may spawn, meters. */
@@ -29,7 +46,7 @@ export interface DuelEntry {
 export interface DuelOptions {
   seed: number;
   seconds: number;
-  /** The world in place of the arena. */
+  /** The world in place of the arena (`defaultDuelWorld`). */
   file?: WorldFile;
   /** The bounds in place of DEFAULT_BOUNDS; false for none. */
   bounds?: Bounds | false;
@@ -163,6 +180,8 @@ export interface ScriptStop {
 
 export interface DuelReport {
   world: string;
+  /** How wide the world's ground is, meters (`defaultDuelWorld`). */
+  ground?: number;
   a: SideReport;
   b: SideReport;
   seed: number;
@@ -327,13 +346,14 @@ const pct = (share: number): string => `${(share * 100).toFixed(1)}%`;
 
 /**
  * A match between two robots that run themselves (the titans tournament, docs/plans/titans-tournament.md): a on the
- * left on team 0, b on the right on team 1 and flipped, in the arena unless another world is given. A side has lost
+ * left on team 0, b on the right on team 1 and flipped, in the arena unless another world is given (its ground 80 km
+ * wide with the bounds off, `defaultDuelWorld`). A side has lost
  * when its main core is destroyed or leaves the bounds; with both still in at the end it is a draw.
  */
 export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promise<DuelReport> {
-  const file = opts.file ?? parseWorldFile(readJson(ARENA_WORLD));
-  const { host, clock } = timedHost(opts.world?.scripts ?? (await scriptHost()));
   const bounds = opts.bounds ?? DEFAULT_BOUNDS;
+  const file = opts.file ?? parseWorldFile(defaultDuelWorld(bounds));
+  const { host, clock } = timedHost(opts.world?.scripts ?? (await scriptHost()));
   // The world knows the bounds only so its scripts can read them (`arena`); they are judged here.
   const world = await World.create({ seed: opts.seed, ...opts.world, scripts: host, arena: bounds === false ? null : bounds }, file);
   try {
@@ -448,6 +468,7 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
     const scriptMs = scripts.ms / run;
     return {
       world: file.name,
+      ground: file.ground.width,
       a: ra,
       b: rb,
       seed: opts.seed,
@@ -517,7 +538,7 @@ export function formatDuel(r: DuelReport): string {
   // With robots added the main ones may not be 1 and 2, so their ids are given.
   const where = (s: SideReport): string => `${r.added && s.robot !== undefined ? `robot ${s.robot}, ` : ''}core at (${s.at.x}, ${f(s.at.y)})`;
   const lines = [
-    `duel: a ${r.a.name} (team 0, ${where(r.a)}) against b ${r.b.name} (team 1, flipped, ${where(r.b)})   world ${r.world}   seed ${r.seed}   up to ${r.seconds} s   bounds ${r.bounds === false ? 'off' : `x ${r.bounds.x}, y ${r.bounds.y}`}`,
+    `duel: a ${r.a.name} (team 0, ${where(r.a)}) against b ${r.b.name} (team 1, flipped, ${where(r.b)})   world ${r.world}${r.ground !== undefined ? ` (ground ${r.ground / 1000} km)` : ''}   seed ${r.seed}   up to ${r.seconds} s   bounds ${r.bounds === false ? 'off' : `x ${r.bounds.x}, y ${r.bounds.y}`}`,
     '     t   tick   a: cores   parts  robots   b: cores   parts  robots',
   ];
   const cell = (c: SideCount, start: number): string => `${`${c.cores}/${start}`.padStart(8)} ${pct(c.share).padStart(7)} ${String(c.robots).padStart(7)}`;

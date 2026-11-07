@@ -72,12 +72,14 @@ commands
                      flipped, every script on, no keys. --ya and --yb are the main cores' heights (default: on
                      the ground; at most 150). A side loses when its main core is destroyed, or goes out of
                      bounds: past x -1000 or 1000 or above y 250 (--bounds 800,200 for others, --bounds off
-                     for none). Other cores, and copies its fabricator bays make, do not count. Runs --seconds
+                     for none: then, without --world, the arena's ground is 80 km wide, not 4, so no one falls
+                     off its end). Other cores, and copies its fabricator bays make, do not count. Runs --seconds
                      (default 240) or until 2 s after a loss; both lost by then is a draw, and so is time
                      running out. Prints a row every 10 s (starting cores alive, starting parts left, robots
                      with a core per team), who won and why, every script that stopped (which, on which robot,
                      when, why), and ms per tick as bench does; exit 1 when a spawn spot is refused.
-                     Scripts read the bounds as the global arena ({ x, y }; null with --bounds off).
+                     Scripts read the bounds as the global arena ({ x, y }; null with --bounds off), and
+                     where the ground ends as the global ground ({ x, y }: its top at y, from -x to x).
                      --add places another robot for side a (team 0) or b (team 1, the default) with its core
                      at x (and height y; on the ground without it), at seconds into the match (default 0),
                      facing the middle unless flip= says (1 faces left). One at 0 is placed before the two
@@ -97,7 +99,8 @@ commands
                      result is kept in ~/.cache/robots-sim/duels (shared by worktrees). --fresh runs them all
 
 flags (for run and determinism unless a command lists its own; a flag a command does not read is refused, exit 2)
-  --world <path>     world json (default: worlds/flat.json; for duel and tournament, worlds/arena.json)
+  --world <path>     world json (default: worlds/flat.json; for duel and tournament, worlds/arena.json, its
+                     ground 80 km wide with --bounds off)
   --seconds <n>      simulated seconds (default: 5)
   --seed <n>         world seed (default: 1)
   --x <n> --y <n>    where the core lands (default: the world spawn point)

@@ -3,7 +3,7 @@ import { parseWorldFile, World, type Robot } from '@robots/sim-core';
 import arenaJson from '../../../worlds/arena.json';
 import flatJson from '../../../worlds/flat.json';
 import carJson from '../../../blueprints/car.json';
-import { DEFAULT_BOUNDS, duel, formatDuel, formatStops, GRACE_SECONDS, parseAdd, SideWatch, SpawnRefused, verdict, type ScriptStop, type SideReport } from '../src/commands/duel';
+import { BOUNDS_OFF_GROUND, DEFAULT_BOUNDS, defaultDuelWorld, duel, formatDuel, formatStops, GRACE_SECONDS, parseAdd, SideWatch, SpawnRefused, verdict, type ScriptStop, type SideReport } from '../src/commands/duel';
 import { InvalidBlueprint } from '../src/commands/run';
 import { readBlueprint, resolveBlueprint } from '../src/blueprintFiles';
 import { scriptHost } from '../src/scriptHost';
@@ -275,6 +275,22 @@ describe('duel arena for scripts', () => {
     expect(told(await duel(car, teller, { seed: 1, seconds: 0.2 }))).toContain('arena {"x":1000,"y":250}');
     expect(told(await duel(car, teller, { seed: 1, seconds: 0.2, bounds: { x: 800, y: 200 } }))).toContain('arena {"x":800,"y":200}');
     expect(told(await duel(car, teller, { seed: 1, seconds: 0.2, bounds: false }))).toContain('arena null');
+  });
+
+  it('with the bounds off and no world given the ground is 80 km wide, and scripts read where it ends as ground', async () => {
+    const groundTeller = { name: 'teller', raw: { format: 1, name: 'teller', grid: ['C'], scripts: [{ id: 'tell', source: "function tick() { throw new Error('ground ' + JSON.stringify(ground)); }" }] } };
+    const bounded = await duel(car, groundTeller, { seed: 1, seconds: 0.2 });
+    expect(told(bounded)).toContain('ground {"x":2000,"y":0}');
+    expect(bounded.ground).toBe(4000);
+    const off = await duel(car, groundTeller, { seed: 1, seconds: 0.2, bounds: false });
+    expect(told(off)).toContain('ground {"x":40000,"y":0}');
+    expect(off).toMatchObject({ world: 'arena', ground: BOUNDS_OFF_GROUND });
+    expect(formatDuel(off)).toContain('world arena (ground 80 km)');
+    expect(defaultDuelWorld(false)).toEqual({ ...arenaJson, ground: { ...arenaJson.ground, width: 80000 } });
+    expect(defaultDuelWorld(DEFAULT_BOUNDS)).toEqual(arenaJson);
+    // A world given is run as it is.
+    const flat = await duel(car, groundTeller, { seed: 1, seconds: 0.2, bounds: false, file: parseWorldFile(flatJson) });
+    expect(told(flat)).toContain('ground {"x":2000,"y":0}');
   });
 });
 

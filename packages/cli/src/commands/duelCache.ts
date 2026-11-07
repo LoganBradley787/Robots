@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { loadBlueprintFile, readJson, REPO_ROOT } from '../blueprintFiles';
-import { ARENA_WORLD, parseAdd } from './duel';
+import { DEFAULT_BOUNDS, defaultDuelWorld, parseAdd } from './duel';
 import type { MatchResult, MatchRunner, MatchSpec, Titan, TournamentOptions } from './tournament';
 
 /**
@@ -50,7 +50,7 @@ export function duelKey(m: MatchSpec, opts: Pick<TournamentOptions, 'seconds' | 
     b: robotKey(m.b, load),
     seed: m.seed,
     seconds: opts.seconds,
-    world: readJson(opts.world ?? ARENA_WORLD),
+    world: opts.world !== undefined ? readJson(opts.world) : defaultDuelWorld(opts.bounds ?? DEFAULT_BOUNDS),
     bounds: opts.bounds,
     add: (opts.add ?? []).map((text) => ({ text, raw: load(parseAdd(text).name) })),
   };
