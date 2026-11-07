@@ -1554,6 +1554,8 @@ function shield(gone, orders) {
   const back = new Map();
   for (const p of gone) {
     if ((p.type !== 'armorplate' && p.type !== 'gun') || !p.touching || busy.has(p.id) || isLoadout(p)) continue;
+    // A gun sold out of a wall cannon's line stays sold while the cannon is there (see clearLine).
+    if (p.type === 'gun' && state.sold[p.id]) continue;
     const line = flat ? p.y : p.x;
     const o = outer.get(line);
     if (!o || (flat ? p.x : p.y) * sd <= o.along || at.has(key(p.x, p.y))) continue;
@@ -2060,6 +2062,39 @@ function sellWeapon(w, why) {
 }
 
 /**
+ * Whether the cells a wall cannon is about to land in are out of its own wall guns' line, selling the guns that fire
+ * along them if not (seed 3 against rw, 2026-11-06: its wall has a gun on every other row firing out, a cannon is two
+ * rows tall, and the shells already in the air shot each cannon dead on the tick it landed at 1 percent: 4 of 4, and
+ * 6 of 8 cannons lost unfired at 11efdb3). Those guns stay sold while the cannon is there (`state.gunsFor`) and are
+ * let go to be built back once it is gone. Returns false when it may not sell them now (no weapon may be started).
+ */
+function clearLine(i, spec) {
+  if (spec.part !== 'cannon') return true;
+  const side = i.side ?? 0;
+  const ids = [];
+  for (const p of parts) {
+    if (p.type !== 'gun' || state.sold[p.id]) continue;
+    const c = cellOf(p.id);
+    // Between its hull and the cannon's far end, in its two rows or the one either side.
+    if (Math.abs(c.y - spec.y) > 1 || (c.x - spec.x) * side > 0 || Math.abs(c.x - spec.x) > 6) continue;
+    ids.push(p.id);
+  }
+  if (ids.length === 0) return true;
+  if (armWhy() !== '') return false;
+  const held = ((state.gunsFor ??= {})[i.inst] ??= { ids: [], had: false, at: time });
+  held.at = time;
+  for (const id of ids) {
+    if (!scrap(id).ok) continue;
+    state.sold[id] = true;
+    held.ids.push(id);
+  }
+  say(`weapons: sold ${ids.length} guns that fire along where ${i.inst} goes`);
+  // Made the same look all the same: the sales land on the same half second, and a look later its first cannon was not
+  // charged by the first ram (fired 0 times in 4 of 6 duels, to 1 or 2 with it made at once).
+  return true;
+}
+
+/**
  * The guard (Logan, watching 11efdb3 against rw: it made a wall cannon and a laser, the cannon charging, then went in
  * for a ram and lost both; "If I decide to go for a ram, I get rid of them first, get the juice back, and then go
  * in"). Its pilot never rams with them on (see its standOff), so contact comes only when the enemy forces it, at 100
@@ -2182,6 +2217,18 @@ function loadout() {
     const i = INST.find((q) => p.tags.some((t) => t.startsWith(q.inst + '.')));
     if (i) (live[i.inst] ??= []).push(p);
   }
+  // Wall guns sold out of a cannon's line (see clearLine) are built back once it is gone: once it was made and is not
+  // there now, or it never came within 20 s (let go at once, they went back before it was made, in its line again).
+  for (const inst in state.gunsFor ?? {}) {
+    const held = state.gunsFor[inst];
+    if (live[inst]?.some((p) => p.type === 'cannon')) {
+      held.had = true;
+      continue;
+    }
+    if (!held.had && time - held.at < 20) continue;
+    for (const id of held.ids) delete state.sold[id];
+    delete state.gunsFor[inst];
+  }
   const work = jobs();
   let free = work.free;
   const busy = new Set(work.jobs.map((j) => j.part));
@@ -2236,6 +2283,7 @@ function loadout() {
         if (free <= 0 || orders <= 0) break;
         // Cells cleared for a wall weapon (see wallTurretSpot) are its for a while.
         if (!WEAPONS.includes(i.mod) && time - (state.keepClear?.[key(s.x, s.y)] ?? -100) < 5) continue;
+        if (i.side !== undefined && !clearLine(i, s)) break;
         const { key: own, ...spec } = s;
         if (COST[spec.part] === undefined) {
           const r = canMake(spec);
