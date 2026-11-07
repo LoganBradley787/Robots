@@ -686,6 +686,8 @@ button kbd { margin: 0; opacity: 0.75; }
 .transport .btn.team.enemy { color: #ff8a80; }
 .transport .btn.remove { color: var(--warn); }
 .transport .btn.remove.on { background: var(--warn); color: var(--accent-ink); outline-color: var(--warn); }
+.transport .btn.strip { color: var(--warn); }
+.transport .btn.strip.on { background: var(--warn); color: var(--accent-ink); outline-color: var(--warn); }
 /*
  * The time panel (after Kerbal Space Program's): the clock, PAUSED, the speed when not 1x, and who the camera is on.
  * Hovering it or the keyboard's focus drops it down to play, Step and the speed arrows, lit up to the speed it runs at.

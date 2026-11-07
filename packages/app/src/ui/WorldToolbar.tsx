@@ -23,6 +23,8 @@ export interface WorldActions {
   toggleRemoving(): void;
   /** Arms or disarms the Move cursor: a click picks a robot up as it is, the next puts it down. */
   toggleMoving(): void;
+  /** Arms or disarms the Strip cursor: a click or a drag takes the parts under it off a robot, never its core. */
+  toggleStripping(): void;
   /** M16: removes every robot past Remove far away's distance from the camera, and picks that distance (meters). */
   removeFar(): void;
   setFarDistance(meters: number): void;
@@ -71,6 +73,9 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
       </Button>
       <Button class="move" on={v.moving} disabled={none && !v.moving} onClick={actions.toggleMoving} title="Pick a robot up as it is, damage, energy and all, and put it down somewhere else: it comes up upright, Q and E turn it. The world pauses while you hold it. Esc, a right click or this button again stops.">
         Move
+      </Button>
+      <Button class="strip" on={v.stripping} disabled={none && !v.stripping} onClick={actions.toggleStripping} title="Click a part, or drag across a robot, to take parts off it, never its core: as if shot away, but quietly, and its repair may make them again. Logged in replays. Esc, a right click or this button again stops.">
+        Strip
       </Button>
       <BarMenu label="View" title="Camera, grid, debug and sound">
         {() => (

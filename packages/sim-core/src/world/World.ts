@@ -46,7 +46,7 @@ import { WIND_ACT } from '../behaviors/cannon';
 import type { Binding, Blueprint, CoreControls, PlacedPart, ScriptSpec } from '../blueprint/types';
 import { scopedView } from '../control/target';
 import { Grapples, type GrappleHost } from './grapple';
-import { hashRepairs, repairCall, repairViews, runRepairs, type RepairHost, type RepairView } from '../repair/repair';
+import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
 import { jobSeconds, scrapGives, healCost, worth } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
 
@@ -2817,6 +2817,12 @@ export class World {
       };
     }
     return this.repairHost;
+  }
+
+  /** A robot's juice for the sandbox's readout (`juiceOf`): held, in builds, and its parts' worth. Reads only. */
+  juice(robotId: number): RobotJuice | undefined {
+    const robot = this.robotById(robotId);
+    return robot ? juiceOf(robot) : undefined;
   }
 
   /** Every repair job under way, for drawing and sound. */

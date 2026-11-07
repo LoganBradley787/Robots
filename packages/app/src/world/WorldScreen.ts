@@ -21,7 +21,7 @@ import { TERRAIN } from '../render/assetKeys';
 import type { GameTextures } from '../render/assets';
 import { createCamera, followTarget, panByPixels, screenToWorld, setFollow, zoomBy, type CameraState } from '../render/camera';
 import { SpawnGhost } from './SpawnGhost';
-import { placePress, placingLine } from './placing';
+import { outsideArenaNotice, placePress, placingLine } from './placing';
 import { snapDrop } from '../builder/deployFlow';
 import { applyCamera } from '../render/cameraView';
 import { PIXELS_PER_METER, toScreen } from '../render/units';
@@ -37,12 +37,25 @@ import { msText, ScriptCosts } from '../app/scriptCosts';
 import { FramePace, frameSimBudget, loadSmooth, saveSmooth, ScriptScheduler, scriptBudget, ticksPerWindow } from '../app/scriptScheduler';
 import { placeGrid, surfaceAt, type StressGrid } from './stress';
 import { flipped, loadDeploySettings, nextTeam, saveDeploySettings, teamName, turned, type DeploySettings, type SettingsStore } from './deploySettings';
-import { AUTO_KEYS, buildReplay, type Arena, type ReplayFile, type RobotInput, type ScriptHost } from '@robots/sim-core';
+import { AUTO_KEYS, buildReplay, inArena, type Arena, type ReplayFile, type RobotInput, type ScriptHost } from '@robots/sim-core';
 import { buildReadout, type ReadoutView } from './readout';
 import { buildInspect, type InspectView } from './inspect';
 import { breakNotice } from './breakNotice';
 import { eventNotice, noticeName } from './notices';
 import { farIds, loadFarDistance, outlineEdges, saveFarDistance, teamCounts, teamIds, type Edge, type RobotSpot } from './removal';
+import { partAtPoint, pointsAlong, stripCells, type CellMap } from './strip';
+
+/** A script that makes repair orders: `scrap`, `build` or `heal` called anywhere in it, read once per script. */
+const REPAIR_ORDER = /\b(?:scrap|build|heal)\s*\(/;
+const ordersRepair = new WeakMap<object, boolean>();
+const makesRepairs = (sc: ScriptSpec): boolean => {
+  let v = ordersRepair.get(sc);
+  if (v === undefined) {
+    v = typeof sc.source === 'string' && REPAIR_ORDER.test(sc.source);
+    ordersRepair.set(sc, v);
+  }
+  return v;
+};
 
 const HELP = 'wheel zoom   drag pan   click a robot to control it (yours) or watch it (any)   (time controls in the panel above, the rest on the bar below)';
 
@@ -95,6 +108,8 @@ export interface WorldView {
   removing: boolean;
   /** Whether a click picks a robot up, or puts the one held down (the bar's Move button). */
   moving: boolean;
+  /** Whether a click or a drag takes the parts under it off a robot (the bar's Strip button). */
+  stripping: boolean;
   /** M16: robots per team, for the Sandbox menu's Remove all rows; teams with none are left out. */
   teams: { team: number; count: number }[];
   /** M16: Remove far away's distance (meters from the camera's center), and how many robots are past it now. */
@@ -187,6 +202,16 @@ export class WorldScreen {
   /** Where the pointer last was over the world (screen pixels), so the remove cursor's robot is found again every frame. */
   private pointer: { sx: number; sy: number } | undefined;
   private farDistance: number;
+  /**
+   * Strip: the cursor is armed; the part under it; a drag under way (the robot it took its first part off, which it
+   * stays on, and where the pointer last was in the world); and the parts asked off that the world takes on the next
+   * tick (outlined until then, and not asked twice).
+   */
+  private stripArmed = false;
+  private stripHover: { robot: number; part: string } | undefined;
+  private stripDrag: { pointerId: number; robot?: number; last: { x: number; y: number } } | undefined;
+  private readonly stripAsked = new Map<number, Set<string>>();
+  private stripMap: { id: number; version: number; parts: number; map: CellMap } | undefined;
   /** The orange outline over the robot a click would remove, with its edges per body, made again when the robot is. */
   private readonly outline = new Graphics();
   private outlineOf: { id: number; version: number; bodies: Edge[][] } | undefined;
@@ -342,6 +367,7 @@ export class WorldScreen {
     this.hoverId = undefined;
     this.held = undefined;
     this.moveArmed = false;
+    this.stopStripping();
     this.outlineOf = undefined;
     this.eventCursor = 0;
     next.setUnlimitedEnergy(this.unlimitedWanted);
@@ -443,6 +469,7 @@ export class WorldScreen {
     }
     this.cancelPlacing();
     this.stopMoving();
+    this.stopStripping();
     this.removeArmed = true;
   }
 
@@ -463,6 +490,7 @@ export class WorldScreen {
     }
     this.cancelPlacing();
     this.stopRemoving();
+    this.stopStripping();
     this.moveArmed = true;
   }
 
@@ -538,6 +566,76 @@ export class WorldScreen {
     this.hoverId = undefined;
   }
 
+  get isStripping(): boolean {
+    return this.stripArmed;
+  }
+
+  /** Arms the Strip cursor (the bar's Strip button), or disarms it. */
+  toggleStripping(): void {
+    if (this.stripArmed) {
+      this.stopStripping();
+      return;
+    }
+    this.cancelPlacing();
+    this.stopRemoving();
+    this.stopMoving();
+    this.stripArmed = true;
+  }
+
+  stopStripping(): void {
+    this.stripArmed = false;
+    this.stripHover = undefined;
+    this.stripDrag = undefined;
+    this.stripAsked.clear();
+  }
+
+  /** The part a strip would take at a world point on a robot, never its core; undefined over none. */
+  private stripPartAt(robot: Robot, x: number, y: number): string | undefined {
+    let m = this.stripMap;
+    if (!m || m.id !== robot.id || m.version !== robot.version || m.parts !== robot.parts.size) {
+      m = { id: robot.id, version: robot.version, parts: robot.parts.size, map: stripCells(robot.parts.values()) };
+      this.stripMap = m;
+    }
+    return partAtPoint(m.map, robot.groups.map((g) => this.world.physics.state(g.bodyId)), x, y);
+  }
+
+  /** Takes the part under a world point off a robot on the next tick (logged for replays), once. */
+  private stripAt(robot: Robot, x: number, y: number): void {
+    const id = this.stripPartAt(robot, x, y);
+    if (id === undefined) return;
+    const asked = this.stripAsked.get(robot.id) ?? new Set<string>();
+    if (asked.has(id)) return;
+    asked.add(id);
+    this.stripAsked.set(robot.id, asked);
+    this.world.stripParts(robot.id, [id]);
+  }
+
+  /** The part under the Strip cursor now, found again as the robots and the camera move. */
+  private aimStrip(): void {
+    const pt = this.pointer;
+    const drag = this.stripDrag;
+    const robot = drag?.robot !== undefined ? this.world.robotById(drag.robot) : pt ? this.robotAt(pt.sx, pt.sy) : undefined;
+    if (!robot || !pt) {
+      this.stripHover = undefined;
+      return;
+    }
+    const p = screenToWorld(this.cam, pt.sx, pt.sy, this.renderer.screenWidth, this.renderer.screenHeight);
+    const part = this.stripPartAt(robot, p.x, p.y);
+    this.stripHover = part !== undefined ? { robot: robot.id, part } : undefined;
+  }
+
+  /** A drag with the Strip cursor reached a screen point: every part it crossed on its robot goes. */
+  private dragStrip(sx: number, sy: number): void {
+    const d = this.stripDrag;
+    if (!d) return;
+    const p = screenToWorld(this.cam, sx, sy, this.renderer.screenWidth, this.renderer.screenHeight);
+    // A drag that starts off any robot takes the first one it reaches, and stays on it.
+    if (d.robot === undefined) d.robot = this.robotAt(sx, sy)?.id;
+    const robot = d.robot !== undefined ? this.world.robotById(d.robot) : undefined;
+    if (robot) for (const q of pointsAlong(d.last, p, 0.4)) this.stripAt(robot, q.x, q.y);
+    d.last = p;
+  }
+
   /** The robot whose body is under a screen point, if any. */
   private robotAt(sx: number, sy: number): Robot | undefined {
     const p = screenToWorld(this.cam, sx, sy, this.renderer.screenWidth, this.renderer.screenHeight);
@@ -550,6 +648,10 @@ export class WorldScreen {
   private drawOutline(alpha: number): void {
     const g = this.outline;
     g.clear();
+    if (this.stripArmed) {
+      this.drawStripMarks(alpha);
+      return;
+    }
     const held = this.held;
     const robot = held ? this.world.robotById(held.id) : (this.removeArmed || this.moveArmed) && this.hoverId !== undefined && !this.world.removing(this.hoverId) ? this.world.robotById(this.hoverId) : undefined;
     if (!robot) return;
@@ -583,6 +685,61 @@ export class WorldScreen {
     const [soft, line] = held ? (held.plan?.fits ? [0x3fae5a, 0x6ee08a] : [0xc0392b, 0xff6b5b]) : this.moveArmed ? [0x2e7fe0, 0x5aa8ff] : [0xe08a2e, 0xffa040];
     g.stroke({ color: soft, width: 7 * px, alpha: 0.35, cap: 'round' });
     g.stroke({ color: line, width: 2.5 * px, alpha: 1, cap: 'round' });
+  }
+
+  /**
+   * Strip: the part under the cursor in orange, and the parts asked off that the world has not taken yet in red (while
+   * paused they wait for the next tick).
+   */
+  private drawStripMarks(alpha: number): void {
+    const g = this.outline;
+    const px = 1 / this.cam.zoom;
+    const marks = (robot: Robot, ids: Iterable<string>): void => {
+      const states = robot.groups.map((group) => interpolateState(this.world.physics.prevState(group.bodyId), this.world.physics.state(group.bodyId), alpha));
+      for (const id of ids) {
+        const part = robot.parts.get(id);
+        const s = part ? states[part.group] : undefined;
+        if (!part || !s) continue;
+        const cells = (part.footprint ?? part.def.footprint).map((fc) => {
+          const c = rotateCell(fc, part.rot);
+          return { x: part.localX + c.x, y: part.localY + c.y };
+        });
+        const c = Math.cos(s.angle);
+        const n = Math.sin(s.angle);
+        const at = (x: number, y: number) => toScreen({ x: s.x + c * x - n * y, y: s.y + n * x + c * y });
+        for (const e of outlineEdges(cells)) {
+          const a = at(e.x1, e.y1);
+          const b = at(e.x2, e.y2);
+          g.moveTo(a.x, a.y).lineTo(b.x, b.y);
+        }
+      }
+    };
+    let any = false;
+    for (const [id, asked] of this.stripAsked) {
+      const robot = this.world.robotById(id);
+      if (!robot) continue;
+      marks(robot, asked);
+      any = true;
+    }
+    if (any) {
+      g.stroke({ color: 0xc0392b, width: 7 * px, alpha: 0.35, cap: 'round' });
+      g.stroke({ color: 0xff6b5b, width: 2.5 * px, alpha: 1, cap: 'round' });
+    }
+    const h = this.stripHover;
+    const robot = h ? this.world.robotById(h.robot) : undefined;
+    if (!h || !robot || this.stripAsked.get(h.robot)?.has(h.part)) return;
+    marks(robot, [h.part]);
+    g.stroke({ color: 0xe08a2e, width: 7 * px, alpha: 0.35, cap: 'round' });
+    g.stroke({ color: 0xffa040, width: 2.5 * px, alpha: 1, cap: 'round' });
+  }
+
+  /** "Anvil (Enemy): armorplate@3,4", what a click would take. */
+  private stripHoverText(name: (r: Robot) => string): string {
+    const h = this.stripHover;
+    const robot = h ? this.world.robotById(h.robot) : undefined;
+    const part = h ? robot?.parts.get(h.part) : undefined;
+    if (!robot || !part || !h) return 'point at a part';
+    return `${name(robot)}: ${part.def.name.toLowerCase()} ${h.part}`;
   }
 
   /** Draws robots put in the world from outside a tick (`?replay=`'s first spawns) before the world steps. */
@@ -685,6 +842,11 @@ export class WorldScreen {
     const s = sampleRobot(this.world, focus);
     const e = this.world.energy(focus.id);
     const rx = this.world.reactors(focus.id);
+    // The juice line shows from the start on a robot with a running script that makes repair orders (Logan,
+    // 2026-11-05): a whole repair robot read nothing until it was hurt. Others show it once something orders.
+    const fixer = activeControls(focus).scripts.some((sc) => makesRepairs(sc) && scripts.some((r) => r.id === sc.id && r.enabled && !r.crashed));
+    const juice0 = this.world.juice(focus.id);
+    const juice = juice0 && fixer ? { ...juice0, repairing: true } : juice0;
     const at = focus.primaryCoreId !== undefined ? { x: s.coreX, y: s.coreY } : { x: s.comX, y: s.comY };
     const inspect = buildInspect({
       name: focus.name,
@@ -697,6 +859,7 @@ export class WorldScreen {
       ...(rx ? { reactor: rx } : {}),
       parts: s.parts,
       massKg: s.massKg,
+      ...(juice ? { juice } : {}),
     });
     const made = { robot: focus.id, tick, open: this.readoutOpen, held: heldNow, view, inspect };
     this.readoutAt = made;
@@ -736,6 +899,7 @@ export class WorldScreen {
     this.cancelPlacing();
     this.stopRemoving();
     this.stopMoving();
+    this.stopStripping();
     this.placing = { ghost: this.makeGhost(raw, registry), source: raw, registry, ok: false };
     this.cam = setFollow(this.cam, false);
   }
@@ -854,6 +1018,21 @@ export class WorldScreen {
       this.stopRemoving();
       return;
     }
+    // Strip: a right click puts the cursor away; a left press takes the part under it, and a drag every part it
+    // crosses on that robot. The middle button still drags the view.
+    if (this.stripArmed && e.button === 2) {
+      this.stopStripping();
+      return;
+    }
+    if (this.stripArmed && e.button === 0) {
+      const p = screenToWorld(this.cam, sx, sy, this.renderer.screenWidth, this.renderer.screenHeight);
+      const robot = this.robotAt(sx, sy);
+      this.stripDrag = { pointerId: e.pointerId, ...(robot ? { robot: robot.id } : {}), last: p };
+      if (robot) this.stripAt(robot, p.x, p.y);
+      this.pointer = { sx, sy };
+      this.aimStrip();
+      return;
+    }
     // Move: a right click puts a robot held back, or the cursor away.
     if (this.moveArmed && e.button === 2) {
       if (this.held) this.letGo();
@@ -871,6 +1050,8 @@ export class WorldScreen {
       if ((press === 'drop' || press === 'drop-and-keep') && p.at) {
         if (press === 'drop') this.cancelPlacing();
         this.spawn(p.ghost.raw, p.at, this.deploy.team);
+        const outside = this.arena ? outsideArenaNotice(p.ghost.name, this.deploy.team, this.arena, p.at) : undefined;
+        if (outside) this.onNotice?.(outside);
         if (press === 'drop-and-keep') {
           // Still placing: the camera stays where it is, so the next drop lands where the cursor points. The ghost
           // turns red now, on top of the robot just dropped.
@@ -888,6 +1069,8 @@ export class WorldScreen {
     if (this.placing) this.updateGhost(sx, sy);
     if (this.removeArmed || (this.moveArmed && !this.held)) this.hoverId = this.robotAt(sx, sy)?.id;
     if (this.held) this.aimHeld(sx, sy);
+    if (this.stripDrag && e.pointerId === this.stripDrag.pointerId) this.dragStrip(sx, sy);
+    if (this.stripArmed) this.aimStrip();
     if (!this.dragging || e.pointerId !== this.dragging.id) return;
     this.cam = panByPixels(this.cam, e.clientX - this.dragging.x, e.clientY - this.dragging.y);
     this.dragging = { ...this.dragging, x: e.clientX, y: e.clientY };
@@ -897,10 +1080,15 @@ export class WorldScreen {
   onPointerLeave(): void {
     this.pointer = undefined;
     this.hoverId = undefined;
+    this.stripHover = undefined;
   }
 
   /** A click (not a drag) on a robot takes control of it, or with the remove cursor armed removes it (M16). */
   onPointerUp(e: PointerEvent, sx: number, sy: number): void {
+    if (this.stripDrag && e.pointerId === this.stripDrag.pointerId) {
+      this.stripDrag = undefined;
+      return;
+    }
     const d = this.dragging;
     if (!d || e.pointerId !== d.id) return;
     this.dragging = null;
@@ -1014,6 +1202,8 @@ export class WorldScreen {
     const scripts = this.clock?.take() ?? { ms: 0, calls: 0 };
 
     if (ticks > 0) this.syncViews();
+    // The world took the parts asked off on the tick it just ran: none is waiting any more.
+    if (ticks > 0) this.stripAsked.clear();
     // A robot whose core was destroyed cannot be driven any more: let go of it (the world would drop the keys anyway).
     if (this.keys.robot !== undefined && !this.world.canControl(this.keys.robot)) this.keys.setControlled(undefined);
     const alpha = time.paused ? 1 : this.stepper.alpha;
@@ -1044,6 +1234,7 @@ export class WorldScreen {
     // the robot a click takes (a click finds it the same way, with this camera).
     if (this.removeArmed || (this.moveArmed && !this.held)) this.hoverId = this.pointer ? this.robotAt(this.pointer.sx, this.pointer.sy)?.id : undefined;
     if (this.held && this.pointer) this.aimHeld(this.pointer.sx, this.pointer.sy);
+    if (this.stripArmed) this.aimStrip();
     this.drawOutline(alpha);
     if (this.shake > 0.3) {
       this.renderer.world.position.x += (Math.random() - 0.5) * 2 * this.shake;
@@ -1078,14 +1269,16 @@ export class WorldScreen {
     const heldRobot = this.held ? this.world.robotById(this.held.id) : undefined;
     const name = (r: Robot): string => `${r.name} (${teamName(r.team)}${r.brokeFrom !== undefined ? ', a piece' : ''})`;
     const placingLines = p
-      ? [placingLine({ name: p.ghost.name, team: this.deploy.team, flip: this.deploy.flip, rot: this.deploy.rot, ok: p.ok, ...(p.reason !== undefined ? { reason: p.reason } : {}) })]
+      ? [placingLine({ name: p.ghost.name, team: this.deploy.team, flip: this.deploy.flip, rot: this.deploy.rot, ok: p.ok, ...(p.reason !== undefined ? { reason: p.reason } : {}), ...(this.arena && p.at && !inArena(this.arena, p.at) ? { outside: true } : {}) })]
       : this.removeArmed
         ? [`REMOVING: click a robot to take it out of the world   Esc or right click stops   ${hovered ? name(hovered) : 'point at a robot'}`]
         : this.held && heldRobot
           ? [`MOVING ${name(heldRobot)}: click to put it down as it is   Q and E turn it 15 degrees, with Shift 90   Esc or right click puts it back   ${this.held.plan?.fits === false ? 'no room here: it would be in the ground or another robot' : 'fits here'}`]
           : this.moveArmed
             ? [`MOVE: click a robot to pick it up; it comes up upright and the world pauses   Esc or right click stops   ${hovered ? name(hovered) : 'point at a robot'}`]
-            : [];
+            : this.stripArmed
+              ? [`STRIP: click a part, or drag across a robot, to take parts off it (never its core)   middle drag moves the view   Esc or right click stops   ${this.stripHoverText(name)}`]
+              : [];
     const view: WorldView = {
       paused: time.paused,
       timeScale: time.timeScale,
@@ -1101,6 +1294,7 @@ export class WorldScreen {
       noSmokeOrJam: this.world.noSmokeOrJam,
       removing: this.removeArmed,
       moving: this.moveArmed,
+      stripping: this.stripArmed,
       teams: teamCounts(present),
       far: { distance: this.farDistance, count: this.farCount(present, ticks > 0) },
       readoutOpen: this.readoutOpen,

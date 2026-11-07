@@ -320,6 +320,30 @@ describe('readings', () => {
     w.dispose();
   });
 
+  it("World.juice: held, in builds, and the parts' worth add up to what the robot had, damage aside", async () => {
+    // Frames are worth 1 each, the core its own; nothing ordered yet.
+    const before = await run({ grid: ['F  F  C'] }, {}, 1);
+    const whole = before.w.juice(before.r.id);
+    expect(whole).toMatchObject({ held: 0, building: 0, repairing: false });
+    expect(whole?.worth).toBeCloseTo(whole?.asIs ?? 0, 10);
+    expect(before.w.juice(999)).toBeUndefined();
+    before.w.dispose();
+    // Two frames sold, one built again: half way through the build its price sits in the build, not the tank.
+    const { w, r } = await run({ grid: ['F  F  C'] }, { 1: "scrap('frame@0,0')", 40: "scrap('frame@1,0')", 70: "build('frame@1,0')" }, 72);
+    const mid = w.juice(r.id);
+    expect(mid).toMatchObject({ repairing: true });
+    expect(mid?.building).toBeCloseTo(0.505, 10);
+    expect(mid?.held).toBeCloseTo(2 - 0.505, 10);
+    expect((mid?.held ?? 0) + (mid?.building ?? 0) + (mid?.asIs ?? 0)).toBeCloseTo(whole?.asIs ?? 0, 10);
+    // A hurt part is worth less as it is, the same whole.
+    const core = [...r.parts.values()].find((p) => p.def.role === 'core') as PartInstance;
+    core.health = core.def.health / 2;
+    const hurt = w.juice(r.id);
+    expect(hurt?.worth).toBeCloseTo(mid?.worth ?? 0, 10);
+    expect(hurt?.asIs).toBeCloseTo((mid?.asIs ?? 0) - scrapGives(worth(core.def), 1) + scrapGives(worth(core.def), 0.5), 10);
+    w.dispose();
+  });
+
   it('a script may name its own tank, job, build, and heal', async () => {
     const w = await World.create({ seed: 1, scripts: host }, open);
     const r = w.spawnBlueprint({ format: 1, name: 'bot', ...LINE, scripts: [{ id: 'mine', source: `const tank = 3; let job = 2; function build() { return tank + job; } function tick() { log(String(build())); }` }] }, { x: 0, y: 0.6 });
