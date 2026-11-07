@@ -177,6 +177,7 @@ const say = param('say', 1, { min: 0, max: 1 }); // 1 logs each change of plan
 const dodge = param('dodge', 1, { min: 0, max: 1 }); // 1: its core keeps out of reach of the enemy lasers it has seen, where it can (see readBeams)
 const beamReach = param('beamReach', 330, { min: 0, max: 2000 }); // m: an enemy laser burns 300 m, and a little more for its own size
 const beamPad = param('beamPad', 6, { min: 0, max: 50 }); // m its core keeps off the edge of where an enemy laser can point
+const beamGate = param('beamGate', 0, { min: 0, max: 1 }); // 1: a ground enemy a pass over would take its core into its lasers' reach is rammed from the side, not bombed (see beamsOver)
 const beamOpen = param('beamOpen', 20, { min: 3, max: 100 }); // m out from an enemy laser within which its own robot's parts block the beam
 
 // Limits from the arena (titans v2, 2026-10): none in the open sandbox.
@@ -1001,7 +1002,7 @@ function measure(main) {
   }
   upY = upArms > 0 ? upY / upArms : 0; // how high its guns pointing up stand over its core, on average (see Gunnery)
   if (ws) readBeams(main, seen, ws);
-  else state.foeBeams = { id: main.id, list: [], at: time };
+  else state.foeBeams = { id: main.id, list: [], at: time, x: main.pos.x, y: main.pos.y };
   const f = faces(seen, cx, cy);
   state.shape = { L: cx - L, R: R - cx, B: cy - B, T: T - cy, low: low - cy, high: high - cy, hullLo: hullLo - cx, hullHi: hullHi - cx, topX: topX - cx, ground: low < 3, armored: armor > 0.08 * seen.length, faceL: f.L, faceR: f.R, base: baseTop - cy, keepTop: keepTop - cy, prof, profX: x0 - cx, arms, upArms, upY, beams };
   state.shapeAt = time;
@@ -1086,7 +1087,7 @@ function readBeams(main, seen, ws) {
   if (say > 0.5 && (!state.foeBeams || state.foeBeams.id !== main.id || state.foeBeams.list.length !== list.length)) {
     log('enemy lasers that can burn:', list.length, list.map((b) => `(${b.rx.toFixed(0)},${b.ry.toFixed(0)}) ` + b.open.map((o) => `${((o[0] * 180) / Math.PI).toFixed(0)}..${((o[1] * 180) / Math.PI).toFixed(0)}`).join(' ')).join(' '));
   }
-  state.foeBeams = { id: main.id, list, at: time };
+  state.foeBeams = { id: main.id, list, at: time, x: cx, y: cy };
 }
 
 // How many known enemy lasers could burn a core at (qx, qy), with the enemy's core at (tx, ty).
@@ -1109,11 +1110,23 @@ function beamsOn(qx, qy, tx, ty) {
   return n;
 }
 
+// Whether a bombing pass over a ground enemy (core at tx, ty, shape `sh`) would take its core into reach of the enemy's
+// known lasers (see readBeams). Then it is rammed from the side, under them: passing over a bastion's tower that way it
+// was held down against the end of its base, under its darts, for 90 s.
+function beamsOver(tx, ty, sh) {
+  const fb = state.foeBeams;
+  if (dodge < 0.5 || !sh || !fb || (fb.id !== state.mainId && state.mainId >= 0) || fb.list.length === 0) return false;
+  return beamsOn(tx, ty + Math.max(sh.high, 0) + bombGap + state.bottom, tx, ty) > 0;
+}
+
 // The height its core should take instead of `want` to keep out of the known enemy lasers' reach (see readBeams), or
-// null to keep `want`. `t` is where the enemy's core is (or was last seen).
+// null to keep `want`. `t` is where the enemy's core is (or was last seen). With no arena a main enemy hidden for
+// `forget` s is let go, but its lasers are where they were (a bastion in its jammers' bubble): they count, from where
+// it was last seen, until another enemy is scanned.
 function duck(x, vx, y, want, t, floor) {
   const fb = state.foeBeams;
-  if (!fb || fb.id !== state.mainId || fb.list.length === 0) return null;
+  if (!fb || (fb.id !== state.mainId && state.mainId >= 0) || fb.list.length === 0) return null;
+  if (fb.id !== state.mainId) t = fb;
   const xs = [x, x + 1.5 * vx, x + 3 * vx];
   const on = (h) => beamsOn(xs[0], h, t.x, t.y) + beamsOn(xs[1], h, t.x, t.y) + beamsOn(xs[2], h, t.x, t.y);
   const w = clamp(want, floor, ceiling);
@@ -2074,7 +2087,8 @@ function tick() {
     // enough to bump out, is rammed.
     const still = Math.hypot(target.vx, target.vy) < 4;
     // Only one with few guns pointing up (`bombGuns`): over a gun titan the floor is shot away (see measure).
-    const bombIt = bomb > 0.5 && shape && shape.ground && still && pushOut === 0 && !state.finish && shape.upArms <= bombGuns;
+    // Not where a pass over it would take its core into reach of the lasers it has seen (see beamsOver).
+    const bombIt = bomb > 0.5 && shape && shape.ground && still && pushOut === 0 && !state.finish && shape.upArms <= bombGuns && !(beamGate > 0.5 && beamsOver(target.x, target.y, shape));
     if (bombIt && state.misses >= giveUp) {
       state.misses = 0;
       state.dry = 0;
@@ -2224,9 +2238,9 @@ function tick() {
       const mid = (lo + hi) / 2;
       // A base that stays put (titans round 7): bombed where the sights touch it and where it was last seen.
       const sh = state.last && state.shape && state.shape.ground && Math.abs(state.last.x - mid) < 150 ? state.shape : null;
-      if (bomb > 0.5 && (sh || mass > shove || mass === 0)) {
+      const tx = sh ? state.last.x : mid;
+      if (bomb > 0.5 && (sh || mass > shove || mass === 0) && !(beamGate > 0.5 && beamsOver(tx, sh ? state.last.y : 0, sh))) {
         plan('bombing a hidden one');
-        const tx = sh ? state.last.x : mid;
         bombPass(tx, sh ? state.last.y : 0, sh, Math.min(lo, sh ? tx + sh.hullLo : lo), Math.max(hi, sh ? tx + sh.hullHi : hi), 0);
       } else {
       plan('ramming a hidden one from the side');
@@ -2249,6 +2263,11 @@ function tick() {
     // Finishing one that hid from the radar: it burns on where the core was last seen.
     plan('finishing: burning where its core was last seen');
     perchZap(state.last.x, state.last.y, state.shape, 0, 0, -1);
+  } else if (bomb > 0.5 && state.mainId >= 0 && state.last && state.shape && state.shape.ground && Math.hypot(state.last.vx, state.last.vy) < 4 && time - state.lostAt < seenKeep && beamGate > 0.5 && beamsOver(state.last.x, state.last.y, state.shape)) {
+    // The same, with a pass over it in reach of its lasers: rammed from the side where it was last seen, under them.
+    plan('ramming where it was last seen, under its lasers');
+    if (arena) limit = pushEdge;
+    fromSide({ x: state.last.x, y: state.last.y, vx: 0, vy: 0, ay: 0, m: state.last.m }, state.last.x >= 0 ? 1 : -1, Math.min(ceiling, 60 + state.bottom));
   } else if (bomb > 0.5 && state.mainId >= 0 && state.last && state.shape && state.shape.ground && Math.hypot(state.last.vx, state.last.vy) < 4 && time - state.lostAt < seenKeep) {
     // A base that hid from the radar (titans round 7, 2026-10, Logan): it has not gone anywhere. Round 6 searched for
     // one high up (where its floor guns reached nothing) and floated there, over a bastion's dart lane, until its
@@ -2419,6 +2438,10 @@ function tick() {
   if (!land && !state.escape && pushNone && Math.abs(wantVx - vx) > 6 && ramVy === null) wantH = Math.max(wantH, floor + leanUp);
   // Lasers (see readBeams): a height where its core would be in reach of a known enemy laser, now or in the next 3 s
   // at this speed, gives way to the nearest height in reach of fewer, if there is one. A ram's climb or dive counts.
+  if (main && state.foeBeams && main.id === state.foeBeams.id) {
+    state.foeBeams.x = main.pos.x;
+    state.foeBeams.y = main.pos.y;
+  }
   const ducked = dodge > 0.5 && !land && !state.righting && state.last ? duck(x, vx, y, ramVy !== null ? y + 1.5 * ramVy : wantH, target || state.last, floor) : null;
   if (ducked !== null) {
     wantH = ducked;
