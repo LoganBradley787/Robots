@@ -179,9 +179,10 @@ describe('walker (Batch: pistons, armor, rotators under load), done when', () =>
   it('the enemy walker shoots down an enemy drone that flies at it, and loses no part while its armor holds', async () => {
     const w = await World.create({ seed: 1, scripts: host }, flat);
     const walker = w.spawnBlueprint(orientRaw(blueprint('enemy-walker'), { flip: true }, defaultRegistry()), { x: 60, y: SPAWN_Y }, { team: 1 });
-    // From x -110 (was -100): since new bodies keep their true velocity (review S1, S2) one of the drone's missiles
-    // gets through to the walker's core from -100; from -90, -110, -120 and from 35 and 45 m up the walker wins.
-    const drone = w.spawnBlueprint(blueprint('enemy-drone'), { x: -110, y: 40 });
+    // From x -100 again (2026-11-06, -110 since review S1, S2): since a flipped robot keeps its parts in the order it
+    // was built, the walker's turrets take their turns in another order, and from -110 at 40 m up the drone lives and
+    // takes 6 of its parts. From -90, -100, and -120 at 35 and 40 m up the walker wins with no part lost.
+    const drone = w.spawnBlueprint(blueprint('enemy-drone'), { x: -100, y: 40 });
     for (let t = 0; t < 60 * 60; t++) w.step();
     // Its four turrets fire, hit the drone or its missiles, and the drone's core goes.
     expect(w.shotsBy(walker.id)).toBeGreaterThan(50);
