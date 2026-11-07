@@ -1100,6 +1100,7 @@ const shieldR = param('shieldR', 450, { min: 0, max: 2000 }); // m: an enemy cor
 const shieldMakes = param('shieldMakes', 8, { min: 0, max: 16 }); // plates it makes a half beat at most
 const shieldKeep = param('shieldKeep', 30, { min: 0, max: 600 }); // s a face stays shielded after it stopped being its front
 const shieldHeal = param('shieldHeal', 0.7, { min: 0, max: 1 }); // share of full under which a plate on that face is healed
+const farOn = param('far', 1, { min: 0, max: 1 }); // 1: plates off the face away from the enemy pay for holes in its front (see shield)
 const farCalm = param('farCalm', 15, { min: 0, max: 600 }); // s the face away from the enemy has not been its front before its plates pay for holes in the front
 const plateUse = param('plateUse', 0.5, { min: 0, max: 1 }); // share of full a plate made on a face under fire must have the juice to be healed to
 const loadOrders = param('loadOrders', 8, { min: 1, max: 16 }); // orders a half beat at most
@@ -1661,7 +1662,7 @@ function shield(gone, orders) {
       if (face !== faceKey && (short > 0 || time - (state.faceAt[face] ?? -1000) > shieldKeep)) old.push(p.id);
     }
     // The far face only once it has not been its front for `farCalm` s.
-    if (short > 0 && old.length < 16 && time - (state.faceAt[farFace] ?? -1000) > farCalm) {
+    if (farOn >= 1 && short > 0 && old.length < 16 && time - (state.faceAt[farFace] ?? -1000) > farCalm) {
       // The far face's outermost plates, by row.
       const far = new Map();
       for (const p of parts) {
