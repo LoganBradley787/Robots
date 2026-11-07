@@ -130,7 +130,7 @@ const zapCone = param('zapCone', 45, { min: 10, max: 50 }); // degrees off strai
 const zapIdle = param('zapIdle', 15, { min: 3, max: 120 }); // s at a perch with no beam landing and nothing breaking before it leaves off finishing
 const zapAway = param('zapAway', 45, { min: 5, max: 600 }); // s of what else it has (passes, rams) before it tries finishing again
 const roamUp = param('roamUp', 800, { min: 100, max: 100000 }); // m it never climbs past with no arena
-const roam = param('roam', 1800, { min: 100, max: 100000 }); // m from x 0 it keeps to with no arena: the stock worlds' ground ends at 2000, and searching on past it, it came down beyond the end and fell under the world (Logan, 2026-11-05)
+const roam = param('roam', 1800, { min: 100, max: 100000 }); // m from x 0 it keeps to with no arena when the world gives no `ground`: the stock worlds' ground ends at 2000, and searching on past it, it came down beyond the end and fell under the world (Logan, 2026-11-05)
 const zapEdge = param('zapEdge', 80, { min: 0, max: 500 }); // m: a flier closer than this to where its side would meet the edge is rammed, not finished
 const lidFall = param('lidFall', 0.6, { min: 0, max: 5 }); // s after a bay's lid is dropped before its laser is pushed out
 const zapKeep = param('zapKeep', 1.15, { min: 1, max: 3 }); // the lasers burn only while the energy left covers this many times hovering to the match's end
@@ -187,8 +187,10 @@ const beamGate = param('beamGate', 0, { min: 0, max: 1 }); // 1: a ground enemy 
 const beamOpen = param('beamOpen', 20, { min: 3, max: 100 }); // m out from an enemy laser within which its own robot's parts block the beam
 
 // Limits from the arena (titans v2, 2026-10): none in the open sandbox.
-const edge = arena ? arena.x - edgeGap : roam; // the core stays within this of the middle, m (`roam` with no arena: past the ground's end any dip below its level is a fall)
-const pushEdge = arena ? arena.x - pushGap : roam; // how far out its core may go while shoving
+// With no arena, where the ground ends (`ground`, 2026-11-06) in place of `roam`'s guess, when the world says.
+const groundEdge = ground ? ground.x - edgeGap : roam;
+const edge = arena ? arena.x - edgeGap : groundEdge; // the core stays within this of the middle, m (`roam` with no arena: past the ground's end any dip below its level is a fall)
+const pushEdge = arena ? arena.x - pushGap : groundEdge; // how far out its core may go while shoving
 const ceiling = arena ? arena.y - roofGap : roamUp; // the core never goes above this (`roamUp` with no arena: after a gutted Mirage rising 12 m/s it went up 12 km)
 
 let guns = null;
