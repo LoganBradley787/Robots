@@ -60,6 +60,7 @@ const spareReactors = param('spareReactors', 2, { min: 0, max: 24 }); // small r
 const minDense = param('minDense', 40, { min: 0, max: 200 }); // batteries it keeps when it sells them for the float (it has 119)
 const minDenseHard = param('minDenseHard', 10, { min: 0, max: 200 }); // and for the keep or the link
 const minReactors = param('minReactors', 8, { min: 0, max: 24 }); // small reactors it keeps when it sells them for the core
+const nearGone = param('nearGone', 0.35, { min: 0, max: 1 }); // share of health under which a plate near the core is sold for as the core
 const critR = param('critR', 3, { min: 0, max: 12 }); // cells round the core where a part lost or hurt is the core in danger
 const heldFor = param('heldFor', 10, { min: 0, max: 120 }); // s it does not offer again what `spare` turned down
 const needMax = param('needMax', 200, { min: 10, max: 2000 }); // juice of wants it sells for in one look
@@ -422,8 +423,11 @@ function think() {
     if (pay < 0.02) {
       if (urgent && need <= needMax) {
         need += q.heal;
+        // A plate near the core sells its energy and bays only when nearly gone: a blast is halved by a plate whatever
+        // its health, so a hurt one is still cover (the hurt test sold two bays at 87 s and 112 s for plates the darts
+        // had scratched).
         const c = cellOf(q.id);
-        level = Math.max(level, q.rank === 0 ? 2 : levelAt(c.x, c.y));
+        level = Math.max(level, q.rank === 0 || q.health < nearGone * q.maxHealth ? levelAt(c.x, c.y) : 1);
         if (why === '') why = 'healing';
       }
       continue;
