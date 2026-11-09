@@ -50,6 +50,7 @@ const quiet = param('quiet', 3, { min: 0, max: 30 }); // s since it lost a part 
 const keepR = param('keepR', 1, { min: 1, max: 6 }); // cells round the king's core that make its cover
 const reserve = param('reserve', 16, { min: 0, max: 100 }); // juice the king keeps for power and its cover: pods do not take it under this
 const kingLift = param('kingLift', 1.6, { min: 1, max: 4 }); // the king's lift over its weight under which propellers come back under fire (it has 2.77)
+const kingSide = param('kingSide', 0.7, { min: 0, max: 1 }); // share of a propeller side's start under which its propellers come back under fire
 const kingSell = param('kingSell', 2.0, { min: 1, max: 4 }); // and over which it sells propellers
 const kingDense = param('kingDense', 2, { min: 0, max: 4 }); // batteries the king keeps (it has 4)
 const shipDense = param('shipDense', 1, { min: 0, max: 3 }); // batteries a gunship keeps (it has 3; a laser burns only over 1000 J, the core holds 600)
@@ -183,8 +184,14 @@ function wants(gone, now) {
     for (const p of reach.filter((q) => state.cover.includes(q.id))) add(p, 'cover', true);
     const pods = reach.filter((q) => q.type === 'jammer').sort((a, b) => (state.ties[b.id] ? 1 : 0) - (state.ties[a.id] ? 1 : 0) || podOf(a.tags) - podOf(b.tags));
     for (const p of pods) add(p, 'pod', true);
-    const short = now.lift < kingLift * now.weight;
-    for (const p of reach.filter((q) => q.type === 'propeller' && (short || calm))) add(p, 'lift', short);
+    // Lift: short of `kingLift` times its weight, or a side under `kingSide` of what it had (one side's lift alone
+    // rolls it over: stripped of its left propellers by hand it had 1.9 times its weight and fell), the weaker first.
+    const lpShare = now.lp / Math.max(1, state.had.lp);
+    const rpShare = now.rp / Math.max(1, state.had.rp);
+    const short = now.lift < kingLift * now.weight || Math.min(lpShare, rpShare) < kingSide;
+    const weak = lpShare <= rpShare ? 'lp' : 'rp';
+    const props = reach.filter((q) => q.type === 'propeller' && (short || calm)).sort((a, b) => (sideOf(a.tags) === weak ? 0 : 1) - (sideOf(b.tags) === weak ? 0 : 1));
+    for (const p of props) add(p, 'lift', short);
     if (calm) for (const p of reach) if (p.type !== 'propeller' || now.lift < kingSell * now.weight) add(p, p.type, false);
     return list;
   }
