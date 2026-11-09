@@ -1,0 +1,483 @@
+// Repair of titan-woodpecker-rw: what it gives up and what it makes, in what order. The engine only takes orders (`scrap`,
+// `build`, `heal`): every decision is here, and the brain fights on whatever is left (it finds its bays, flares and
+// anchors by tag every tick, so a bay made again builds and lets go like the first). It looks twice a second and ends
+// each look with `sleep`; while a beam or a blast is on its keep or the floor beside it, every `siegeEvery` ticks.
+// Param `repair` 0 turns it all off.
+//
+// A roped base 181 cells long and three rows thick (plates on the ground, batteries and small reactors, frames on top),
+// a keep of 241 plates 19 wide and 13 tall over the core, which sits on the ground in the middle of the bottom row with
+// the radar and the radio beside it. The rack's darts and burners go in the first 20 s, and then what fights is twelve
+// bays at the two ends (six of darts, six of burners) and the energy for them. The flares on the end masts draw darts.
+// How Woodpecker-r dies against itself (seed 1, 195 s; seed 2, 108 s): not by the darts' well (its keep stays at 97
+// percent), but by beams. The enemy's burners stand off low on its side and burn along the thinnest line to the core,
+// which is along the bottom rows: the frames and batteries of the floor beside the keep go in a tenth of a second each,
+// the floor is cut through at the keep's edge, and a wing goes with half the bays, reactors and batteries (60 to 80 s
+// in, both sides). Then one burner burns six plates, two batteries and the radio along the bottom row into the core.
+// A plate takes a quarter of a beam (150 a second, 1.7 s for a whole one), and healing it costs a hundredth of a juice a
+// point: a plate kept healed under a beam costs 1.5 juice a second and never goes. Frames, batteries, the radio and the
+// core take a beam in full and go before a look can see them.
+//
+// What it makes, most wanted first:
+// 1. Its plates under fire: every plate of the keep and of the floor within `linkR` cells of it that has lost health is
+//    healed to full, the most hurt first. The core, the radar and the radio too.
+// 2. The keep: anything lost within it goes back, the nearest the core first (the bottom of a well), once its cell has
+//    lost nothing for `hot` s: a part made under a beam comes out at 1 percent and dies on the tick it lands.
+// 3. The link: lost floor within `linkR` of the keep, in calm regions, so the wings stay on.
+// 4. The bays and the way to them, in calm regions, within `bayBudget` a minute; standing ones healed when calm (a beam
+//    burns a bay in a quarter of a second, a heal under it is 200 juice a second).
+// 5. Small reactors, anchors, and the rest of the floor, with what is over the float.
+// What it sells, a job each, and never what `spare` says would cut it in two:
+// - Grips that hold nothing (rack darts and burners gone, flares let go) and the floor's bottom plates past `farR`
+//   cells from the core, the furthest first: they guard nothing.
+// - Batteries out of the keep while the pool is under `lowEnergy` (an empty battery is only its worth), down to
+//   `minDense`.
+// - For the keep, the link or the core's own: frames of the deck past `farR`, then batteries whatever their charge down
+//   to `minDenseHard`, then small reactors past `minReactors`, the furthest first, then the floor nearer in.
+
+const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
+const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks
+const siegeEvery = param('siegeEvery', 8, { min: 1, max: 30 }); // ticks between looks while its plates are being hurt
+const linkR = param('linkR', 24, { min: 0, max: 90 }); // cells either side of the keep whose floor is its link to the wings
+const farR = param('farR', 40, { min: 10, max: 90 }); // cells from the core past which the bottom plates guard nothing
+const hot = param('hot', 1.5, { min: 0, max: 30 }); // s since a cell lost a part before a part is made there again
+const quiet = param('quiet', 4, { min: 0, max: 30 }); // s since a region lost a part before it counts as calm
+const region = param('region', 6, { min: 1, max: 60 }); // cells to a side of a region
+const float = param('float', 30, { min: 0, max: 500 }); // juice it keeps in the tank ahead of need
+const plateAt = param('plateAt', 0.98, { min: 0, max: 1 }); // share of health under which a plate near the keep is healed
+const bayBudget = param('bayBudget', 200, { min: 0, max: 5000 }); // juice a minute it spends on bays, made and healed
+const routeMax = param('routeMax', 30, { min: 0, max: 500 }); // juice it pays on a way to a bay or a reactor
+const lowEnergy = param('lowEnergy', 0.15, { min: 0, max: 1 }); // pool share under which batteries are sold for the float
+const minDense = param('minDense', 40, { min: 0, max: 200 }); // batteries it keeps when it sells them for the float (it has 119)
+const minDenseHard = param('minDenseHard', 10, { min: 0, max: 200 }); // and for the keep or the link
+const minReactors = param('minReactors', 8, { min: 0, max: 24 }); // small reactors it keeps when it sells them last
+const heldFor = param('heldFor', 10, { min: 0, max: 120 }); // s it does not offer again what `spare` turned down
+const needMax = param('needMax', 200, { min: 10, max: 2000 }); // juice of wants it sells for in one look
+const debug = param('debug', 0, { min: 0, max: 1 }); // 1 logs what it spent on what, every minute
+
+// A part's cell, read off its id once.
+const CELLS = new Map();
+const cellOf = (id) => {
+  let c = CELLS.get(id);
+  if (c === undefined) {
+    const m = id.match(/@(-?\d+),(-?\d+)/);
+    c = { x: Number(m[1]), y: Number(m[2]) };
+    CELLS.set(id, c);
+  }
+  return c;
+};
+const key = (x, y) => x * 4096 + y;
+const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+// What a part sells for at full health (`own` and `lost` have the real figures).
+const WORTH = { armorplate: 5, densebattery: 3, fabbay: 100, smallreactor: 30, radar: 5, frame: 1, decoupler: 1, grapple: 1, radio: 1, core: 50 };
+const worth = (type) => WORTH[type] ?? 1;
+const createOf = (type) => worth(type) * 0.505;
+// What leaves the base: the rack's darts (`dN`) and burners (`uN`), and the flares (`fN`). Never made again: each was a
+// piece of its own, and a grip with nothing on it is only juice.
+const RIDER = /^(d|u|f)\d+$/;
+const GRIP = /^(g|ug|fg)(\d+)$/;
+
+// Worked out once at setup, from the robot as it was built.
+let BP = new Map(); // every part it had: id to { id, type, x, y, tags }
+let FLOOR = new Map(); // its floor (plates, batteries, frames, reactors, anchors) by cell, for the way to a bay
+let KEEP = null; // the keep's box: { x0, x1, y1 }
+let BAYS = []; // its bays
+let POWER = []; // small reactors, the furthest from the core first
+let ANCHORS = []; // grapples
+let GRIPS = []; // decouplers: { id, rider } where rider is the tag of what each held
+let BOTTOM = []; // bottom plates past `farR`, the furthest first
+let NEAR_BOTTOM = []; // the rest of the bottom plates out of the keep, the furthest first
+let DECK = []; // the deck's frames out of the link, the furthest first
+let DENSE = []; // batteries out of the keep, the furthest first
+
+function setup() {
+  const core = parts.find((p) => p.type === 'core' && !p.tags.some((t) => RIDER.test(t)));
+  state.core = core.id;
+  state.c = cellOf(core.id);
+  state.sold = {}; // what it gave up: not fire
+  state.due = {}; // what a scrap under way will bring
+  state.heat = {}; // region: when it last lost a part there
+  state.cellHeat = {}; // cell: when it last lost a part there
+  state.live = null; // the ids standing at the last look
+  state.blocked = {}; // part: when it last could not be made there
+  state.held = {}; // part: when `spare` last turned it down
+  state.bayJuice = []; // { t, juice }: what went to bays, for `bayBudget`
+  state.fresh = {}; // what it made, until it is healed to full
+  state.spent = {};
+  state.tellAt = 0;
+  state.last = '';
+  state.siege = false;
+  const all = parts.map((p) => ({ id: p.id, type: p.type, tags: p.tags })).concat((lost() ?? []).map((p) => ({ id: p.id, type: p.type, tags: p.tags })));
+  BP = new Map();
+  FLOOR = new Map();
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of all) {
+    const q = cellOf(p.id);
+    BP.set(p.id, { id: p.id, type: p.type, x: q.x, y: q.y, tags: p.tags });
+    if (p.tags.includes('keep')) {
+      x0 = Math.min(x0, q.x);
+      x1 = Math.max(x1, q.x);
+      y1 = Math.max(y1, q.y);
+    }
+  }
+  KEEP = { x0, x1, y1 };
+  // The floor: what is under the deck's top, rack and flares apart.
+  for (const b of BP.values()) if (b.y <= state.c.y + 2 && !b.tags.some((t) => RIDER.test(t))) FLOOR.set(key(b.x, b.y), b.id);
+  const far = (b) => Math.abs(b.x - state.c.x);
+  const byFar = (a, b) => far(b) - far(a) || a.y - b.y;
+  const list = [...BP.values()];
+  BAYS = list.filter((b) => b.type === 'fabbay').map((b) => b.id);
+  POWER = list.filter((b) => b.type === 'smallreactor').sort(byFar).map((b) => b.id);
+  ANCHORS = list.filter((b) => b.type === 'grapple').map((b) => b.id);
+  GRIPS = [];
+  for (const b of list) {
+    if (b.type !== 'decoupler') continue;
+    for (const t of b.tags) {
+      const m = t.match(GRIP);
+      if (m) GRIPS.push({ id: b.id, rider: (m[1] === 'g' ? 'd' : m[1] === 'ug' ? 'u' : 'f') + m[2], y: b.y });
+    }
+  }
+  // The flare masts' grips stand one on another: the top first, so each sale leaves the rest held.
+  GRIPS.sort((a, b) => b.y - a.y);
+  const bottomRow = state.c.y;
+  const out = (b) => !inKeep(b.x, b.y);
+  BOTTOM = list.filter((b) => b.type === 'armorplate' && b.y === bottomRow && out(b) && far(b) > farR).sort(byFar).map((b) => b.id);
+  NEAR_BOTTOM = list.filter((b) => b.type === 'armorplate' && b.y === bottomRow && out(b) && far(b) <= farR).sort(byFar).map((b) => b.id);
+  // Not the frames a bay stands on (its bottom row is 3 or 4 wide from its own cell).
+  const underBay = (x) => list.some((q) => q.type === 'fabbay' && x >= q.x - 1 && x <= q.x + 2);
+  DECK = list.filter((b) => b.type === 'frame' && b.y === bottomRow + 2 && out(b) && !inLink(b.x) && !underBay(b.x)).sort(byFar).map((b) => b.id);
+  DENSE = list.filter((b) => b.type === 'densebattery' && out(b) && !b.tags.some((t) => RIDER.test(t))).sort(byFar).map((b) => b.id);
+}
+
+const inKeep = (x, y) => x >= KEEP.x0 && x <= KEEP.x1 && y <= KEEP.y1;
+const inLink = (x) => x >= KEEP.x0 - linkR && x <= KEEP.x1 + linkR;
+const fromCore = (x, y) => Math.max(Math.abs(x - state.c.x), Math.abs(y - state.c.y));
+const regionOf = (x, y) => Math.floor(x / region) * 4096 + Math.floor(y / region);
+const calmFor = (x, y, s) => time - (state.heat[regionOf(x, y)] ?? -1000) > s;
+const calm = (x, y) => calmFor(x, y, quiet);
+const cool = (x, y) => time - (state.cellHeat[key(x, y)] ?? -1000) > hot;
+
+function bayRoom() {
+  while (state.bayJuice.length > 0 && time - state.bayJuice[0].t > 60) state.bayJuice.shift();
+  let spent = 0;
+  for (const e of state.bayJuice) spent += e.juice;
+  return bayBudget - spent;
+}
+
+function say(text) {
+  if (text === state.last) return;
+  state.last = text;
+  log(text);
+}
+
+/**
+ * The lost parts to make to reach a lost bay or reactor from the living robot, nearest the robot first, as ids, or
+ * null: through its lost floor to a cell the robot touches now (`rim`). A bay stands on the three cells under it (four
+ * for a burner bay's wider cup: its own cells say), a reactor on any side.
+ */
+function route(b, live, rim) {
+  if (rim.has(b.id)) return [b.id];
+  const start = b.type === 'fabbay' ? [[b.x - 1, b.y - 1], [b.x, b.y - 1], [b.x + 1, b.y - 1], [b.x + 2, b.y - 1]] : SIDES.map(([dx, dy]) => [b.x + dx, b.y + dy]);
+  const from = new Map();
+  const queue = [];
+  const step = (x, y, prev) => {
+    const id = FLOOR.get(key(x, y));
+    if (id === undefined || live.has(id) || from.has(id)) return;
+    from.set(id, prev);
+    queue.push(id);
+  };
+  for (const [x, y] of start) step(x, y, null);
+  for (let i = 0; i < queue.length && i < 200; i++) {
+    const id = queue[i];
+    if (rim.has(id)) {
+      const path = [];
+      for (let q = id; q !== null; q = from.get(q)) path.push(q);
+      path.push(b.id);
+      return path;
+    }
+    const q = BP.get(id);
+    for (const [dx, dy] of SIDES) step(q.x + dx, q.y + dy, id);
+  }
+  return null;
+}
+
+/** What the look wants made, most wanted first: `{ id, cost, why, hard, bay }`. `rim`: the lost parts it touches. */
+function wants(rim, live, power) {
+  const list = [];
+  const open = new Set();
+  const add = (id, why, hard, bay) => {
+    if (open.has(id) || time - (state.blocked[id] ?? -1000) < 5) return;
+    const p = rim.get(id);
+    if (!p) return;
+    open.add(id);
+    list.push({ id, cost: p.create, why, hard, bay: bay === true });
+  };
+  const reach = [];
+  for (const p of rim.values()) if (!p.tags.some((t) => RIDER.test(t)) && p.type !== 'decoupler' && p.type !== 'flare') reach.push(p);
+  const near = (p) => fromCore(p.x, p.y);
+  // 1: the keep, the nearest the core first, once its cell has cooled.
+  for (const p of reach.filter((q) => inKeep(q.x, q.y) && cool(q.x, q.y)).sort((a, b) => near(a) - near(b))) add(p.id, 'keep', true);
+  // 2: the link, the nearest the keep first.
+  for (const p of reach.filter((q) => !inKeep(q.x, q.y) && inLink(q.x) && q.y <= state.c.y + 2 && calm(q.x, q.y)).sort((a, b) => near(a) - near(b))) add(p.id, 'link', true);
+  // 3: bays, in calm regions, the nearest the core first, one way a look.
+  const lostKit = (ids) => ids.map((id) => BP.get(id)).filter((b) => !live.has(b.id) && !state.sold[b.id]);
+  let ways = 0;
+  for (const b of lostKit(BAYS).filter((q) => calm(q.x, q.y)).sort((a, b) => near(a) - near(b))) {
+    const path = route(b, live, rim);
+    if (!path) continue;
+    if (path.length > 1) {
+      if ((path.length - 1) * createOf('frame') * 3 > routeMax || ways > 0) continue;
+      ways++;
+    }
+    add(path[0], path.length > 1 ? 'way to bay' : 'bay', false, true);
+  }
+  // 4: power, the nearest the core first; sold for while fewer than `minReactors` stand.
+  for (const b of lostKit(POWER).filter((q) => calm(q.x, q.y)).sort((a, b) => near(a) - near(b))) {
+    const path = route(b, live, rim);
+    if (path && (path.length - 1) * createOf('armorplate') <= routeMax) add(path[0], path.length > 1 ? 'way to reactor' : 'reactor', power < minReactors);
+  }
+  // 5: anchors and the rest of the floor, calm.
+  for (const p of reach.filter((q) => q.type === 'grapple' && calm(q.x, q.y))) add(p.id, 'anchor', false);
+  for (const p of reach.filter((q) => q.y <= state.c.y + 2 && calm(q.x, q.y)).sort((a, b) => near(a) - near(b))) add(p.id, 'floor', false);
+  return list;
+}
+
+/**
+ * What it gives up for `short` juice, best first, at most `most` of them, for `think` to pick from (`spare` keeps what
+ * would cut it in two). `hard`: for the keep or the link it goes further down the list.
+ */
+function offers(short, hard, busy, live, energy, most) {
+  const out = [];
+  let got = 0;
+  const ok = (id) => live.has(id) && !busy.has(id) && !state.sold[id] && !(time - (state.held[id] ?? -1000) < heldFor);
+  const take = (id, gives) => {
+    out.push({ id, gives });
+    got += gives;
+  };
+  // Grips that hold nothing: what they held is gone from the robot.
+  const riders = new Set();
+  for (const p of parts) for (const t of p.tags) if (RIDER.test(t)) riders.add(t);
+  for (const g of GRIPS) {
+    if (out.length >= most) return out;
+    if (!riders.has(g.rider) && ok(g.id)) take(g.id, 1);
+  }
+  for (const id of BOTTOM) {
+    if (out.length >= most) return out;
+    if (ok(id)) take(id, 5);
+  }
+  const dense = (floor) => {
+    let n = -floor;
+    for (const id of DENSE) if (live.has(id) && !state.sold[id]) n++;
+    for (const id of DENSE) {
+      if (out.length >= most || n <= 0) break;
+      if (!ok(id) || out.some((s) => s.id === id)) continue;
+      take(id, 3);
+      n--;
+    }
+  };
+  if (energy < lowEnergy) dense(minDense);
+  if (!hard || got >= short) return out;
+  for (const id of DECK) {
+    if (out.length >= most) return out;
+    if (ok(id)) take(id, 1);
+  }
+  dense(minDenseHard);
+  if (got >= short) return out;
+  let n = 0;
+  for (const id of POWER) if (live.has(id) && !state.sold[id]) n++;
+  for (const id of POWER) {
+    if (out.length >= most || n <= minReactors) break;
+    if (!ok(id)) continue;
+    take(id, 30);
+    n--;
+  }
+  for (const id of NEAR_BOTTOM) {
+    if (out.length >= most) break;
+    const b = BP.get(id);
+    if (inLink(b.x)) break;
+    if (ok(id)) take(id, 5);
+  }
+  return out;
+}
+
+function think() {
+  // What stands now, and what went since the last look that it did not sell: fire, by region and by cell.
+  const live = new Set();
+  let power = 0;
+  let corePart = null;
+  for (const p of parts) {
+    live.add(p.id);
+    if (p.type === 'smallreactor') power++;
+    else if (p.id === state.core) corePart = p;
+  }
+  if (!corePart) return;
+  if (state.live) {
+    for (const id of state.live) {
+      if (live.has(id) || state.sold[id]) continue;
+      const b = BP.get(id);
+      if (!b) continue;
+      state.heat[regionOf(b.x, b.y)] = time;
+      state.cellHeat[key(b.x, b.y)] = time;
+      if (inKeep(b.x, b.y) || (inLink(b.x) && b.y <= state.c.y + 2)) state.hurtAt = time;
+    }
+  }
+  state.live = live;
+  const rim = new Map();
+  for (const p of lost({ touching: true }) ?? []) if (!state.sold[p.id]) rim.set(p.id, p);
+  const work = jobs();
+  let money = tank();
+  for (const j of work.jobs) if (j.kind === 'scrap') money += state.due[j.part] ?? 0;
+  const busy = new Set(work.jobs.map((j) => j.part));
+  let free = work.free;
+  const wish = wants(rim, live, power).filter((w) => !busy.has(w.id));
+  const made = {};
+  let need = 0;
+  let hard = false;
+  let why = '';
+  const make = (list) => {
+    for (const w of list) {
+      if (free > 0 && money >= w.cost) {
+        if (w.bay && bayRoom() < w.cost) continue;
+        const done = build(w.id);
+        if (done.ok) {
+          if (w.bay) state.bayJuice.push({ t: time, juice: w.cost });
+          state.fresh[w.id] = true;
+          state.spent[w.why] = (state.spent[w.why] ?? 0) + w.cost;
+          money -= w.cost;
+          free--;
+          made[w.why] = (made[w.why] ?? 0) + 1;
+        } else if (done.why === 'too many orders this tick') return;
+        else if (done.why !== 'busy' && done.why !== 'tank short') state.blocked[w.id] = time;
+        continue;
+      }
+      if (money < w.cost && free > 0) {
+        need += w.cost;
+        hard = hard || w.hard;
+        if (why === '') why = w.why;
+        if (need > needMax) return;
+      }
+    }
+  };
+  // Heals first: a plate under a beam goes in 1.7 s, and what is lost waits for its cell to cool anyway.
+  // Two scans: the parts nearest the core (the keep and the floor of the link), and its kit with what it made.
+  const heals = [];
+  const round = own({ near: corePart.pos, most: 260 + 6 * linkR + 60 }) ?? [];
+  const listed = new Set();
+  let hurt = 0;
+  for (const q of round) {
+    const c = cellOf(q.id);
+    const b = BP.get(q.id);
+    if (b && b.tags.some((t) => RIDER.test(t))) continue;
+    const keep = inKeep(c.x, c.y);
+    if (!keep && !(inLink(c.x) && c.y <= state.c.y + 2)) continue;
+    if (q.health >= plateAt * q.maxHealth && !(q.id === state.core && q.health < q.maxHealth)) continue;
+    if (q.type !== 'armorplate' && q.id !== state.core && q.type !== 'radar' && q.type !== 'radio' && !state.fresh[q.id]) continue;
+    const share = q.health / q.maxHealth;
+    q.rank = q.id === state.core || q.type === 'radar' || q.type === 'radio' ? 0 : share < 0.6 ? 1 : keep ? 2 : 3;
+    heals.push(q);
+    listed.add(q.id);
+    if (q.type === 'armorplate' && share < 0.9) hurt++;
+  }
+  const fresh = Object.keys(state.fresh).filter((id) => !listed.has(id)).slice(0, 60);
+  const kit = own({ of: fresh.concat(['fabbay', 'smallreactor', 'grapple']) }) ?? [];
+  const alive = new Set(kit.map((q) => q.id));
+  for (const q of round) alive.add(q.id);
+  for (const id of Object.keys(state.fresh)) if (!alive.has(id) && !busy.has(id) && !live.has(id)) delete state.fresh[id];
+  for (const q of round) if (state.fresh[q.id] && q.health >= q.maxHealth) delete state.fresh[q.id];
+  for (const q of kit) {
+    if (q.health >= q.maxHealth) {
+      delete state.fresh[q.id];
+      continue;
+    }
+    if (listed.has(q.id)) continue;
+    const c = cellOf(q.id);
+    // A bay or a reactor under fire is left alone: a beam burns a bay in a quarter of a second, and healing it under one
+    // costs 200 juice a second.
+    if (q.type === 'fabbay' || q.type === 'smallreactor') {
+      if (!calm(c.x, c.y)) continue;
+      q.rank = q.type === 'fabbay' ? 4 : 5;
+    } else q.rank = 5;
+    heals.push(q);
+  }
+  heals.sort((a, b) => a.rank - b.rank || a.health / a.maxHealth - b.health / b.maxHealth);
+  let healed = 0;
+  for (const q of heals) {
+    if (free <= 0) break;
+    if (busy.has(q.id)) continue;
+    const urgent = q.rank <= 3;
+    const bay = q.type === 'fabbay';
+    let pay = Math.min(q.heal, urgent ? money : money - float);
+    if (bay) pay = Math.min(pay, bayRoom());
+    if (pay < 0.02) {
+      if (urgent && need <= needMax) {
+        need += q.heal;
+        hard = true;
+        if (why === '') why = 'healing';
+      }
+      continue;
+    }
+    const share = q.health / q.maxHealth;
+    const done = heal(q.id, share + ((1 - share) * pay) / Math.max(q.heal, 1e-6));
+    if (done.ok) {
+      if (bay) state.bayJuice.push({ t: time, juice: pay });
+      const what = 'heal ' + q.type;
+      state.spent[what] = (state.spent[what] ?? 0) + pay;
+      money -= pay;
+      free--;
+      healed++;
+      busy.add(q.id);
+    } else if (done.why === 'too many orders this tick') break;
+  }
+  if (healed > 0) made.healed = healed;
+  make(wish.filter((w) => w.hard));
+  if (money > float) make(wish.filter((w) => !w.hard));
+  const energy = self.energy.capacity > 0 ? self.energy.stored / self.energy.capacity : 0;
+  const short = need + float - money;
+  if (short > 0 && free > 0) {
+    // `spare` walks the whole robot for each part it is asked about: three for each job free.
+    const offer = offers(short, hard, busy, live, energy, Math.min(200, 3 * free + 6));
+    const asked = offer.length > 0 ? spare(offer.map((s) => s.id)) : [];
+    const may = new Set(asked ?? []);
+    if (asked) for (const s of offer) if (!may.has(s.id)) state.held[s.id] = time;
+    let got = 0;
+    let n = 0;
+    for (const s of offer) {
+      if (free <= 0 || got >= short) break;
+      if (!may.has(s.id)) continue;
+      const done = scrap(s.id);
+      if (done.ok) {
+        state.sold[s.id] = true;
+        state.due[s.id] = s.gives;
+        got += s.gives;
+        free--;
+        n++;
+      } else if (done.why === 'too many orders this tick') break;
+    }
+    if (n > 0 && (hard || debug)) log(`sell ${n} for ${why || 'the float'}: need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
+  }
+  if (debug && time >= state.tellAt) {
+    state.tellAt = time + 60;
+    log(`spent: ${Object.keys(state.spent).map((k) => `${k} ${state.spent[k].toFixed(0)}`).join(', ')}`);
+  }
+  const list = Object.keys(made).map((k) => `${k} ${made[k]}`).join(', ');
+  if (list !== '' && debug) say(`made ${list}: tank ${money.toFixed(1)}, ${rim.size} lost at its edge`);
+  // Its plates hurt, or a part of the keep or the link lost lately: it looks again sooner.
+  state.siege = hurt > 0 || time - (state.hurtAt ?? -1000) < quiet || wish.some((w) => w.why === 'keep');
+}
+
+function tick() {
+  // Its first look waits for a tick of the beat its builds land on (every 30 ticks) away from the landing, so a look and
+  // a landing never fall on the same tick; which tick is its own draw (`random` is seeded per robot).
+  if (!state.onBeat) {
+    state.onBeat = true;
+    const at = 3 + Math.floor(random() * 12);
+    const wait = (at - (Math.round(time * 60) % 30) + 30) % 30;
+    if (wait > 1) {
+      sleep(wait - 1);
+      return;
+    }
+  }
+  if (repairOn >= 1) think();
+  sleep((state.siege ? Math.min(every, siegeEvery) : every) - 1);
+}
