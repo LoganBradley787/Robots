@@ -63,6 +63,8 @@ const lineUp = param('lineUp', 60, { min: 10, max: 90 }); // m/s at most while l
 const sat = param('sat', 60, { min: 10, max: 150 }); // m/s of speed change in the target past which a harder hit breaks hardly more
 const maxRun = param('maxRun', 800, { min: 40, max: 2000 }); // m of run-up at most, before a still target (less the faster it goes)
 const breakOff = param('breakOff', 0.8, { min: 0.2, max: 10 }); // s pressed into it, going nowhere, before it backs off
+const glued = param('glued', 3, { min: 0, max: 60 }); // Nano: s a peer keeps up with it close behind as it backs off before it turns and meets it (0: never)
+const gluedR = param('gluedR', 40, { min: 0, max: 300 }); // Nano: m past touching that counts as close behind
 const heavy = param('heavy', 1.3, { min: 0.1, max: 5 }); // an enemy over this share of its own mass is not rammed
 const roofGap = param('roofGap', 25, { min: 5, max: 200 }); // m the core keeps under the arena's ceiling
 const reserve = param('reserve', 0.05, { min: 0, max: 0.5 }); // share of energy kept for landing
@@ -1602,6 +1604,19 @@ function tick() {
         passed = true;
       }
     } else state.stallAt = time;
+    // Nano: backing off from a peer that keeps up with it close behind (round 4, seed 5 against rw: rw followed 77 m
+    // core to core for 80 s at 80 m/s, its wall guns firing into this one's back, where no gun was left): the run-up
+    // never comes, so it turns and meets it now.
+    if (glued > 0 && state.backing && isPeer && dx * state.dir < 0 && Math.abs(dx) < near + gluedR && Math.abs(vx - t.vx) < 8) {
+      if (state.gluedAt === undefined) state.gluedAt = time;
+      else if (time - state.gluedAt > glued) {
+        state.dir = -state.dir;
+        state.backing = false;
+        state.wayAt = time;
+        state.gluedAt = undefined;
+        if (say > 0.5) log('glued: it keeps up close behind, it turns and meets it');
+      }
+    } else state.gluedAt = undefined;
     const overTop = prefer !== 0 && state.dir !== prefer && over !== null && !state.backing;
     if (dx * state.dir < 0) {
       // Going away for the run-up: as fast as still stops it (on the push boosters alone) at the run-up's end, so it
