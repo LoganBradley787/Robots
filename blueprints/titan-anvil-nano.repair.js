@@ -2218,17 +2218,24 @@ function clearLine(i, spec) {
   if (spec.part !== 'cannon') return true;
   const side = i.side ?? 0;
   const ids = [];
+  // Between its hull and the cannon's far end, in its two rows or the one either side.
+  const inLine = (c) => Math.abs(c.y - spec.y) <= 1 && (c.x - spec.x) * side <= 0 && Math.abs(c.x - spec.x) <= 6;
   for (const p of parts) {
     if (p.type !== 'gun' || state.sold[p.id]) continue;
-    const c = cellOf(p.id);
-    // Between its hull and the cannon's far end, in its two rows or the one either side.
-    if (Math.abs(c.y - spec.y) > 1 || (c.x - spec.x) * side > 0 || Math.abs(c.x - spec.x) > 6) continue;
-    ids.push(p.id);
+    if (inLine(cellOf(p.id))) ids.push(p.id);
   }
-  if (ids.length === 0) return true;
+  // Guns already lost there are held off too, as if sold: its repair makes the guns toward the enemy again under fire
+  // (see wants), and those in this line shot 7 cannons dead as they landed in ten duels.
+  const gone = (lost({ of: 'gun' }) ?? []).filter((p) => !state.sold[p.id] && inLine(p));
+  if (ids.length === 0 && gone.length === 0) return true;
   if (armWhy() !== '') return false;
   const held = ((state.gunsFor ??= {})[i.inst] ??= { ids: [], had: false, at: time });
   held.at = time;
+  for (const p of gone) {
+    state.sold[p.id] = true;
+    held.ids.push(p.id);
+  }
+  if (ids.length === 0) return true;
   for (const id of ids) {
     if (!scrap(id).ok) continue;
     state.sold[id] = true;
