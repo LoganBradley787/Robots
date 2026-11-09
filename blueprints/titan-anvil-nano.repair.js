@@ -1060,6 +1060,7 @@ const cannonR = param('cannonR', 1500, { min: 50, max: 3000 }); // m: when this 
 const bombLow = param('bombLow', 40, { min: 0, max: 250 }); // m: an enemy core this low, going under `bombSlow` m/s, is bombed
 const bombSlow = param('bombSlow', 4, { min: 0, max: 100 }); // m/s
 const bombUp = param('bombUp', 20, { min: 0, max: 1000 }); // guns and lasers pointing up on it past which it is raked, not bombed (the pilot's `bombGuns`)
+const laserUp = param('laserUp', 5, { min: 1, max: 100 }); // guns a laser pointing up counts as for that (the pilot's `laserUp`)
 const armR = param('armR', 150, { min: 0, max: 2000 }); // m: no weapon is started with the enemy this near
 const armTime = param('armTime', 8, { min: 0, max: 60 }); // s from contact under which no weapon is started (made, healed a little, a cannon charged)
 const sideFor = param('sideFor', 6, { min: 0, max: 60 }); // s an enemy is on the other side before the cannon moves to that end
@@ -1460,7 +1461,9 @@ function callsNow() {
     if (list) {
       w.id = main.id;
       w.at = time;
-      w.up = list.filter((p) => p.acts !== undefined && Math.sin(p.acts) > 0.5).length;
+      // A laser not pointing down counts as `laserUp` guns, as in the pilot's rule (a bastion's six beams burnt its core
+      // out from below).
+      w.up = list.filter((p) => p.acts !== undefined && Math.sin(p.acts) > (p.type === 'laser' ? -0.5 : 0.5)).reduce((n, p) => n + (p.type === 'laser' ? laserUp : 1), 0);
       w.lasers = list.filter((p) => p.type === 'laser').length;
     }
   }

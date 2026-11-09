@@ -121,6 +121,7 @@ const bombSpeed = param('bombSpeed', 14, { min: 4, max: 60 }); // m/s over the t
 const bombGap = param('bombGap', 7, { min: 2, max: 60 }); // m its floor guns keep over the tallest part under it on a pass
 const bombOver = param('bombOver', 25, { min: 0, max: 300 }); // m past the target's end before it turns for the next pass
 const bombGuns = param('bombGuns', 20, { min: 0, max: 1000 }); // a ground enemy with more guns and lasers pointing up than this is rammed, not bombed
+const laserUp = param('laserUp', 5, { min: 1, max: 100 }); // Nano: guns a laser not pointing down counts as for that
 const seenKeep = param('seenKeep', 60, { min: 15, max: 600 }); // s of bombing where it was last seen, with nothing touching it, before it searches instead
 const bombDry = param('bombDry', 2, { min: 1, max: 20 }); // passes in a row that break fewer than `hitParts` before it rams instead
 const jam = param('jam', 1, { min: 0, max: 1 }); // 1: lights jammer pods on the way in to an armed enemy and on the way out (see Jammers)
@@ -192,6 +193,7 @@ const nano = param('nano', 0, { min: 0, max: 1 });
 const blind = param('blind', 1, { min: 0, max: 1 }); // Nano: 1, every face fires while it is in a fight (see volleyFaces)
 const stand = param('stand', 1, { min: 0, max: 1 }); // Nano: 1, stands off with its wall cannon and lasers on the enemy before it rams (see standOff)
 const standR = param('standR', 220, { min: 50, max: 600 }); // m off the main enemy it holds (cannon reach 250, laser 300)
+const beamOut = param('beamOut', 320, { min: 0, max: 1000 }); // m off the nearest laser of a ground base it holds at least (a laser reaches 300)
 const blindKeep = param('blindKeep', 20, { min: 0, max: 120 }); // s since the main enemy was last seen that still counts as a fight
 const blindR = param('blindR', 700, { min: 0, max: 3000 }); // m from where it was last seen
 
@@ -793,7 +795,16 @@ function standOff(t, x, edge, floor) {
   state.standing = true;
   // On the side its guns face: the enemy that way from it, `standR` off, level with it.
   const s = side !== 0 ? Math.sign(side) : Math.sign(t.x - x) || 1;
-  const goalX = clamp(t.x - s * standR, -edge, edge);
+  // A base on the ground with lasers: out of their reach, from the one nearest it (a bastion's turrets fire within
+  // 280 m and stand up to 50 m out from its core: 220 m from the core it was burnt from below, 25 s in).
+  let r = standR;
+  const sh = state.shape;
+  if (sh && sh.ground && sh.beams.length > 0) {
+    let out = 0;
+    for (const b of sh.beams) out = Math.max(out, -s * b.rx);
+    r = Math.max(r, out + beamOut);
+  }
+  const goalX = clamp(t.x - s * r, -edge, edge);
   // Backing off as fast as it can when the enemy closes (it rams at 100 m/s and more): what keeps the distance.
   state.standVx = clamp(t.vx + 0.8 * (goalX - x), -vmax, vmax);
   state.standH = Math.max(floor + 15, Math.min(ceiling, t.y));
@@ -1068,19 +1079,30 @@ function measure(main) {
   const ws = arms > 0 ? scan(main.id, { of: ['gun', 'laser', 'cannon', 'lance'], acts: true }) : null;
   let upArms = 0;
   let upY = 0;
+  // Nano: what a bombing pass faces, a laser counted as `laserUp` guns. Bombed from 37 m over it, a bastion's six beams
+  // burnt through the plates under its core in 2 s and took the core with 97 percent of its parts on (nano and rw
+  // alike, 25 s in, seed 1 on the left; rw on the right too).
+  let upWeight = 0;
+  let upBeams = 0; // its lasers not pointing down
   const beams = []; // its lasers, from its core (see rake)
   if (ws) {
     for (const p of ws) {
       if (p.type === 'laser') beams.push({ rx: p.pos.x - cx, ry: p.pos.y - cy });
+      // A turret's laser swings up in a moment: it counts unless it points down (an Anvil's pop-out lasers do).
+      if (p.type === 'laser' && Math.sin(p.acts) > -0.5) {
+        upWeight += laserUp;
+        upBeams++;
+      }
       if (Math.sin(p.acts) > 0.2) {
         upArms++;
+        if (p.type !== 'laser') upWeight++;
         upY += p.pos.y - cy;
       }
     }
   }
   upY = upArms > 0 ? upY / upArms : 0; // how high its guns pointing up stand over its core, on average (see Gunnery)
   const f = faces(seen, cx, cy);
-  state.shape = { L: cx - L, R: R - cx, B: cy - B, T: T - cy, low: low - cy, high: high - cy, hullLo: hullLo - cx, hullHi: hullHi - cx, topX: topX - cx, ground: low < 3, armored: armor > 0.08 * seen.length, faceL: f.L, faceR: f.R, base: baseTop - cy, keepTop: keepTop - cy, prof, profX: x0 - cx, arms, upArms, upY, beams };
+  state.shape = { L: cx - L, R: R - cx, B: cy - B, T: T - cy, low: low - cy, high: high - cy, hullLo: hullLo - cx, hullHi: hullHi - cx, topX: topX - cx, ground: low < 3, armored: armor > 0.08 * seen.length, faceL: f.L, faceR: f.R, base: baseTop - cy, keepTop: keepTop - cy, prof, profX: x0 - cx, arms, upArms, upWeight, upBeams, upY, beams };
   state.shapeAt = time;
   // The most guns, lasers and bays it was seen with (see Finishing).
   if (state.armsId !== main.id) {
@@ -2082,7 +2104,7 @@ function tick() {
     // enough to bump out, is rammed.
     const still = Math.hypot(target.vx, target.vy) < 4;
     // Only one with few guns pointing up (`bombGuns`): over a gun titan the floor is shot away (see measure).
-    const bombIt = bomb > 0.5 && shape && shape.ground && still && pushOut === 0 && !state.finish && shape.upArms <= bombGuns;
+    const bombIt = bomb > 0.5 && shape && shape.ground && still && pushOut === 0 && !state.finish && shape.upWeight <= bombGuns;
     if (bombIt && state.misses >= giveUp) {
       state.misses = 0;
       state.dry = 0;
@@ -2109,7 +2131,7 @@ function tick() {
     // Gunnery: see rake.
     // Without a fresh scan (lost from the radar a moment), it goes on raking with the last one.
     const rakeSh = shape || (state.rakeId === state.mainId ? state.shape : null);
-    const raking = gunnery > 0.5 && !finishing && rakeSh && rakeSh.ground && target.m > gunMass * m && rakeSh.upArms > bombGuns;
+    const raking = gunnery > 0.5 && !finishing && rakeSh && rakeSh.ground && target.m > gunMass * m && rakeSh.upWeight > bombGuns;
     if (shape || !raking) state.rakeId = raking ? state.mainId : -1;
     if (raking) {
       // How long since it last moved, and what it broke in that time: under `rakeParts` in `rakeDry` s is dry.
@@ -2240,7 +2262,17 @@ function tick() {
       const mid = (lo + hi) / 2;
       // A base that stays put (titans round 7): bombed where the sights touch it and where it was last seen.
       const sh = state.last && state.shape && state.shape.ground && Math.abs(state.last.x - mid) < 150 ? state.shape : null;
-      if (bomb > 0.5 && (sh || mass > shove || mass === 0)) {
+      // Nano: one whose lasers alone (each as `laserUp` guns) were more than `bombGuns` when last seen is never bombed
+      // hidden either: with its wall weapons on it stands off from where it was last seen, else rams it from the side.
+      // A bastion lit its jammer pods 6 s in, and over it the bombing pass took the core 20 s later (seed 1). Lasers
+      // only: a hidden Anvil on the ground with its roof guns up was bombed as before (stood off from, a win against
+      // Anvil-r became a draw).
+      const armed = !!sh && laserUp * sh.upBeams > bombGuns;
+      if (armed && standOff({ x: state.last.x, y: state.last.y, vx: 0, vy: 0 }, x, edge, floor)) {
+        plan('standing off a hidden one: its cannon and lasers on it');
+        wantVx = state.standVx;
+        wantH = state.standH;
+      } else if (bomb > 0.5 && !armed && (sh || mass > shove || mass === 0)) {
         plan('bombing a hidden one');
         const tx = sh ? state.last.x : mid;
         bombPass(tx, sh ? state.last.y : 0, sh, Math.min(lo, sh ? tx + sh.hullLo : lo), Math.max(hi, sh ? tx + sh.hullHi : hi), 0);
@@ -2265,7 +2297,12 @@ function tick() {
     // Finishing one that hid from the radar: it burns on where the core was last seen.
     plan('finishing: burning where its core was last seen');
     perchZap(state.last.x, state.last.y, state.shape, 0, 0, -1);
-  } else if (bomb > 0.5 && state.mainId >= 0 && state.last && state.shape && state.shape.ground && Math.hypot(state.last.vx, state.last.vy) < 4 && time - state.lostAt < seenKeep) {
+  } else if (state.mainId >= 0 && state.last && state.shape && state.shape.ground && laserUp * state.shape.upBeams > bombGuns && standOff({ x: state.last.x, y: state.last.y, vx: 0, vy: 0 }, x, edge, floor)) {
+    // Nano: a base too armed to bomb (see the bombing below), hidden: its wall weapons on it from where it was last seen.
+    plan('standing off where it was last seen: its cannon and lasers on it');
+    wantVx = state.standVx;
+    wantH = state.standH;
+  } else if (bomb > 0.5 && state.mainId >= 0 && state.last && state.shape && state.shape.ground && laserUp * state.shape.upBeams <= bombGuns && Math.hypot(state.last.vx, state.last.vy) < 4 && time - state.lostAt < seenKeep) {
     // A base that hid from the radar (titans round 7, 2026-10, Logan): it has not gone anywhere. Round 6 searched for
     // one high up (where its floor guns reached nothing) and floated there, over a bastion's dart lane, until its
     // core went. Now it goes on bombing where the base was last seen, every floor gun firing over it. Touching
