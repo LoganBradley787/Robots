@@ -65,7 +65,8 @@ const siegeEvery = param('siegeEvery', 10, { min: 1, max: 30 }); // ticks betwee
 const siegeFor = param('siegeFor', 3, { min: 0, max: 30 }); // s after the keep last lost a part that it is being dug
 const safe = param('safe', 1.2, { min: 1, max: 3 }); // times its weight in lift held level: under this, propellers are a hard want
 const evenAt = param('evenAt', 0.04, { min: 0, max: 1 }); // share of its lift that holding level may waste before the short side is a hard want
-const fightBays = param('fightBays', 1, { min: 0, max: 14 }); // dart bays under which a lost one is a hard want
+const fightBays = param('fightBays', 10, { min: 0, max: 14 }); // dart bays under which a lost one is a hard want
+const bayReactors = param('bayReactors', 3, { min: 0, max: 5 }); // reactors it keeps when it sells for a dart bay
 const wanted = param('wanted', 1.35, { min: 1, max: 3 }); // times its weight: under this it makes propellers in calm regions
 const bayMend = param('bayMend', 0.5, { min: 0, max: 1 }); // share of health under which a bay in a calm region is healed
 const routeMax = param('routeMax', 12, { min: 0, max: 200 }); // juice it pays on a way to a bay or a radar
@@ -271,11 +272,11 @@ function wants(gone, l) {
  * Each scrap is a job, and a job made a part of the keep instead: a battery brings 3, a propeller 1, a reactor 150 (a
  * draft that sold batteries and propellers for the keep made 6 parts a look where it had 10 jobs, and starved).
  */
-function sell(tier, falling, l, calmNow, fight) {
+function sell(tier, falling, l, calmNow, fight, forBays) {
   const out = [];
   const reactors = parts.filter((p) => p.type === 'reactor' && mine(p) && !state.sold[p.id]);
   reactors.sort((a, b) => Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
-  const kept = tier >= 3 ? deepReactors : minReactors;
+  const kept = tier >= 3 ? deepReactors : forBays ? Math.min(minReactors, bayReactors) : minReactors;
   for (const p of reactors.slice(0, Math.max(0, reactors.length - kept))) out.push({ id: p.id, gives: WORTH.reactor, why: 'reactor' });
   // Batteries far from the core (those beside the keep are its cover, under the bays' hollows), and never for the float
   // alone: they hold the energy for its darts. Sold for the float, 25 of them by 90 s left a pool of 61 kJ, and the
@@ -329,6 +330,8 @@ function think() {
   let need = 0;
   let tier = 0; // the most it may sell for what it cannot pay
   let fight = false; // a dart bay is wanted and it has none: a pod bay is for sale
+  let forBays = false; // a dart bay is wanted and unpaid: reactors down to `bayReactors` are for sale
+  const darting = parts.filter((p) => p.type === 'fabbay' && mine(p) && p.tags.length > 0 && p.tags[0].startsWith('bay')).length;
   let why = '';
   for (const w of wish) {
     // What can wait is paid only from what is over the float: a draft that sold for
@@ -349,7 +352,10 @@ function think() {
       need += w.cost;
       tier = Math.max(tier, w.tier);
       if (why === '') why = w.why;
-      if (w.why === 'bay' || w.why === 'way to bay') fight = true;
+      if (w.why === 'bay' || w.why === 'way to bay') {
+        forBays = true;
+        if (darting === 0) fight = true;
+      }
       if (need > needMax) break;
     }
   }
@@ -388,8 +394,9 @@ function think() {
         spend('heal eyes', p.heal);
       }
     }
+    const fewBays = darting < fightBays;
     for (const p of kit.filter((q) => q.type === 'fabbay' && calm(cellOf(q.id).x))) {
-      if (free <= 0 || money - p.heal < float) break;
+      if (free <= 0 || money - p.heal < (fewBays ? 0 : float)) break;
       if (heal(p.id, 1).ok) {
         money -= p.heal;
         free--;
@@ -399,8 +406,8 @@ function think() {
   }
   const short = need + float - money;
   const falling = l.times < 1;
-  if (short > 0 && free > 0) {
-    const offer = sell(Math.max(falling ? 2 : 1, tier), falling, l, time - (state.dug ?? -1000) >= siegeFor, fight).slice(0, 200);
+  if (short > 0 && free > 0 && (need > 0 || gone.length > 0)) {
+    const offer = sell(Math.max(falling ? 2 : 1, tier), falling, l, time - (state.dug ?? -1000) >= siegeFor, fight, forBays).slice(0, 200);
     const may = new Set(spare(offer.map((s) => s.id)) ?? []);
     let got = 0;
     let n = 0;
