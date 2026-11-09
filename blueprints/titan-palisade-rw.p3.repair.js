@@ -24,6 +24,7 @@ const liftSell = param('liftSell', 2.2, { min: 1, max: 3 }); // and over which s
 const minDense = param('minDense', 2, { min: 0, max: 10 }); // dense batteries it keeps
 const heldFor = param('heldFor', 8, { min: 0, max: 60 }); // s it does not offer again what `spare` turned down
 const medicFor = param('medicFor', 3, { min: 0, max: 30 }); // s after its cover was last hit that it heals it every tick
+const coreLow = param('coreLow', 0.5, { min: 0, max: 1 }); // share of its core's health under which healing it comes before making its cover
 const wayMax = param('wayMax', 8, { min: 0, max: 40 }); // cells it builds through to reach a lost rotator, gun or radar
 const burnFor = param('burnFor', 4, { min: 0, max: 60 }); // s it does not make again what it made and lost before it was healed
 const crashV = param('crashV', 15, { min: 5, max: 100 }); // m/s down: a hit this hard takes most of a keep
@@ -251,11 +252,21 @@ function offers(short, hard, live, now, busy) {
   return out;
 }
 
-/** The core and its cover healed, blind: a whole part refuses at once. Returns the orders it gave. */
+/**
+ * The core and its cover healed, blind: a whole part refuses at once. Returns the orders it gave. A heal takes a job,
+ * so with a cover part to make and one job free, the job goes to the build unless the core is under `coreLow`:
+ * stripped of its cover by hand, a 15 part stub healed its core shell by shell (2.5 juice a shell, where a plate in
+ * the way takes one for 0.005) and made nothing more, until the tank was dry and the core went (seed 1, 258 s).
+ */
 function medic() {
-  let n = 0;
-  heal(state.coreId, 1);
-  n++;
+  const core = own({ of: [state.coreId] });
+  const share = core && core.length > 0 ? core[0].health / core[0].maxHealth : 1;
+  if (state.coverWant && share >= coreLow && jobs().free <= 1) return 1;
+  let n = 1;
+  if (share < 1) {
+    heal(state.coreId, 1);
+    n++;
+  }
   for (const id of state.cover) {
     if (n >= ORDERS - 6) break;
     if (!state.liveCover || !state.liveCover.has(id)) continue;
@@ -321,6 +332,7 @@ function think(ordered) {
   let free = work.free;
   let orders = ordered;
   const wish = wants(gone, now).filter((w) => !busy.has(w.id));
+  state.coverWant = false;
   const made = {};
   let need = 0;
   let hard = false;
@@ -328,6 +340,7 @@ function think(ordered) {
   const make = (list, spare) => {
     for (const w of list) {
       if (orders >= ORDERS - 4) return;
+      if (free <= 0 && w.why === 'cover' && money >= w.cost) state.coverWant = true;
       if (free > 0 && money - w.cost >= spare) {
         const done = build(w.id);
         orders++;
@@ -337,7 +350,13 @@ function think(ordered) {
           money -= w.cost;
           free--;
           made[w.why] = (made[w.why] ?? 0) + 1;
-        } else if (done.why === 'blocked' || done.why === 'not touching') state.blocked[w.id] = time;
+        } else if (done.why === 'blocked' || done.why === 'not touching') {
+          state.blocked[w.id] = time;
+          if (w.why === 'cover') say(`cover ${w.id} ${done.why}`);
+        } else if (done.why === 'busy') {
+          if (w.why === 'cover') state.coverWant = true;
+          free = 0;
+        }
         continue;
       }
       if (money - w.cost < spare) {
@@ -511,6 +530,7 @@ function tick() {
     next -= ((next - state.phase) % 30 + 30) % 30;
     if (next <= t) next += 30;
     if (again) next = Math.min(next, t + soon);
+    if (state.coverWant) next = Math.min(next, t + 2);
     state.nextLook = next;
   }
   if (time - state.hitAt < medicFor) return;
