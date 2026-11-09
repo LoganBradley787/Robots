@@ -49,7 +49,8 @@ const routeMax = param('routeMax', 30, { min: 0, max: 500 }); // juice it pays o
 const lowEnergy = param('lowEnergy', 0.15, { min: 0, max: 1 }); // pool share under which batteries are sold for the float
 const minDense = param('minDense', 40, { min: 0, max: 200 }); // batteries it keeps when it sells them for the float (it has 119)
 const minDenseHard = param('minDenseHard', 10, { min: 0, max: 200 }); // and for the keep or the link
-const minReactors = param('minReactors', 8, { min: 0, max: 24 }); // small reactors it keeps when it sells them last
+const minReactors = param('minReactors', 8, { min: 0, max: 24 }); // small reactors it keeps when it sells them for the core
+const critR = param('critR', 3, { min: 0, max: 12 }); // cells round the core where a part lost or hurt is the core in danger
 const heldFor = param('heldFor', 10, { min: 0, max: 120 }); // s it does not offer again what `spare` turned down
 const needMax = param('needMax', 200, { min: 10, max: 2000 }); // juice of wants it sells for in one look
 const debug = param('debug', 0, { min: 0, max: 1 }); // 1 logs what it spent on what, every minute
@@ -211,7 +212,7 @@ function wants(rim, live, power) {
     const p = rim.get(id);
     if (!p) return;
     open.add(id);
-    list.push({ id, cost: p.create, why, hard, bay: bay === true });
+    list.push({ id, cost: p.create, why, hard, bay: bay === true, x: p.x, y: p.y });
   };
   const reach = [];
   for (const p of rim.values()) if (!p.tags.some((t) => RIDER.test(t)) && p.type !== 'decoupler' && p.type !== 'flare') reach.push(p);
@@ -219,7 +220,10 @@ function wants(rim, live, power) {
   // 1: the keep, the nearest the core first, once its cell has cooled.
   for (const p of reach.filter((q) => inKeep(q.x, q.y) && cool(q.x, q.y)).sort((a, b) => near(a) - near(b))) add(p.id, 'keep', true);
   // 2: the link, the nearest the keep first.
-  for (const p of reach.filter((q) => !inKeep(q.x, q.y) && inLink(q.x) && q.y <= state.c.y + 2 && calm(q.x, q.y)).sort((a, b) => near(a) - near(b))) add(p.id, 'link', true);
+  // Not sold for (v1 sold its batteries and reactors for it under fire, sat with an empty tank and no bays, and lost its
+  // core at 261 s, r against rw, seed 1): the wing's link is one frame over each anchor, and a dart that lands on the
+  // deck cuts it whatever is made back.
+  for (const p of reach.filter((q) => !inKeep(q.x, q.y) && inLink(q.x) && q.y <= state.c.y + 2 && calm(q.x, q.y)).sort((a, b) => near(a) - near(b))) add(p.id, 'link', false);
   // 3: bays, in calm regions, the nearest the core first, one way a look.
   const lostKit = (ids) => ids.map((id) => BP.get(id)).filter((b) => !live.has(b.id) && !state.sold[b.id]);
   let ways = 0;
@@ -232,10 +236,10 @@ function wants(rim, live, power) {
     }
     add(path[0], path.length > 1 ? 'way to bay' : 'bay', false, true);
   }
-  // 4: power, the nearest the core first; sold for while fewer than `minReactors` stand.
+  // 4: power, the nearest the core first.
   for (const b of lostKit(POWER).filter((q) => calm(q.x, q.y)).sort((a, b) => near(a) - near(b))) {
     const path = route(b, live, rim);
-    if (path && (path.length - 1) * createOf('armorplate') <= routeMax) add(path[0], path.length > 1 ? 'way to reactor' : 'reactor', power < minReactors);
+    if (path && (path.length - 1) * createOf('armorplate') <= routeMax) add(path[0], path.length > 1 ? 'way to reactor' : 'reactor', false);
   }
   // 5: anchors and the rest of the floor, calm.
   for (const p of reach.filter((q) => q.type === 'grapple' && calm(q.x, q.y))) add(p.id, 'anchor', false);
@@ -245,58 +249,69 @@ function wants(rim, live, power) {
 
 /**
  * What it gives up for `short` juice, best first, at most `most` of them, for `think` to pick from (`spare` keeps what
- * would cut it in two). `hard`: for the keep or the link it goes further down the list.
+ * would cut it in two). `level` 0: for the float, what guards nothing. 1: for the keep, the deck and batteries too. 2:
+ * the core itself in danger, its energy and its bays as well: a base with no core has no use for them.
  */
-function offers(short, hard, busy, live, energy, most) {
+function offers(short, level, busy, live, energy, most) {
   const out = [];
   let got = 0;
-  const ok = (id) => live.has(id) && !busy.has(id) && !state.sold[id] && !(time - (state.held[id] ?? -1000) < heldFor);
+  const ok = (id) => live.has(id) && !busy.has(id) && !state.sold[id] && !(time - (state.held[id] ?? -1000) < heldFor) && !out.some((s) => s.id === id);
   const take = (id, gives) => {
     out.push({ id, gives });
     got += gives;
   };
+  const enough = () => out.length >= most;
   // Grips that hold nothing: what they held is gone from the robot.
   const riders = new Set();
   for (const p of parts) for (const t of p.tags) if (RIDER.test(t)) riders.add(t);
   for (const g of GRIPS) {
-    if (out.length >= most) return out;
+    if (enough()) return out;
     if (!riders.has(g.rider) && ok(g.id)) take(g.id, 1);
   }
   for (const id of BOTTOM) {
-    if (out.length >= most) return out;
+    if (enough()) return out;
     if (ok(id)) take(id, 5);
   }
   const dense = (floor) => {
     let n = -floor;
     for (const id of DENSE) if (live.has(id) && !state.sold[id]) n++;
     for (const id of DENSE) {
-      if (out.length >= most || n <= 0) break;
-      if (!ok(id) || out.some((s) => s.id === id)) continue;
+      if (enough() || n <= 0) break;
+      if (!ok(id)) continue;
       take(id, 3);
       n--;
     }
   };
+  // An empty battery is only its worth: with the pool low, the bays build at what the reactors make anyway.
   if (energy < lowEnergy) dense(minDense);
-  if (!hard || got >= short) return out;
+  if (level < 1 || got >= short) return out;
   for (const id of DECK) {
-    if (out.length >= most) return out;
+    if (enough()) return out;
     if (ok(id)) take(id, 1);
   }
+  for (const id of NEAR_BOTTOM) {
+    if (enough()) return out;
+    if (!inLink(BP.get(id).x) && ok(id)) take(id, 5);
+  }
+  dense(minDense);
+  if (level < 2 || got >= short) return out;
   dense(minDenseHard);
-  if (got >= short) return out;
   let n = 0;
   for (const id of POWER) if (live.has(id) && !state.sold[id]) n++;
   for (const id of POWER) {
-    if (out.length >= most || n <= minReactors) break;
+    if (enough() || n <= minReactors) break;
     if (!ok(id)) continue;
     take(id, 30);
     n--;
   }
   for (const id of NEAR_BOTTOM) {
-    if (out.length >= most) break;
-    const b = BP.get(id);
-    if (inLink(b.x)) break;
+    if (enough()) return out;
     if (ok(id)) take(id, 5);
+  }
+  // Its bays last, the furthest out first: 100 each, twenty plates healed from nothing.
+  for (const id of BAYS.slice().sort((x, y) => Math.abs(BP.get(y).x - state.c.x) - Math.abs(BP.get(x).x - state.c.x))) {
+    if (enough()) return out;
+    if (ok(id)) take(id, 100);
   }
   return out;
 }
@@ -333,8 +348,10 @@ function think() {
   const wish = wants(rim, live, power).filter((w) => !busy.has(w.id));
   const made = {};
   let need = 0;
-  let hard = false;
+  let level = 0;
   let why = '';
+  // How far it sells for a part near the core: everything, when the next part to go there may be the core.
+  const levelAt = (x, y) => (fromCore(x, y) <= critR ? 2 : 1);
   const make = (list) => {
     for (const w of list) {
       if (free > 0 && money >= w.cost) {
@@ -353,7 +370,7 @@ function think() {
       }
       if (money < w.cost && free > 0) {
         need += w.cost;
-        hard = hard || w.hard;
+        if (w.hard) level = Math.max(level, levelAt(w.x, w.y));
         if (why === '') why = w.why;
         if (need > needMax) return;
       }
@@ -405,14 +422,15 @@ function think() {
   for (const q of heals) {
     if (free <= 0) break;
     if (busy.has(q.id)) continue;
-    const urgent = q.rank <= 3;
+    const urgent = q.rank <= 2;
     const bay = q.type === 'fabbay';
     let pay = Math.min(q.heal, urgent ? money : money - float);
     if (bay) pay = Math.min(pay, bayRoom());
     if (pay < 0.02) {
       if (urgent && need <= needMax) {
         need += q.heal;
-        hard = true;
+        const c = cellOf(q.id);
+        level = Math.max(level, q.rank === 0 ? 2 : levelAt(c.x, c.y));
         if (why === '') why = 'healing';
       }
       continue;
@@ -436,7 +454,7 @@ function think() {
   const short = need + float - money;
   if (short > 0 && free > 0) {
     // `spare` walks the whole robot for each part it is asked about: three for each job free.
-    const offer = offers(short, hard, busy, live, energy, Math.min(200, 3 * free + 6));
+    const offer = offers(short, level, busy, live, energy, Math.min(200, 3 * free + 6));
     const asked = offer.length > 0 ? spare(offer.map((s) => s.id)) : [];
     const may = new Set(asked ?? []);
     if (asked) for (const s of offer) if (!may.has(s.id)) state.held[s.id] = time;
@@ -454,7 +472,7 @@ function think() {
         n++;
       } else if (done.why === 'too many orders this tick') break;
     }
-    if (n > 0 && (hard || debug)) log(`sell ${n} for ${why || 'the float'}: need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
+    if (n > 0 && (level > 0 || debug)) log(`sell ${n} for ${why || 'the float'} (level ${level}): need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
   }
   if (debug && time >= state.tellAt) {
     state.tellAt = time + 60;
