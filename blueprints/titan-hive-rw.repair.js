@@ -40,7 +40,7 @@ const keepR = param('keepR', 7, { min: 1, max: 30 }); // cells round the core th
 const quiet = param('quiet', 4, { min: 0, max: 30 }); // s since a region lost a part before it counts as calm
 const region = param('region', 10, { min: 1, max: 60 }); // cells along the hull to a region
 const plateAt = param('plateAt', 0.9, { min: 0, max: 1 }); // share of health under which a plate of the keep is healed
-const frameAt = param('frameAt', 0.5, { min: 0, max: 1 }); // and a frame of the keep, with what is over the float
+const frameAt = param('frameAt', 0.9, { min: 0, max: 1 }); // and a frame of the keep
 const float = param('float', 40, { min: 0, max: 300 }); // juice it keeps in the tank ahead of need: what a volley takes from the keep
 const minDense = param('minDense', 16, { min: 0, max: 40 }); // dense batteries it keeps (it has 40)
 // Dense batteries it must have (6 kJ each): under this it makes them back whatever it must sell, a bay too. The pilot
@@ -297,8 +297,10 @@ function think() {
   }
   // The keep's plates and frames, the nearest the core first: a whole plate stops a blast, one at 1 percent none.
   const keep = (own({ near: self.pos, most: 260 }) ?? []).filter((p) => !busy.has(p.id) && inKeep(cellOf(p.id)) && (p.type === 'armorplate' || p.type === 'frame'));
-  // Frames only near the core: one at 1 percent halves a blast as well as a whole one, and the plates are what stops it.
-  const mend = keep.filter((p) => p.health < (p.type === 'frame' ? (away(cellOf(p.id)) <= deepR + 1 ? frameAt : 0) : plateAt) * p.maxHealth).sort((a, b) => away(cellOf(a.id)) - away(cellOf(b.id)) || a.health / a.maxHealth - b.health / b.maxHealth);
+  // Frames too, all of the keep: one made comes out at 0.6 health and dies to the edge of any burst, where a whole one
+  // (60) lives through all but the middle of it, for 0.5 more. Healed only near the core, a draft spent 201 on the keep
+  // by 120 s against one r that found it three times as often as it found the r, and lost its core at 131 s (seed 1).
+  const mend = keep.filter((p) => p.health < (p.type === 'frame' ? frameAt : plateAt) * p.maxHealth).sort((a, b) => away(cellOf(a.id)) - away(cellOf(b.id)) || a.health / a.maxHealth - b.health / b.maxHealth);
   for (const p of mend) {
     if (free <= 0) break;
     if (money < p.heal) {
