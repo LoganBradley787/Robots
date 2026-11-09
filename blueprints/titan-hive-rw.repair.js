@@ -1,29 +1,38 @@
 // Repair of titan-hive-rw: what it gives up and what it makes, in what order. The engine only takes orders (`scrap`,
-// `build`, `heal`): every decision is here, and the pilot flies on whatever is left. It looks twice a second, on the
-// beat its builds land on, and ends each look with `sleep`. Param `repair` 0 turns it all off.
+// `build`, `heal`): every decision is here, and the pilot flies on whatever is left (it finds its propellers, bays and
+// turrets again by tag when its parts change, so what is made back flies and fires). It looks twice a second, on the
+// beat its builds land on, ten ticks apart while its keep is being dug, and ends each look with `sleep`. Param `repair`
+// 0 turns it all off.
 //
 // A flying box 115 cells long: a keep of 48 plates round the core in the middle of a block of frames, wings of
 // propellers out to either side, 14 dart bays on top, two pod bays over the keep that keep a jammer's bubble on the
-// core, three lasers over them, guns on the ends and the belly, four radars at the wing tips. Every enemy dart flies at
-// the core, so they all dig on one spot. What ends a Hive is a well down to the core, with most of the ship still up.
+// core, three lasers over them, guns on the ends and the belly, four radars at the wing tips. Two of them stand 900 m
+// apart and throw darts. Every dart flies at the core, so they all dig on one spot, from the side the enemy is on: what
+// ends a Hive is a well into the keep with most of the ship still up (r against r: 88 to 106 s, 75 percent of it left).
+// What wins is the other well getting there first, so the darts must keep going: bays, and energy for them.
 //
 // What it makes, most wanted first:
 // 1. The keep: anything lost within `keepR` of the core goes back at once, the nearest the core first, under fire or
-//    not. A blast is halved by every part in its way, whatever that part's health, so a part made at 1 percent is as
-//    good as a whole one until it dies. Its plates are then healed to full.
+//    not. A blast is halved by every part in its way, whatever that part's health, and a dart bursts on the first part it
+//    meets, so a part made at 1 percent keeps the next burst a cell further out. Its plates are healed to full (a whole
+//    plate stops a burst), the inner ones first, and its frames near the core.
 // 2. The eyes: the radars at the wing tips. Blind, the pilot sends no dart and aims no gun.
-// 3. The pod bays: hidden, enemy darts go to where it was, not where it is.
-// 4. Staying up: lift held level under `safe` times its weight, propellers on the short side first, and the deck they
-//    stand on.
-// 5. Dart bays, nearest the core first, in calm regions: they are its only way to kill.
+// 3. Somewhere to keep energy: under `minStore` batteries the pilot never lets a dart go.
+// 4. Staying up: lift under `safe` times its weight, propellers on the short side first, and the deck they stand on.
+// 5. Dart bays, nearest the core first, in calm regions, and healed to full: they are its only way to kill.
 // 6. More lift under `wanted`, then turrets, reactors and the rest of the hull, in calm regions.
-// A region (`region` cells along the hull) that lost a part in the last `quiet` s is calm no longer: what it makes there
-// dies in the same volley. The keep, the eyes and a lift emergency are made anyway.
+// The first four may sell for what they need; the rest are paid only from what is over the `float`. A region
+// (`region` cells along the hull) that lost a part in the last `quiet` s is not calm: what it makes there dies in the
+// same volley.
 //
-// What it cannot pay for it sells for, keeping a `float` in the tank: dense batteries down to `minDense`, then
-// propellers past `sellTo` times its weight, and for a hard want (the keep, the eyes, the pods, the air) its reactors down
-// to `minReactors`, then its dart bays furthest from the core down to `minBays`. Falling (lift held level under its
-// weight) it sells what is heavy and does not lift, bays and reactors first. Never what `spare` says would cut it in two.
+// What it sells, a job each, so the big things first: one reactor for the float before the fight (it draws 3 to 4.6 kW of
+// its 6), batteries far from the keep down to `minDense`, spare propellers when calm; for the keep near the core, a
+// fourth reactor and its dart bays furthest out down to `minBays`. Falling, what is heavy and does not lift. Never what
+// `spare` says would cut it in two.
+//
+// It once sold more and lost (`v2`, seed 2): two reactors and 27 batteries by 120 s, and its pool fell to 24 kJ of 73,
+// so the pilot held its darts; it sent 271 darts to the r's 388 and lost its core at 179 s. Its offense is not for sale
+// while the keep can be paid for otherwise.
 
 const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
 const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks
