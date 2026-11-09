@@ -31,8 +31,8 @@
 //
 // What it sells, a job each, so the big things first: one reactor for the float before the fight (it draws 3 to 4.6 kW
 // of its 6) and spare propellers when calm; for the first four wants, batteries far from the keep down to `minDense`;
-// for the keep near the core, a fourth reactor and its dart bays furthest out down to `minBays`. Falling, what is heavy
-// and does not lift. Never what `spare` says would cut it in two.
+// for the keep near the core, a fourth reactor and its dart bays furthest out down to `minBays`. Falling, batteries
+// down to `minStore`. Never what `spare` says would cut it in two.
 //
 // It once sold more and lost (`v2`, seed 2): two reactors and 27 batteries by 120 s, and its pool fell to 24 kJ of 73,
 // so the pilot held its darts; it sent 271 darts to the r's 388 and lost its core at 179 s. Its offense is not for sale
@@ -264,7 +264,10 @@ function wants(gone, l) {
 
 /**
  * What it gives up, best first, as far as it may: `tier` 1 for any want and the float, 2 for a hard want (the keep, the
- * eyes, the air), 3 for the keep near the core (a well within `deepR`). `falling`: it is under its own weight.
+ * eyes, the air), 3 for the keep near the core (a well within `deepR`). `falling`: under its own weight held level, it
+ * sells its batteries down to `minStore` too, and nothing more: its remedy is propellers at 0.5 each on the short wing.
+ * Falling once sold its reactors down to 1 and its bays to none, and a wing hit lopsided reads falling for a moment in
+ * most fights: 3 reactors went by 180 s, and it lost to the r at 250 s (seed 5).
  * Each scrap is a job, and a job made a part of the keep instead: a battery brings 3, a propeller 1, a reactor 150 (a
  * draft that sold batteries and propellers for the keep made 6 parts a look where it had 10 jobs, and starved).
  */
@@ -272,7 +275,7 @@ function sell(tier, falling, l, calmNow, fight) {
   const out = [];
   const reactors = parts.filter((p) => p.type === 'reactor' && mine(p) && !state.sold[p.id]);
   reactors.sort((a, b) => Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
-  const kept = falling ? 1 : tier >= 3 ? deepReactors : minReactors;
+  const kept = tier >= 3 ? deepReactors : minReactors;
   for (const p of reactors.slice(0, Math.max(0, reactors.length - kept))) out.push({ id: p.id, gives: WORTH.reactor, why: 'reactor' });
   // Batteries far from the core (those beside the keep are its cover, under the bays' hollows), and never for the float
   // alone: they hold the energy for its darts. Sold for the float, 25 of them by 90 s left a pool of 61 kJ, and the
@@ -296,10 +299,10 @@ function sell(tier, falling, l, calmNow, fight) {
     const pods = parts.filter((p) => p.type === 'fabbay' && mine(p) && p.tags.length > 0 && p.tags[0].startsWith('jam') && !state.sold[p.id]);
     for (const p of pods.slice(0, Math.max(0, pods.length - 1))) out.push({ id: p.id, gives: WORTH.fabbay, why: 'pod bay' });
   }
-  if (tier >= 3 || falling) {
+  if (tier >= 3) {
     const bays = parts.filter((p) => p.type === 'fabbay' && mine(p) && !inKeep(cellOf(p.id)) && !state.sold[p.id]);
     bays.sort((a, b) => Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
-    for (const p of bays.slice(0, Math.max(0, bays.length - (falling ? 0 : minBays)))) out.push({ id: p.id, gives: WORTH.fabbay, why: 'bay' });
+    for (const p of bays.slice(0, Math.max(0, bays.length - minBays))) out.push({ id: p.id, gives: WORTH.fabbay, why: 'bay' });
   }
   return out;
 }
@@ -397,7 +400,7 @@ function think() {
   const short = need + float - money;
   const falling = l.times < 1;
   if (short > 0 && free > 0) {
-    const offer = sell(falling ? 3 : Math.max(1, tier), falling, l, time - (state.dug ?? -1000) >= siegeFor, fight).slice(0, 200);
+    const offer = sell(Math.max(falling ? 2 : 1, tier), falling, l, time - (state.dug ?? -1000) >= siegeFor, fight).slice(0, 200);
     const may = new Set(spare(offer.map((s) => s.id)) ?? []);
     let got = 0;
     let n = 0;
