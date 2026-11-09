@@ -19,8 +19,8 @@ const region = param('region', 4, { min: 1, max: 20 }); // cells to a side of a 
 const float = param('float', 0, { min: 0, max: 300 }); // juice a panel keeps in the tank ahead of need
 const reserve = param('reserve', 40, { min: 0, max: 300 }); // juice the keep keeps for its cover: nothing else may take the tank under it
 const plateAt = param('plateAt', 0.85, { min: 0, max: 1 }); // share of health under which the cover is healed at a look
-const liftSafe = param('liftSafe', 1.25, { min: 1, max: 3 }); // its propellers' lift over its weight under which they come back even under fire
-const liftSell = param('liftSell', 1.6, { min: 1, max: 3 }); // and over which spare propellers may be sold
+const liftSafe = param('liftSafe', 1.8, { min: 1, max: 3 }); // its propellers' lift over its weight under which they come back even under fire
+const liftSell = param('liftSell', 2.2, { min: 1, max: 3 }); // and over which spare propellers may be sold
 const minDense = param('minDense', 2, { min: 0, max: 10 }); // dense batteries it keeps
 const heldFor = param('heldFor', 8, { min: 0, max: 60 }); // s it does not offer again what `spare` turned down
 const medicFor = param('medicFor', 3, { min: 0, max: 30 }); // s after its cover was last hit that it heals it every tick
@@ -89,6 +89,9 @@ function learn() {
     const q = cellOf(p.id);
     BP.set(p.id, { id: p.id, type: p.type, x: q.x, y: q.y, turret: turretOf(p.tags) });
   }
+  // What each propeller side had to start with: which is the weaker is a share of this (a panel has 15 `pa`, 12 `pb`).
+  state.had = { pa: 0, pb: 0 };
+  for (const p of all) if (p.type === 'propeller' && sideOf(p.tags) !== '') state.had[sideOf(p.tags)]++;
   state.cover = all.filter((p) => p.id !== core.id && fromCore(cellOf(p.id).x, cellOf(p.id).y) <= keepR).map((p) => p.id);
   state.ready = true;
   return true;
@@ -160,7 +163,7 @@ function wants(gone, now) {
   const short = now.lift < liftSafe * now.weight;
   if (!now.wreck) {
     const props = reach.filter((q) => q.type === 'propeller' && (short || calm(q.x, q.y)));
-    const weak = now.pa <= now.pb ? 'pa' : 'pb';
+    const weak = now.pa / Math.max(1, state.had.pa) <= now.pb / Math.max(1, state.had.pb) ? 'pa' : 'pb';
     props.sort((a, b) => (sideOf(a.tags) === weak ? 0 : 1) - (sideOf(b.tags) === weak ? 0 : 1));
     for (const p of props) add(p, 'lift', short);
   }
@@ -343,6 +346,7 @@ function think(ordered) {
       }
     }
   };
+  const short = now.lift < liftSafe * now.weight;
   // The keep holds `reserve` for its cover: only the cover may take the tank under it.
   const hold = state.keep ? reserve : float;
   // Power too while it still flies with its batteries all but empty: down to 4 percent with 41 held for its cover, it
@@ -352,7 +356,7 @@ function think(ordered) {
   make(wish.filter((w) => w.hard && w.why !== 'cover'), hold);
   // Heals: what it made, the core, the cover, the turrets and the eyes. One scan.
   const fresh = Object.keys(state.fresh).slice(0, 40);
-  const kit = own({ of: fresh.concat(state.cover.slice(0, 14), [state.coreId, 'gun', 'rotator', 'radar']) }) ?? [];
+  const kit = own({ of: fresh.concat(state.cover.slice(0, 14), [state.coreId, 'gun', 'rotator', 'radar', 'propeller']) }) ?? [];
   const alive = new Set(kit.map((q) => q.id));
   for (const id of fresh) if (!alive.has(id) && !busy.has(id)) delete state.fresh[id];
   let coverHp = 0;
@@ -367,7 +371,10 @@ function think(ordered) {
     const b = BP.get(q.id);
     const cov = q.id === state.coreId ? 0 : state.liveCover.has(q.id) ? 1 : -1;
     if (cov === 1 && share >= plateAt && !state.fresh[q.id]) continue;
-    q.rank = cov === 0 ? 0 : cov === 1 ? 1 : q.type === 'rotator' || q.type === 'radar' ? 2 : q.type === 'gun' ? 3 : 4;
+    // A propeller is 15 health, three shells: healed while it stands it costs half of one made again, and is never at 1
+    // percent. Short of lift, as soon as anything.
+    const prop = q.type === 'propeller' && !now.wreck;
+    q.rank = cov === 0 ? 0 : cov === 1 ? 1 : q.type === 'rotator' || q.type === 'radar' || (prop && short) ? 2 : q.type === 'gun' || prop ? 3 : 4;
     q.calm = b ? calm(b.x, b.y) : true;
     heals.push(q);
   }
@@ -404,16 +411,16 @@ function think(ordered) {
   // The keep sells for its reserve only once wrecked: flying, it keeps its weight as the pilot knows it (with 26 parts
   // sold at its spawn to fill the reserve it came down at 52 m/s where the r came down at 38, and lost its core in the
   // crash, seed 1).
-  const short = need + (state.keep && !now.wreck ? 0 : hold) - money;
-  if (short > 0 && free > 0 && orders < ORDERS) {
-    const offer = offers(short, hard, live, now, busy);
+  const shortBy = need + (state.keep && !now.wreck ? 0 : hold) - money;
+  if (shortBy > 0 && free > 0 && orders < ORDERS) {
+    const offer = offers(shortBy, hard, live, now, busy);
     const asked = offer.length > 0 ? spare(offer.map((s) => s.id)) : [];
     const may = new Set(asked ?? []);
     if (asked) for (const s of offer) if (!may.has(s.id)) state.held[s.id] = time;
     let got = 0;
     let n = 0;
     for (const s of offer) {
-      if (free <= 0 || got >= short || orders >= ORDERS) break;
+      if (free <= 0 || got >= shortBy || orders >= ORDERS) break;
       if (!may.has(s.id)) continue;
       const done = scrap(s.id);
       orders++;
