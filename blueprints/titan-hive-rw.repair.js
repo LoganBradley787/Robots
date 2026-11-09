@@ -8,27 +8,30 @@
 // propellers out to either side, 14 dart bays on top, two pod bays over the keep that keep a jammer's bubble on the
 // core, three lasers over them, guns on the ends and the belly, four radars at the wing tips. Two of them stand 900 m
 // apart and throw darts. Every dart flies at the core, so they all dig on one spot, from the side the enemy is on: what
-// ends a Hive is a well into the keep with most of the ship still up (r against r: 88 to 106 s, 75 percent of it left).
-// What wins is the other well getting there first, so the darts must keep going: bays, and energy for them.
+// ends a Hive is a well into the keep with most of the ship still up (r against r, seeds 1 to 5: 86 to 114 s, 75
+// percent of it left). What wins is the other well getting there first, so the darts must keep going: bays, and energy
+// for them.
 //
 // What it makes, most wanted first:
 // 1. The keep: anything lost within `keepR` of the core goes back at once, the nearest the core first, under fire or
-//    not. A blast is halved by every part in its way, whatever that part's health, and a dart bursts on the first part it
-//    meets, so a part made at 1 percent keeps the next burst a cell further out. Its plates are healed to full (a whole
-//    plate stops a burst), the inner ones first, and its frames near the core.
-// 2. The eyes: the radars at the wing tips. Blind, the pilot sends no dart and aims no gun.
+//    not. A blast is halved by every part in its way, whatever that part's health, and a dart bursts on the first part
+//    it meets, so a part made at 1 percent keeps the next burst a cell further out. Its plates are healed to full (a
+//    whole plate stops a burst), the inner ones first, and its frames near the core.
+// 2. The eyes: the radars at the wing tips. Blind, the pilot sends no dart and aims no gun. Urgent only with under 2
+//    standing: the pair at either tip sees all round.
 // 3. Somewhere to keep energy: under `minStore` batteries the pilot never lets a dart go.
 // 4. Staying up: lift under `safe` times its weight, propellers on the short side first, and the deck they stand on.
-// 5. Dart bays, nearest the core first, in calm regions, and healed to full: they are its only way to kill.
+// 5. Dart bays at least `bayAway` from the core, nearest first, in calm regions, and healed to full: they are its only
+//    way to kill.
 // 6. More lift under `wanted`, then turrets, reactors and the rest of the hull, in calm regions.
 // The first four may sell for what they need; the rest are paid only from what is over the `float`. A region
 // (`region` cells along the hull) that lost a part in the last `quiet` s is not calm: what it makes there dies in the
 // same volley.
 //
-// What it sells, a job each, so the big things first: one reactor for the float before the fight (it draws 3 to 4.6 kW of
-// its 6) and spare propellers when calm; for the first four wants, batteries far from the keep down to `minDense`; for
-// the keep near the core, a fourth reactor and its dart bays furthest out down to `minBays`. Falling, what is heavy and does not lift. Never what
-// `spare` says would cut it in two.
+// What it sells, a job each, so the big things first: one reactor for the float before the fight (it draws 3 to 4.6 kW
+// of its 6) and spare propellers when calm; for the first four wants, batteries far from the keep down to `minDense`;
+// for the keep near the core, a fourth reactor and its dart bays furthest out down to `minBays`. Falling, what is heavy
+// and does not lift. Never what `spare` says would cut it in two.
 //
 // It once sold more and lost (`v2`, seed 2): two reactors and 27 batteries by 120 s, and its pool fell to 24 kJ of 73,
 // so the pilot held its darts; it sent 271 darts to the r's 388 and lost its core at 179 s. Its offense is not for sale
@@ -40,7 +43,7 @@ const keepR = param('keepR', 7, { min: 1, max: 30 }); // cells round the core th
 const quiet = param('quiet', 4, { min: 0, max: 30 }); // s since a region lost a part before it counts as calm
 const region = param('region', 10, { min: 1, max: 60 }); // cells along the hull to a region
 const plateAt = param('plateAt', 0.9, { min: 0, max: 1 }); // share of health under which a plate of the keep is healed
-const frameAt = param('frameAt', 0.5, { min: 0, max: 1 }); // and a frame of the keep, with what is over the float
+const frameAt = param('frameAt', 0.5, { min: 0, max: 1 }); // and a frame of the keep within `deepR` + 1 of the core
 const float = param('float', 40, { min: 0, max: 300 }); // juice it keeps in the tank ahead of need: what a volley takes from the keep
 const minDense = param('minDense', 16, { min: 0, max: 40 }); // dense batteries it keeps (it has 40)
 // Dense batteries it must have (6 kJ each): under this it makes them back whatever it must sell, a bay too. The pilot
