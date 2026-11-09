@@ -788,6 +788,8 @@ function think() {
   const work = jobs();
   let money = tank();
   for (const j of work.jobs) if (j.kind === 'scrap') money += state.due[j.part] ?? 0;
+  // Nanotech: what it holds for a reactor it is making is not its repair's to spend (see power).
+  money -= state.powerHold ?? 0;
   const busy = new Set(work.jobs.map((j) => j.part));
   let free = work.free;
   const g = groups();
@@ -1087,6 +1089,8 @@ const powerFight = param('powerFight', 0.33, { min: 0, max: 1 }); // share of it
 const powerSafe = param('powerSafe', 10, { min: 0, max: 120 }); // s from contact over which a fight counts as no contact due
 const powerCalm = param('powerCalm', 300, { min: 0, max: 2000 }); // m: no enemy this near for 5 s
 const powerMax = param('powerMax', 10, { min: 0, max: 40 }); // reactors more than it started with, at most
+const powerFloor = param('powerFloor', 150, { min: 0, max: 1000 }); // batteries it may sell down to for a reactor, under `powerFight` of its energy
+const powerWait = param('powerWait', 30, { min: 1, max: 300 }); // s it waits for the juice it sold for a reactor before it gives it up
 const deepOn = param('deep', 1, { min: 0, max: 1 }); // 1: boosters of a hurt group made deep in its hull (see deep)
 const deepAt = param('deepAt', 0.7, { min: 0, max: 1 }); // share of what a group had under which it does
 const deepMakes = param('deepMakes', 4, { min: 0, max: 16 }); // batteries sold for it a half beat at most
@@ -1793,6 +1797,11 @@ function refill(orders) {
  * make, the rest healed over time from what is over the float), up to `powerMax` more than it started with, while its
  * lift has room for the 73 kg more. The block is the one nearest its middle, at least `keepR` from its core, that it
  * can sell and stay in one piece. Returns the orders left.
+ * What it pays with is held for the reactor (`state.powerHold`) until it is made: in round 2 it sold a block 27 times
+ * in ten duels and made no reactor, its repair spending the juice before the reactor's turn came. Under `powerFight`
+ * of its energy it pays for the whole reactor from batteries, as many more as it takes past the block, down to
+ * `powerFloor` and even while its repairs are short (they were, 38 times in those ten): 26 batteries a third full hold
+ * 50 kJ, which the reactor makes back in under a minute.
  */
 function power(orders) {
   if (powerOn < 1 || orders <= 0 || (state.mini && !state.mini.done)) return orders;
@@ -1801,68 +1810,89 @@ function power(orders) {
   const plan = state.power;
   const work = jobs();
   let free = work.free;
-  if (free <= 0) return orders;
+  const cost = COST.reactor ?? 76;
   if (plan) {
+    // The batteries past the block, sold as orders and jobs come free (a look has 10 orders for this).
+    while (plan.more.length > 0 && free > 0 && orders > 0) {
+      const id = plan.more.shift();
+      const done = scrap(id);
+      orders--;
+      if (done.ok) {
+        state.sold[id] = true;
+        state.refill[id] = cellOf(id);
+        free--;
+      } else if (done.why === 'too many orders this tick') {
+        plan.more.unshift(id);
+        break;
+      }
+    }
     const live = new Set(parts.map((p) => p.id));
     const left = plan.ids.filter((id) => live.has(id));
     if (left.length > 0) {
-      // Still selling (or one was turned down: it gives the block up after 10 s).
+      // Still selling the block (or one was turned down: it gives the block up after 10 s). The reactor goes in as soon
+      // as its cells are clear and the tank holds its price, whatever of the rest is still being sold.
       if (time - plan.at > 10) {
         say(`power: gave up the block at ${plan.x},${plan.y}`);
         state.power = null;
+        state.powerHold = 0;
       }
       return orders;
     }
-    if (spendable() < (COST.reactor ?? 76)) {
-      state.powerNeed = COST.reactor ?? 76;
-      // Waiting for juice that does not come (its batteries sold down to their floor) for 20 s, it gives the plan up.
-      if (time - plan.at > 20) {
+    if (free <= 0) return orders;
+    if (tank() < cost) {
+      // Waiting for its scraps to land (they are paid at the end of each job).
+      if (time - plan.at > powerWait) {
         say(`power: gave up the reactor at ${plan.x},${plan.y}: short of juice`);
         state.power = null;
-        state.powerNeed = 0;
+        state.powerHold = 0;
       }
       return orders;
     }
     const r = make({ part: 'reactor', x: plan.x, y: plan.y, tags: ['power'] });
     orders--;
-    state.powerNeed = 0;
     if (r.ok) {
       MADE.set(r.id, { x: plan.x, y: plan.y });
       COST.reactor = r.cost;
       state.fresh[r.id] = true;
       log(`power: made a reactor at ${plan.x},${plan.y} (${reactors + 1} now)`);
       state.power = null;
-    } else if (r.why === 'tank short') state.powerNeed = r.needs;
-    else if (r.why !== 'busy' && r.why !== 'too many orders this tick') {
+      state.powerHold = 0;
+    } else if (r.why !== 'busy' && r.why !== 'too many orders this tick' && r.why !== 'tank short') {
       say(`power: cannot make a reactor at ${plan.x},${plan.y}: ${r.why}`);
       state.power = null;
+      state.powerHold = 0;
     }
     return orders;
   }
+  state.powerHold = 0;
+  if (free <= 0) return orders;
   if (reactors >= state.reactors0 + powerMax || time - (state.powerAt ?? -100) < 5) return orders;
-  const low = self.energy.capacity > 0 && self.energy.stored / self.energy.capacity < powerFight;
-  if (liftKg() / liftMargin - self.mass < 80 || state.hardNeed > 0) {
+  const cap = self.energy.capacity;
+  const share = self.energy.stored / Math.max(1, cap);
+  const low = cap > 0 && share < powerFight;
+  if (liftKg() / liftMargin - self.mass < 80 || (state.hardNeed > 0 && !low)) {
     if (low) say(`power: no reactor: ${state.hardNeed > 0 ? 'its repairs come first' : 'no lift to carry one'}`);
     return orders;
   }
   // Only in a lull, once its batteries are going: selling 36 of them during the first ram left it short of what that
   // ram broke. Under `powerLow` of its energy, with no enemy in mind within `powerCalm` m for 5 s.
-  const cap = self.energy.capacity;
-  if (cap > 0 && self.energy.stored / cap > powerLow) return orders;
+  if (cap > 0 && share > powerLow) return orders;
   const near = Object.values(state.mind ?? {}).some((e) => Math.hypot(e.pos.x - self.pos.x, e.pos.y - self.pos.y) < powerCalm);
   if (near) state.powerNear = time;
   // Under a fifth it goes ahead anyway: by then both sides sit on the ground with their batteries flat. In a fight
   // under `powerFight` (Logan, 2026-11-06, after it ran its batteries to 1 percent, overdrove its reactors and cooked
   // its batteries in a duel it led): when no contact is due within `powerSafe` s (a block's sale, the reactor made and
   // healed, each landing on the half second, take a few), so not in the first ram as df0c30f did.
-  const share = self.energy.stored / Math.max(1, cap);
   const fight = state.main;
   const safe = !fight || (fight.ttc > powerSafe && fight.distance > armR);
-  if (time - (state.powerNear ?? -100) < 5 && share > powerFlat && !(share < powerFight && safe)) return orders;
+  if (time - (state.powerNear ?? -100) < 5 && share > powerFlat && !(low && safe)) return orders;
   state.powerAt = time;
   // Every 3 by 3 area of batteries, frames it put where batteries were and empty cells, with at least `powerBats`
   // batteries in it, nearest its middle first. Whole blocks of 9 only, and none was left once it had sold down to its
-  // floor (it sells the middles of blocks): at 25 percent energy in a fight, 491 batteries and no reactor made.
+  // floor (it sells the middles of blocks): at 25 percent energy in a fight, 491 batteries and no reactor made. Low,
+  // one battery will do: the batteries past the block pay, and by then its repair had sold every block into a sieve
+  // (nano vs rw seed 5: 595 batteries sold, "no block of 9 batteries left" each time it was under a fifth).
+  const fewest = low ? 1 : powerBats;
   const occ = occupancy();
   const m = state.mid;
   const blocks = [];
@@ -1890,27 +1920,56 @@ function power(orders) {
           if (q.type === 'densebattery') bats++;
         }
       }
-      if (ok && bats >= powerBats) blocks.push({ x, y, ids, d: Math.hypot(x + 1 - m.x, y + 1 - m.y) });
+      if (ok && bats >= fewest) blocks.push({ x, y, ids, bats, d: Math.hypot(x + 1 - m.x, y + 1 - m.y) });
     }
   }
   if (blocks.length === 0) {
     say('power: no reactor: no block of 9 batteries left to sell for one');
     return orders;
   }
-  // Only with the juice to make it, from its tank and the batteries it may still sell (over its floor): a reactor is 76
-  // to make (151 healed), 25 batteries' worth. In fights it sold a block five times in six duels and waited for the
-  // rest for good, its batteries down to their floor.
+  // Only with the juice to make it: from its tank (not what its repairs need), the block, and the batteries it may
+  // sell past it, over its floor (low, over `powerFloor`).
   let dense = 0;
   for (const p of parts) if (p.type === 'densebattery' && !state.sold[p.id]) dense++;
-  if (spendable() + 3 * powerBats + 3 * Math.max(0, dense - state.dense) < (COST.reactor ?? 76)) {
-    say('power: no reactor: short of juice');
-    return orders;
-  }
+  const floor = low ? Math.min(state.dense, powerFloor) : state.dense;
+  const have = state.hardNeed > 0 ? 0 : spendable();
   blocks.sort((a, b) => a.d - b.d);
+  let why = 'it cannot sell a block without cutting itself in two';
   for (const b of blocks.slice(0, 3)) {
+    const more = Math.max(0, Math.ceil((cost - have - 3 * b.bats) / 3));
+    if (dense - b.bats - more < floor) {
+      say('power: no reactor: short of juice');
+      return orders;
+    }
     const may = new Set(spare(b.ids) ?? []);
     if (b.ids.some((id) => !may.has(id))) continue;
-    if (free < 9 || orders < 9) return orders;
+    if (free < b.ids.length || orders < b.ids.length) return orders;
+    // The batteries past the block: outside its keep, tying in nothing but batteries and frames, nearest the block
+    // first (the hollow it leaves is where the reactor goes), none that would cut it in two. Not its repair's list
+    // (`offers`): that was sold out long before it ran low.
+    let extra = [];
+    if (more > 0) {
+      const busy = new Set(work.jobs.map((j) => j.part));
+      const pick = [];
+      for (const p of parts) {
+        if (p.type !== 'densebattery' || state.sold[p.id] || busy.has(p.id) || b.ids.includes(p.id)) continue;
+        const c = cellOf(p.id);
+        if (fromCore(c.x, c.y) <= keepR) continue;
+        const ties = SIDES.some(([dx, dy]) => {
+          const q = occ.at.get(key(c.x + dx, c.y + dy));
+          return q && q.type !== 'densebattery' && q.type !== 'frame';
+        });
+        if (!ties) pick.push({ id: p.id, d: Math.hypot(c.x - b.x - 1, c.y - b.y - 1) });
+      }
+      pick.sort((p, q) => p.d - q.d);
+      const want = pick.slice(0, Math.min(200 - b.ids.length, 2 * more + 10)).map((o) => o.id);
+      const ok = new Set(spare([...b.ids, ...want]) ?? []);
+      extra = want.filter((id) => ok.has(id)).slice(0, more).map((id) => ({ id }));
+      if (extra.length < more) {
+        why = `${extra.length} of the ${more} batteries past the block it can sell`;
+        continue;
+      }
+    }
     for (const id of b.ids) {
       if (scrap(id).ok) {
         state.sold[id] = true;
@@ -1923,10 +1982,13 @@ function power(orders) {
       const c = state.refill[id];
       if (c.x >= b.x && c.x < b.x + 3 && c.y >= b.y && c.y < b.y + 3) delete state.refill[id];
     }
-    state.power = { x: b.x, y: b.y, ids: b.ids, at: time };
-    say(`power: selling ${b.ids.length} batteries and frames at ${b.x},${b.y} for a reactor`);
+    // The rest it sells over the next looks: a few seconds each, as jobs come free.
+    state.power = { x: b.x, y: b.y, ids: b.ids, more: extra.map((o) => o.id), at: time };
+    state.powerHold = cost;
+    say(`power: selling ${b.ids.length} batteries and frames at ${b.x},${b.y}${extra.length > 0 ? ` and ${extra.length} more` : ''} for a reactor (energy ${Math.round(100 * share)}%)`);
     return orders;
   }
+  say(`power: no reactor: ${why}`);
   return orders;
 }
 
@@ -2042,7 +2104,7 @@ function eyes(orders) {
 }
 
 /** What its nanotech may spend: the tank, less what its keep and hurt booster groups still need (see think). */
-const spendable = () => Math.max(0, tank() - (state.hardNeed ?? 0));
+const spendable = () => Math.max(0, tank() - (state.hardNeed ?? 0) - (state.powerHold ?? 0));
 
 const WEAPONS = ['toplaser', 'sidelaser', 'cannon'];
 
@@ -2377,7 +2439,7 @@ function loadout() {
       }
     }
   }
-  state.loadNeed = need + (state.shieldNeed ?? 0) + (state.jamNeed ?? 0) + (state.powerNeed ?? 0);
+  state.loadNeed = need + (state.shieldNeed ?? 0) + (state.jamNeed ?? 0);
   if (made.length > 0) say(`made ${made.length}: ${made.join(' ')}, tank ${money.toFixed(1)}`);
 }
 
