@@ -62,7 +62,9 @@ const sellTo = param('sellTo', 1.45, { min: 1, max: 3 }); // times its weight in
 const deepR = param('deepR', 3, { min: 1, max: 7 }); // cells round the core: a part lost this near is a well near the core
 const siegeEvery = param('siegeEvery', 10, { min: 1, max: 30 }); // ticks between looks while the keep is being dug
 const siegeFor = param('siegeFor', 3, { min: 0, max: 30 }); // s after the keep last lost a part that it is being dug
-const safe = param('safe', 1.2, { min: 1, max: 3 }); // times its weight in lift: under this, propellers are a hard want
+const safe = param('safe', 1.2, { min: 1, max: 3 }); // times its weight in lift held level: under this, propellers are a hard want
+const evenAt = param('evenAt', 0.04, { min: 0, max: 1 }); // share of its lift that holding level may waste before the short side is a hard want
+const fightBays = param('fightBays', 1, { min: 0, max: 14 }); // dart bays under which a lost one is a hard want
 const wanted = param('wanted', 1.35, { min: 1, max: 3 }); // times its weight: under this it makes propellers in calm regions
 const bayMend = param('bayMend', 0.5, { min: 0, max: 1 }); // share of health under which a bay in a calm region is healed
 const routeMax = param('routeMax', 12, { min: 0, max: 200 }); // juice it pays on a way to a bay or a radar
@@ -115,16 +117,43 @@ function say(text) {
   log(text);
 }
 
-/** Lift at full as times its weight, and which side is short (-1 left, 1 right, 0 even), by the propellers standing. */
+/**
+ * Lift it can hold level, as times its weight, the share of its lift that holding level wastes, which side is short
+ * (-1 the built left, 1 the right, 0 neither) and where its middle is (a cell's x). Every propeller at full leaves a
+ * turn one way; cutting those furthest out that way undoes it for the least lift lost (titan-mirage-rw's sum). Counted
+ * whole, a draft read 1.36 and made nothing while it sat on the ground for 26 minutes: 132 propellers left of its middle
+ * and 91 right, the pilot's turn to stay level and lean to fly took all it had (hurt replay, seed 3).
+ */
 function liftNow() {
-  let l = 0;
-  let r = 0;
+  let m = 0;
+  let mx = 0;
+  for (const p of parts) {
+    if (!mine(p)) continue;
+    m += p.mass;
+    mx += p.mass * cellOf(p.id).x;
+  }
+  const cx = mx / Math.max(m, 1e-9);
+  const arms = [];
+  let turn = 0;
   for (const p of parts) {
     if (p.type !== 'propeller') continue;
-    if (cellOf(p.id).x < state.c.x) l++;
-    else r++;
+    const a = cellOf(p.id).x - cx;
+    arms.push(a);
+    turn += a;
   }
-  return { times: ((l + r) * LIFT) / (self.mass * G), short: l < r - 4 ? -1 : r < l - 4 ? 1 : 0, props: l + r };
+  const way = sign(turn);
+  arms.sort((a, b) => way * (b - a));
+  let held = arms.length * LIFT;
+  let left = Math.abs(turn) * LIFT;
+  for (const a of arms) {
+    const each = way * a * LIFT;
+    if (left <= 0 || each <= 0) break;
+    const cut = Math.min(LIFT, left / each);
+    held -= cut;
+    left -= cut * each;
+  }
+  const whole = arms.length * LIFT;
+  return { times: held / (self.mass * G), waste: whole > 0 ? 1 - held / whole : 0, short: -way, cx, props: arms.length };
 }
 
 /** The parts to make to reach `target` from the living robot, nearest the robot first, or null. */
@@ -193,20 +222,25 @@ function wants(gone, l) {
   }
   // 4: the air, when it would fall: the short side first, and the deck under the propellers.
   const props = reach.filter((p) => p.type === 'propeller');
-  const side = (p) => (l.short === 0 ? 0 : -l.short * Math.sign(p.x - state.c.x));
+  const side = (p) => (l.short === 0 ? 0 : -l.short * Math.sign(p.x - l.cx));
   props.sort((a, b) => side(a) - side(b) || a.y - b.y);
   const short = (to) => Math.ceil(((to - l.times) * self.mass * G) / LIFT) + 4;
   if (l.times < safe) {
     for (const p of props.slice(0, Math.max(short(safe), 12))) add(p, 'lift', 2);
     for (const p of reach.filter((q) => q.type === 'frame' && q.y === 2).slice(0, 8)) add(p, 'deck', 2);
   }
-  // 5: dart bays in calm regions, the nearest the core first, and the way to one that hangs in the air.
-  const bays = gone.filter((p) => p.type === 'fabbay' && calm(p.x) && Math.abs(p.x - state.c.x) >= bayAway).sort((a, b) => Math.abs(a.x - state.c.x) - Math.abs(b.x - state.c.x));
+  // 4b: level: the short side's propellers while holding level wastes over `evenAt` of its lift.
+  if (l.waste > evenAt) for (const p of props.filter((q) => side(q) < 0).slice(0, 24)) add(p, 'even', 2);
+  // 5: dart bays in calm regions, the nearest the core first, and the way to one that hangs in the air. Under
+  // `fightBays` standing it has nothing to kill with: a draft with none lived 1800 s and never fought again (hurt
+  // replay, seed 3), so then a bay is worth selling for, a pod bay too (`sell`).
+  const darting = parts.filter((p) => p.type === 'fabbay' && mine(p) && p.tags.length > 0 && p.tags[0].startsWith('bay')).length;
+  const bays = gone.filter((p) => p.type === 'fabbay' && p.tags[0]?.startsWith('bay') && calm(p.x) && Math.abs(p.x - state.c.x) >= bayAway).sort((a, b) => Math.abs(a.x - state.c.x) - Math.abs(b.x - state.c.x));
   for (const p of bays) {
     const path = route(p, gone);
     if (!path) continue;
     if (path.reduce((n, q) => n + q.create, 0) - p.create > routeMax) continue;
-    add(path[0], path.length > 1 ? 'way to bay' : 'bay', 0);
+    add(path[0], path.length > 1 ? 'way to bay' : 'bay', darting < fightBays ? 2 : 0);
     break;
   }
   // 6: more lift, the turrets, reactors and the rest of the hull, in calm regions.
@@ -225,7 +259,7 @@ function wants(gone, l) {
  * Each scrap is a job, and a job made a part of the keep instead: a battery brings 3, a propeller 1, a reactor 150 (a
  * draft that sold batteries and propellers for the keep made 6 parts a look where it had 10 jobs, and starved).
  */
-function sell(tier, falling, l, calmNow) {
+function sell(tier, falling, l, calmNow, fight) {
   const out = [];
   const reactors = parts.filter((p) => p.type === 'reactor' && mine(p) && !state.sold[p.id]);
   reactors.sort((a, b) => Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
@@ -239,12 +273,19 @@ function sell(tier, falling, l, calmNow) {
   const all = parts.filter((p) => p.type === 'densebattery').length;
   for (const p of dense.slice(0, Math.max(0, Math.min(dense.length, all - (falling ? minStore : minDense))))) out.push({ id: p.id, gives: WORTH.densebattery, why: 'battery' });
   // Propellers over `sellTo`, when calm: a job brings 1, so never while the keep is being dug and every job is a part
-  // of it. The top row first (nothing stands on a propeller), the furthest out first.
+  // of it. From the long side only, while it is uneven; the top row first (nothing stands on a propeller), the
+  // furthest out first.
   if (calmNow && l.times > sellTo) {
     const n = Math.floor(((l.times - sellTo) * self.mass * G) / LIFT);
-    const props = parts.filter((p) => p.type === 'propeller' && mine(p) && !state.sold[p.id]);
+    const long = (p) => l.waste <= evenAt / 2 || sign(cellOf(p.id).x - l.cx) === -l.short;
+    const props = parts.filter((p) => p.type === 'propeller' && mine(p) && !state.sold[p.id] && long(p));
     props.sort((a, b) => cellOf(b.id).y - cellOf(a.id).y || Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
     for (const p of props.slice(0, n)) out.push({ id: p.id, gives: WORTH.propeller, why: 'propeller' });
+  }
+  // With no dart bay to fight with, one of its two pod bays: hidden but harmless, it can only draw.
+  if (tier >= 2 && !falling && fight) {
+    const pods = parts.filter((p) => p.type === 'fabbay' && mine(p) && p.tags.length > 0 && p.tags[0].startsWith('jam') && !state.sold[p.id]);
+    for (const p of pods.slice(0, Math.max(0, pods.length - 1))) out.push({ id: p.id, gives: WORTH.fabbay, why: 'pod bay' });
   }
   if (tier >= 3 || falling) {
     const bays = parts.filter((p) => p.type === 'fabbay' && mine(p) && !inKeep(cellOf(p.id)) && !state.sold[p.id]);
@@ -275,6 +316,7 @@ function think() {
   const made = {};
   let need = 0;
   let tier = 0; // the most it may sell for what it cannot pay
+  let fight = false; // a dart bay is wanted and it has none: a pod bay is for sale
   let why = '';
   for (const w of wish) {
     // What can wait is paid only from what is over the float: a draft that sold for
@@ -295,6 +337,7 @@ function think() {
       need += w.cost;
       tier = Math.max(tier, w.tier);
       if (why === '') why = w.why;
+      if (w.why === 'bay' || w.why === 'way to bay') fight = true;
       if (need > needMax) break;
     }
   }
@@ -345,7 +388,7 @@ function think() {
   const short = need + float - money;
   const falling = l.times < 1;
   if (short > 0 && free > 0) {
-    const offer = sell(falling ? 3 : Math.max(1, tier), falling, l, time - (state.dug ?? -1000) >= siegeFor).slice(0, 200);
+    const offer = sell(falling ? 3 : Math.max(1, tier), falling, l, time - (state.dug ?? -1000) >= siegeFor, fight).slice(0, 200);
     const may = new Set(spare(offer.map((s) => s.id)) ?? []);
     let got = 0;
     let n = 0;
