@@ -8,33 +8,39 @@
 // script). A gunship has its own scope (`gN`), so it may make its own lost parts; the king may never make what it let go.
 // The tanks are apart: what a gunship sells, that gunship spends.
 //
-// How Shatter-r fights with no arena (r against r, seeds 1 to 3, the left seat won all three):
+// How Shatter-r fights with no arena (r against r, seeds 1 to 6: the left seat won 1 to 3, the right 4 to 6):
 // - The two swarms meet in the middle and burn each other down in 15 to 60 s. A gunship ends with its core burned
-//   through while whole (27 parts, both lasers), or after its propellers go and it lies on the ground. One to three
-//   gunships of the side that wins come out of it with beams.
+//   through while whole (27 parts, both lasers), or after its propellers go and it lies on the ground. Up to a dozen
+//   gunships of the side that wins come out of it with beams. Some seeds end with both swarms in a heap on the ground
+//   where they woke, whole and charged, for good (seed 4).
 // - Each king keeps 1200 m from the other and hides in a jammer's bubble, a pod every 5 s. Its pods burn out and are
 //   destroyed. Its small reactor hangs on two pods (jam9, ja31): the 32nd pod burns out 160 s in, the reactor falls
-//   away, and the king flies on its batteries (20 percent left at 330 s).
+//   away, and the king flies on its batteries until they are dry, about 375 s in, and falls (the crash ends it or not).
 // - The king of the side that lost the melee lights its 52nd pod about 320 s in, and its hunters burn it within 10 s.
-// So what wins is a king that never runs out of pods or power, and gunships that keep flying and come back armed.
+// So what wins is a king that does not run out of pods or power, and gunships that keep flying and come back armed.
 //
 // The king, most wanted first:
-// 1. Power: a lost small reactor is made again (one at 1 percent gives its full 240 W), and the way to it.
+// 1. Power: a lost small reactor is made again (one at 1 percent gives its full 240 W), and the way to it. Its script
+//    (titan-shatter-rw.king.js) never lights a pod `spare` says it cannot lose, so its reactor stays on.
 // 2. The cover: what is lost round the core; healed every tick while hit.
-// 3. Pods: a burnt pod is made again (1 juice), the ones the reactor hangs on first, then in the order the king lights
-//    them (its own script starts over at the first pod once past the last: titan-shatter-rw.king.js).
+// 3. Pods: a burnt pod is made again (1 juice), in the order the king lights them (its script starts over at the first
+//    pod once past the last). A pod a part hangs on goes first.
 // 4. Lift, short of `kingLift` times its weight; then the rest when calm.
-// It sells for that: propellers past `kingSell` times its weight (a side at a time, so it stays level), batteries past
-// `kingDense` once the pool has room for what one holds, and, for power or the cover, frames `spare` lets go.
+// It sells for that: its roof first (with its pods made again they hold each other and the comb's walls), propellers
+// past `kingSell` times its weight (a side at a time, so it stays level), batteries past `kingDense` once the pool has
+// room for what one holds, and only for power or the cover the comb's other frames. A pod every 5 s is 0.2 juice a
+// second: with its swarm lost, what it can sell keeps it hidden to about 560 s against the 4 to 6 gunships left
+// (rw against r, seeds 3 and 6, left seat), where the r's king is burned at 320 s.
 // A gunship, most wanted first:
 // 1. Lift: a lost propeller, under fire too, the weaker side first (it starts at 1.48 times its weight: at five
-//    propellers its pilot can barely lean). What it made is healed at the next look.
+//    propellers its pilot can barely lean). What it made is healed at the next look; what it made and lost before
+//    that is not made again for `burnFor` s.
 // 2. Its radar (it flies at what that and the radio show).
 // 3. A turret: the rotator, then the laser, once it lost nothing for `quiet` s. Made at 1 percent, a laser burns a king
 //    as well as a whole one. A gunship with no laser left makes one even under fire.
 // 4. The rest when calm.
-// It sells its decoupler, frames that hold nothing, and batteries past `shipDense` once the pool has room for what one
-// holds. Never its core, reactor, lasers, rotators, radar, radio, gyro or propellers.
+// It sells its decoupler, then frames that hold nothing, then batteries past `shipDense` once the pool has room for what
+// one holds: never a charged one. Never its core, reactor, lasers, rotators, radar, radio, gyro or propellers.
 // Never what `spare` says would cut it in two.
 
 const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
