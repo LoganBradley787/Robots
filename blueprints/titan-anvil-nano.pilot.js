@@ -70,6 +70,10 @@ const restTo = param('restTo', 0.25, { min: 0, max: 1 }); // share of energy it 
 const overdrive = param('overdrive', 1, { min: 0, max: 1 }); // 1: out of energy in a fight, it flies on its reactors past their rating instead of landing, if they can hold it up
 const hotLand = param('hotLand', 0.6, { min: 0.05, max: 1 }); // reactor heat (0 to 1) it lands at out of a fight: heat burns batteries out, and then what draws the power
 const coolTo = param('coolTo', 0.15, { min: 0, max: 1 }); // reactor heat it rises again under, after landing hot
+const capOn = param('cap', 1, { min: 0, max: 1 }); // Nano: 1 holds its reactors to their rating once hot, when that holds it up (see hoverPower)
+const hotCap = param('hotCap', 0.1, { min: 0, max: 1 }); // Nano: reactor heat at which it does
+const capFree = param('capFree', 0.15, { min: 0, max: 1 }); // Nano: share of its energy over which it lets them overdrive again
+const capHold = param('capHold', 1.15, { min: 0.5, max: 5 }); // Nano: their rating over what hovering draws for it to hold them back
 const fightNear = param('fightNear', 300, { min: 0, max: 2000 }); // m to the enemy (or gun sights touching it) that make a fight, for overdrive
 const fightKeep = param('fightKeep', 5, { min: 0, max: 60 }); // s a fight lasts after the enemy was that near or it was last hit
 const edgeGap = param('edgeGap', 50, { min: 20, max: 500 }); // m the core keeps inside the arena's side edges
@@ -180,6 +184,7 @@ const hurtParts = param('hurtParts', 0.3, { min: 0, max: 1 }); // or share of al
 const rollSpin = param('rollSpin', 0.3, { min: 0.05, max: 2 }); // rad/s it tips over at, hurt, on the ground
 const grip = param('grip', 0.11, { min: 0, max: 2 }); // the ground's hold on a hull lying on it, share of its weight
 const say = param('say', 1, { min: 0, max: 1 }); // 1 logs each change of plan
+const dbg = param('dbg', 0, { min: 0, max: 100000 }); // debug: from this time on, logs its height control every 0.25 s (0: never)
 // 1 (titan-anvil-nano, which makes and sells parts as the fight goes): only lasers tagged `zap` are its pop-out lasers,
 // so a laser turret it made on its roof is left to its own script; and a hull read for being maimed sets its half width
 // too, as its mini shape is a third as wide. 0 changes nothing for the other Anvils.
@@ -1345,9 +1350,31 @@ function tick() {
   let heat = 0;
   for (const p of reactors) heat = Math.max(heat, p.out.heat || 0);
   const hoverPower = ((m * 9.81) / 400) * 60; // J/s the lift boosters draw holding its weight
+  // Nano: overdrive held back. With the pool dry its reactors run up to 3 times their rating, and the heat burns its
+  // batteries out (160 cooked over seeds 1 to 5 against rw). Sold down light, their rating alone holds it up: once the
+  // hottest is at `hotCap` and their rating gives `capHold` times what hovering draws, none runs past its rating (push
+  // under 1) until its pool is back over `capFree` or the rating no longer holds it up. At its rating a reactor cools
+  // in seconds, so letting go once cool would only heat them again.
+  if (capOn > 0.5) {
+    const holds = state.steady >= capHold * hoverPower;
+    const was = state.capped === true;
+    state.capped = was;
+    if (!was && holds && heat >= hotCap) state.capped = true;
+    else if (was && (!holds || charge > capFree)) state.capped = false;
+    // Set again with each new list of reactors: one made since starts automatic.
+    if (state.capped !== was || (state.capped && state.cappedAt !== state.steadyAt)) {
+      for (const p of reactors) set(p.id, 'push', state.capped ? 0.5 : 0);
+      state.cappedAt = state.steadyAt;
+      if (state.capped !== was) log(state.capped ? 'reactors held to their rating' : 'reactors may overdrive', 'heat', heat.toFixed(2), 'rating', (state.steady / Math.max(1, hoverPower)).toFixed(2), 'of hovering');
+    }
+  }
   const floor = state.bottom + 0.3;
   const push = Math.min(state.pushRight, state.pushLeft);
-  const brake = Math.max(1, (0.85 * state.liftForce) / m - 9.81); // m/s² the lift rows can slow a fall by
+  // Nano: never more than the height control below asks for (`upMost`). Sold down to half its weight (7.2 t, its lift
+  // 2.5 times that), it counted on braking at 11 m/s², dove at rw 20 m/s fast while the control asked for 6, and met
+  // the ground keel first with its core 3.5 m over it (nano vs rw seed 4, 307 s: its core went, half its hull whole).
+  const upMost = 6; // m/s² up at most the height control asks for
+  const brake = Math.max(1, Math.min(upMost, (0.85 * state.liftForce) / m - 9.81)); // m/s² the lift rows can slow a fall by
   let wantVx = 0;
   let wantH = sweepHeight;
   let ramVy = null; // a wanted climb rate when ramming (up, down, or leading a target's height)
@@ -2408,7 +2435,8 @@ function tick() {
   const sinkTo = Math.max(2, Math.sqrt(2 * brakeNow * 0.8 * Math.max(0, y - wantH)));
   const rise = Math.sqrt(2 * 8 * Math.max(0, ceiling + 15 - y)); // gravity alone stops a climb before the arena's roof
   const wantVy = ramVy !== null && !land ? clamp(ramVy, -Math.min(fall, sink), Math.min(uppercut + 10, rise)) : clamp(1.0 * (wantH - y), -Math.min(16, sink, sinkTo), Math.min(12, rise));
-  const ay = clamp(2.5 * (wantVy - vy), -9.81, 6);
+  const ay = clamp(2.5 * (wantVy - vy), -9.81, upMost);
+  if (dbg > 0 && time >= dbg && time - (state.dbgAt ?? -1) >= 0.25) { state.dbgAt = time; log('dbg y', y.toFixed(1), 'vy', vy.toFixed(1), 'wantH', wantH.toFixed(0), 'wantVy', wantVy.toFixed(1), 'ramVy', ramVy === null ? '-' : ramVy.toFixed(1), 'sink', sink.toFixed(1), 'brakeNow', brakeNow.toFixed(2), 'lift/w', (state.liftForce / (m * 9.81)).toFixed(2), 'm', m.toFixed(0), 'floor', floor.toFixed(1), 'ang', self.angle.toFixed(2), 'land', land, 'e', (self.energy.stored / Math.max(1, self.energy.capacity)).toFixed(2), state.plan); }
 
   // Lean (titans v2, 2026-10, Logan: "tilt to accelerate faster"): when the wanted speed change is more than the
   // push boosters give, it leans the lift rows that way, up to `tilt` degrees, and levels out before a hit.
