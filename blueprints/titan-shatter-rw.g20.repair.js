@@ -368,7 +368,11 @@ function think(ordered) {
   if (!state.king && shortBy <= 0 && money < float) shortBy = float - money;
   if (shortBy > 0 && free > 0 && orders < ORDERS) {
     const offer = offers(shortBy, hard, why, live, now, busy);
-    const asked = offer.length > 0 ? spare(offer.slice(0, 60).map((s) => s.id)) : [];
+    // The king asks with every pod first: a sale must leave it whole as if every pod that can burn out had (r against
+    // rw, seed 3: with its roof sold the pods held a wall of its comb, the pod there burnt out 328 s in, the wall and
+    // its propellers broke away, and the king fell and crashed at 337 s, untouched by any beam).
+    const pods = state.king ? parts.filter((p) => p.type === 'jammer').map((p) => p.id) : [];
+    const asked = offer.length > 0 ? spare(pods.concat(offer.slice(0, 60).map((s) => s.id))) : [];
     const may = new Set(asked ?? []);
     if (asked) for (const s of offer) if (!may.has(s.id)) state.held[s.id] = time;
     let got = 0;
