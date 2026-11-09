@@ -1,0 +1,442 @@
+// Repair of titan-hive-rw: what it gives up and what it makes, in what order. The engine only takes orders (`scrap`,
+// `build`, `heal`): every decision is here, and the pilot flies on whatever is left (it finds its propellers, bays and
+// turrets again by tag when its parts change, so what is made back flies and fires). It looks twice a second, on the
+// beat its builds land on, ten ticks apart while its keep is being dug, and ends each look with `sleep`. Param `repair`
+// 0 turns it all off.
+//
+// A flying box 115 cells long: a keep of 48 plates round the core in the middle of a block of frames, wings of
+// propellers out to either side, 14 dart bays on top, two pod bays over the keep that keep a jammer's bubble on the
+// core, three lasers over them, guns on the ends and the belly, four radars at the wing tips. Two of them stand 900 m
+// apart and throw darts. Every dart flies at the core, so they all dig on one spot, from the side the enemy is on: what
+// ends a Hive is a well into the keep with most of the ship still up (r against r, seeds 1 to 5: 86 to 114 s, 75
+// percent of it left). What wins is the other well getting there first, so the darts must keep going: bays, and energy
+// for them.
+//
+// What it makes, most wanted first:
+// 1. The keep: anything lost within `keepR` of the core goes back at once, the nearest the core first, under fire or
+//    not. A blast is halved by every part in its way, whatever that part's health, and a dart bursts on the first part
+//    it meets, so a part made at 1 percent keeps the next burst a cell further out. Its plates are healed to full (a
+//    whole plate stops a burst), the inner ones first, and its frames near the core.
+// 2. The eyes: the radars at the wing tips. Blind, the pilot sends no dart and aims no gun. Urgent only with under 2
+//    standing: the pair at either tip sees all round.
+// 3. Somewhere to keep energy: under `minStore` batteries the pilot never lets a dart go.
+// 4. Staying up: lift held level (as the pilot flies, `liftNow`) under `safe` times its weight, the short wing first,
+//    and the deck they stand on; and the short wing while holding level wastes over `evenAt` of its lift.
+// 5. Dart bays at least `bayAway` from the core, nearest first, in calm regions, and healed to full: they are its only
+//    way to kill. With none standing, one is worth selling for, a pod bay too.
+// 6. More lift under `wanted`, then turrets, reactors and the rest of the hull, in calm regions.
+// The first four may sell for what they need; the rest are paid only from what is over the `float`. A region
+// (`region` cells along the hull) that lost a part in the last `quiet` s is not calm: what it makes there dies in the
+// same volley.
+//
+// What it sells, a job each, so the big things first: one reactor for the float before the fight (it draws 3 to 4.6 kW
+// of its 6) and spare propellers when calm; for the first four wants, batteries far from the keep down to `minDense`;
+// for the keep near the core, a fourth reactor and its dart bays furthest out down to `minBays`. Falling, batteries
+// down to `minStore`. Never what `spare` says would cut it in two.
+//
+// It once sold more and lost (`v2`, seed 2): two reactors and 27 batteries by 120 s, and its pool fell to 24 kJ of 73,
+// so the pilot held its darts; it sent 271 darts to the r's 388 and lost its core at 179 s. Its offense is not for sale
+// while the keep can be paid for otherwise.
+
+const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
+const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks
+const keepR = param('keepR', 7, { min: 1, max: 30 }); // cells round the core that make the keep (its block is 15 wide)
+const quiet = param('quiet', 4, { min: 0, max: 30 }); // s since a region lost a part before it counts as calm
+const region = param('region', 10, { min: 1, max: 60 }); // cells along the hull to a region
+const plateAt = param('plateAt', 0.9, { min: 0, max: 1 }); // share of health under which a plate of the keep is healed
+const frameAt = param('frameAt', 0.5, { min: 0, max: 1 }); // and a frame of the keep within `deepR` + 1 of the core
+const float = param('float', 40, { min: 0, max: 300 }); // juice it keeps in the tank ahead of need: what a volley takes from the keep
+const minDense = param('minDense', 16, { min: 0, max: 40 }); // dense batteries it keeps (it has 40)
+// Dense batteries it must have (6 kJ each): under this it makes them back whatever it must sell, a bay too. The pilot
+// holds every dart while its pool is under 15 s of hover, about 35 kJ: stripped of its batteries (a pool of 1 kJ) a draft
+// sat 90 s with its reactors full, its bays full, and never let a dart go.
+const minStore = param('minStore', 10, { min: 0, max: 40 });
+const minReactors = param('minReactors', 4, { min: 0, max: 5 }); // reactors it keeps when it sells for the float or a hard want
+const deepReactors = param('deepReactors', 3, { min: 0, max: 5 }); // and for a well near the core
+// Dart bays it keeps when it sells for a well near the core. 8 left it nothing to sell in its last 17 s (seed 4): tank
+// empty, batteries and reactors at their floors, 7 bays, and the well went down to the core in one volley.
+const minBays = param('minBays', 4, { min: 0, max: 14 });
+// Cells from the core under which a lost dart bay is not made again: the four nearest stand in the scatter of every
+// volley at the keep, and the three it made there for 152 died again (seed 4).
+const bayAway = param('bayAway', 12, { min: 0, max: 60 });
+const sellTo = param('sellTo', 1.45, { min: 1, max: 3 }); // times its weight in lift: in calm it sells propellers over this
+const deepR = param('deepR', 3, { min: 1, max: 7 }); // cells round the core: a part lost this near is a well near the core
+const siegeEvery = param('siegeEvery', 10, { min: 1, max: 30 }); // ticks between looks while the keep is being dug
+const siegeFor = param('siegeFor', 3, { min: 0, max: 30 }); // s after the keep last lost a part that it is being dug
+const safe = param('safe', 1.2, { min: 1, max: 3 }); // times its weight in lift held level: under this, propellers are a hard want
+const evenAt = param('evenAt', 0.04, { min: 0, max: 1 }); // share of its lift that holding level may waste before the short side is a hard want
+const fightBays = param('fightBays', 1, { min: 0, max: 14 }); // dart bays under which a lost one is a hard want
+const wanted = param('wanted', 1.35, { min: 1, max: 3 }); // times its weight: under this it makes propellers in calm regions
+const bayMend = param('bayMend', 0.5, { min: 0, max: 1 }); // share of health under which a bay in a calm region is healed
+const routeMax = param('routeMax', 12, { min: 0, max: 200 }); // juice it pays on a way to a bay or a radar
+const blockWait = param('blockWait', 6, { min: 0, max: 120 }); // s before it tries again a part whose cell was blocked
+const needMax = param('needMax', 120, { min: 10, max: 2000 }); // juice of wants it sells for in one look
+const debug = param('debug', 0, { min: 0, max: 1 }); // 1 logs what it spent and sold, by what for, every 30 s
+
+const LIFT = 120; // N, a propeller at full (propeller.json)
+const G = 9.81;
+// What a part sells for whole, near enough (the defs' `juice`, else their mass): `own` has the real figure.
+const WORTH = { densebattery: 3, propeller: 1, frame: 1, armorplate: 5, fabbay: 100, reactor: 150, radar: 5, gun: 1, rotator: 1.5, laser: 20 };
+
+const CELLS = new Map();
+const cellOf = (id) => {
+  let c = CELLS.get(id);
+  if (c === undefined) {
+    const m = id.match(/@(-?\d+),(-?\d+)/);
+    c = { x: Number(m[1]), y: Number(m[2]) };
+    CELLS.set(id, c);
+  }
+  return c;
+};
+const key = (x, y) => x * 4096 + y;
+
+function setup() {
+  const core = parts.find((p) => p.type === 'core');
+  state.c = cellOf(core.id);
+  // Its own parts: what it was built with. A dart or a pod a bay holds is not for sale.
+  state.base = {};
+  for (const p of parts) state.base[p.id] = true;
+  state.sold = {}; // what it gave up
+  state.heat = {}; // region: when it last lost a part there
+  state.seen = {}; // what was lost at the last look
+  state.due = {}; // what a scrap under way will bring
+  state.blocked = {}; // part: when its cell was last found blocked
+  state.last = '';
+  state.spent = {};
+  state.got = {};
+}
+
+const away = (c) => Math.max(Math.abs(c.x - state.c.x), Math.abs(c.y - state.c.y));
+const inKeep = (c) => Math.abs(c.x - state.c.x) <= keepR && c.y - state.c.y >= -keepR && c.y - state.c.y <= keepR;
+const regionOf = (x) => Math.floor((x - state.c.x) / region);
+const calm = (x) => time - (state.heat[regionOf(x)] ?? -1000) > quiet;
+const mine = (p) => state.base[p.id] === true;
+
+function say(text) {
+  if (text === state.last) return;
+  state.last = text;
+  log(text);
+}
+
+/**
+ * Lift it can hold level as the pilot flies, as times its weight, the share of its lift that holding level wastes, and
+ * which wing is short (`lprop` or `rprop`, '' for neither). The pilot runs every propeller of a wing at one throttle,
+ * so the long wing idles down until the turns about the middle match: lift = short wing whole plus the long wing at the
+ * share that balances it. Counted whole, a draft read 1.36 and made nothing while it sat on the ground for 26 minutes:
+ * 132 propellers left of its middle and 91 right, and the turn to stay level took all it had (hurt replay, seed 3).
+ */
+function liftNow() {
+  let m = 0;
+  let mx = 0;
+  for (const p of parts) {
+    if (!mine(p)) continue;
+    m += p.mass;
+    mx += p.mass * cellOf(p.id).x;
+  }
+  const cx = mx / Math.max(m, 1e-9);
+  let nl = 0;
+  let nr = 0;
+  let sl = 0;
+  let sr = 0;
+  for (const p of parts) {
+    if (p.type !== 'propeller' || p.tags.length === 0) continue;
+    const a = cellOf(p.id).x - cx;
+    if (p.tags[0] === 'lprop') {
+      nl++;
+      sl -= a;
+    } else if (p.tags[0] === 'rprop') {
+      nr++;
+      sr += a;
+    }
+  }
+  // Each wing's turn at full, both counted the way they lift the ship level (a wing past the middle turns it wrong).
+  sl = Math.max(sl, 0);
+  sr = Math.max(sr, 0);
+  let held = nl + nr;
+  let short = '';
+  if (sl > sr * 1.0001) {
+    held = nr + (sl > 0 ? (nl * sr) / sl : 0);
+    short = 'rprop';
+  } else if (sr > sl * 1.0001) {
+    held = nl + (sr > 0 ? (nr * sl) / sr : 0);
+    short = 'lprop';
+  }
+  const whole = nl + nr;
+  return { times: (held * LIFT) / (self.mass * G), waste: whole > 0 ? 1 - held / whole : 0, short, props: whole };
+}
+
+/** The parts to make to reach `target` from the living robot, nearest the robot first, or null. */
+function route(target, gone) {
+  if (target.touching) return [target];
+  const cells = new Map();
+  for (const p of gone) if (p.type === 'frame' || p.type === 'densebattery' || p.type === 'armorplate') cells.set(key(p.x, p.y), p);
+  const from = new Map();
+  const queue = [];
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const p = cells.get(key(target.x + dx, target.y + dy));
+    if (p && !from.has(p)) {
+      from.set(p, null);
+      queue.push(p);
+    }
+  }
+  for (let i = 0; i < queue.length && i < 200; i++) {
+    const p = queue[i];
+    if (p.touching) {
+      const path = [];
+      for (let q = p; q; q = from.get(q)) path.push(q);
+      path.push(target);
+      return path;
+    }
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = cells.get(key(p.x + dx, p.y + dy));
+      if (n && !from.has(n)) {
+        from.set(n, p);
+        queue.push(n);
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * What the look wants, most wanted first: `{ id, cost, why, tier }`. `tier` is what it may sell for it (`sell`): 0
+ * nothing, paid only from what it holds over the float; -1 nothing, paid only from what is over twice the float.
+ */
+function wants(gone, l) {
+  const list = [];
+  const open = new Set();
+  const add = (p, why, tier) => {
+    if (open.has(p.id)) return;
+    open.add(p.id);
+    list.push({ id: p.id, cost: p.create, why, tier });
+  };
+  const reach = gone.filter((p) => p.touching);
+  // 1: the keep, nearest the core first (the bottom of the well), the cheapest first.
+  const keep = reach.filter((p) => inKeep(p) && p.type !== 'laser').sort((a, b) => away(a) - away(b) || Math.hypot(a.x - state.c.x, a.y - state.c.y) - Math.hypot(b.x - state.c.x, b.y - state.c.y));
+  for (const p of keep) add(p, 'keep', away(p) <= deepR ? 3 : 2);
+  // 2: the eyes, and the way to them: worth selling for with under 2 radars standing (a pair at either wing tip sees
+  // all round), else only in calm regions from what is over the float. Made whenever one went, the radars at the tip
+  // facing the enemy cost 79 in a fight and died again each time (seed 4).
+  const eyes = parts.filter((p) => p.type === 'radar').length;
+  for (const p of gone.filter((q) => q.type === 'radar' && (eyes < 2 || calm(q.x)))) {
+    const path = route(p, gone);
+    if (path && path.reduce((n, q) => n + q.create, 0) - p.create <= routeMax) add(path[0], 'eyes', eyes < 2 ? 2 : 0);
+  }
+  // 3: the pod bays (they sit in the keep: already wanted there when they touch).
+  // 3b: somewhere to keep energy, or it never lets a dart go (`minStore`). The nearest the core first.
+  const store = parts.filter((p) => p.type === 'densebattery').length;
+  if (store < minStore) {
+    const cells = reach.filter((p) => p.type === 'densebattery').sort((a, b) => Math.abs(a.x - state.c.x) - Math.abs(b.x - state.c.x));
+    for (const p of cells.slice(0, minStore - store)) add(p, 'store', 3);
+  }
+  // 4: the air, when it would fall: the short side first, and the deck under the propellers.
+  const props = reach.filter((p) => p.type === 'propeller');
+  const side = (p) => (l.short === '' ? 0 : p.tags[0] === l.short ? -1 : 1);
+  props.sort((a, b) => side(a) - side(b) || a.y - b.y);
+  const short = (to) => Math.ceil(((to - l.times) * self.mass * G) / LIFT) + 4;
+  if (l.times < safe) {
+    for (const p of props.slice(0, Math.max(short(safe), 12))) add(p, 'lift', 2);
+    for (const p of reach.filter((q) => q.type === 'frame' && q.y === 2).slice(0, 8)) add(p, 'deck', 2);
+  }
+  // 4b: level: the short side's propellers while holding level wastes over `evenAt` of its lift.
+  if (l.waste > evenAt) for (const p of props.filter((q) => side(q) < 0).slice(0, 24)) add(p, 'even', 2);
+  // 5: dart bays in calm regions, the nearest the core first, and the way to one that hangs in the air. Under
+  // `fightBays` standing it has nothing to kill with: a draft with none lived 1800 s and never fought again (hurt
+  // replay, seed 3), so then a bay is worth selling for, a pod bay too (`sell`).
+  const darting = parts.filter((p) => p.type === 'fabbay' && mine(p) && p.tags.length > 0 && p.tags[0].startsWith('bay')).length;
+  const bays = gone.filter((p) => p.type === 'fabbay' && p.tags[0]?.startsWith('bay') && calm(p.x) && Math.abs(p.x - state.c.x) >= bayAway).sort((a, b) => Math.abs(a.x - state.c.x) - Math.abs(b.x - state.c.x));
+  for (const p of bays) {
+    const path = route(p, gone);
+    if (!path) continue;
+    if (path.reduce((n, q) => n + q.create, 0) - p.create > routeMax) continue;
+    add(path[0], path.length > 1 ? 'way to bay' : 'bay', darting < fightBays ? 2 : 0);
+    break;
+  }
+  // 6: more lift, the turrets, reactors and the rest of the hull, in calm regions.
+  if (l.times < wanted) for (const p of props.filter((q) => calm(q.x)).slice(0, short(wanted))) add(p, 'lift', 0);
+  for (const p of reach) if (calm(p.x) && (p.type === 'rotator' || p.type === 'gun' || p.type === 'laser')) add(p, 'turret', 0);
+  for (const p of reach) if (calm(p.x) && p.type === 'reactor') add(p, 'reactor', 0);
+  // Batteries only up to `minDense`: past it the float sells them again.
+  let more = minDense - store;
+  for (const p of reach) if (calm(p.x) && (p.type === 'frame' || (p.type === 'densebattery' && more-- > 0))) add(p, 'hull', -1);
+  return list;
+}
+
+/**
+ * What it gives up, best first, as far as it may: `tier` 1 for any want and the float, 2 for a hard want (the keep, the
+ * eyes, the air), 3 for the keep near the core (a well within `deepR`). `falling`: under its own weight held level, it
+ * sells its batteries down to `minStore` too, and nothing more: its remedy is propellers at 0.5 each on the short wing.
+ * Falling once sold its reactors down to 1 and its bays to none, and a wing hit lopsided reads falling for a moment in
+ * most fights: 3 reactors went by 180 s, and it lost to the r at 250 s (seed 5).
+ * Each scrap is a job, and a job made a part of the keep instead: a battery brings 3, a propeller 1, a reactor 150 (a
+ * draft that sold batteries and propellers for the keep made 6 parts a look where it had 10 jobs, and starved).
+ */
+function sell(tier, falling, l, calmNow, fight) {
+  const out = [];
+  const reactors = parts.filter((p) => p.type === 'reactor' && mine(p) && !state.sold[p.id]);
+  reactors.sort((a, b) => Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
+  const kept = tier >= 3 ? deepReactors : minReactors;
+  for (const p of reactors.slice(0, Math.max(0, reactors.length - kept))) out.push({ id: p.id, gives: WORTH.reactor, why: 'reactor' });
+  // Batteries far from the core (those beside the keep are its cover, under the bays' hollows), and never for the float
+  // alone: they hold the energy for its darts. Sold for the float, 25 of them by 90 s left a pool of 61 kJ, and the
+  // darts wait while it is under 35 (seed 4).
+  const dense = parts.filter((p) => p.type === 'densebattery' && mine(p) && !state.sold[p.id] && (falling || (tier >= 2 && Math.abs(cellOf(p.id).x - state.c.x) > keepR + 5)));
+  dense.sort((a, b) => Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
+  const all = parts.filter((p) => p.type === 'densebattery').length;
+  for (const p of dense.slice(0, Math.max(0, Math.min(dense.length, all - (falling ? minStore : minDense))))) out.push({ id: p.id, gives: WORTH.densebattery, why: 'battery' });
+  // Propellers over `sellTo`, when calm: a job brings 1, so never while the keep is being dug and every job is a part
+  // of it. From the long side only, while it is uneven; the top row first (nothing stands on a propeller), the
+  // furthest out first.
+  if (calmNow && l.times > sellTo) {
+    const n = Math.floor(((l.times - sellTo) * self.mass * G) / LIFT);
+    const long = (p) => l.waste <= evenAt / 2 || (p.tags.length > 0 && p.tags[0] !== l.short);
+    const props = parts.filter((p) => p.type === 'propeller' && mine(p) && !state.sold[p.id] && long(p));
+    props.sort((a, b) => cellOf(b.id).y - cellOf(a.id).y || Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
+    for (const p of props.slice(0, n)) out.push({ id: p.id, gives: WORTH.propeller, why: 'propeller' });
+  }
+  // With no dart bay to fight with, one of its two pod bays: hidden but harmless, it can only draw.
+  if (tier >= 2 && !falling && fight) {
+    const pods = parts.filter((p) => p.type === 'fabbay' && mine(p) && p.tags.length > 0 && p.tags[0].startsWith('jam') && !state.sold[p.id]);
+    for (const p of pods.slice(0, Math.max(0, pods.length - 1))) out.push({ id: p.id, gives: WORTH.fabbay, why: 'pod bay' });
+  }
+  if (tier >= 3) {
+    const bays = parts.filter((p) => p.type === 'fabbay' && mine(p) && !inKeep(cellOf(p.id)) && !state.sold[p.id]);
+    bays.sort((a, b) => Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
+    for (const p of bays.slice(0, Math.max(0, bays.length - minBays))) out.push({ id: p.id, gives: WORTH.fabbay, why: 'bay' });
+  }
+  return out;
+}
+
+function think() {
+  const gone = (lost() ?? []).filter((p) => !state.sold[p.id]);
+  const seen = {};
+  for (const p of gone) {
+    seen[p.id] = true;
+    if (state.seen[p.id]) continue;
+    state.heat[regionOf(p.x)] = time;
+    if (inKeep(p)) state.dug = time;
+  }
+  state.seen = seen;
+  const work = jobs();
+  const busy = new Set(work.jobs.map((j) => j.part));
+  let hold = tank();
+  for (const j of work.jobs) if (j.kind === 'scrap') hold += state.due[j.part] ?? 0;
+  const l = liftNow();
+  let free = work.free;
+  const wish = wants(gone, l).filter((w) => !busy.has(w.id) && !(time - (state.blocked[w.id] ?? -1000) < blockWait));
+  let money = hold;
+  const made = {};
+  let need = 0;
+  let tier = 0; // the most it may sell for what it cannot pay
+  let fight = false; // a dart bay is wanted and it has none: a pod bay is for sale
+  let why = '';
+  for (const w of wish) {
+    // What can wait is paid only from what is over the float: a draft that sold for
+    // bays spent 300 on six, made at 1 percent and shot away again, and had nothing for the keep when it was dug.
+    // The rest of the hull (tier -1) only from twice the float: frames off the wings are little cover for the keep.
+    const keepBack = w.tier > 0 ? 0 : w.tier < 0 ? 2 * float : float;
+    if (free > 0 && money - w.cost >= keepBack) {
+      const done = build(w.id);
+      if (done.ok) {
+        money -= w.cost;
+        free--;
+        made[w.why] = (made[w.why] ?? 0) + 1;
+        spend(w.why, w.cost);
+      } else if (done.why === 'blocked') state.blocked[w.id] = time;
+      continue;
+    }
+    if (w.tier > 0 && money < w.cost) {
+      need += w.cost;
+      tier = Math.max(tier, w.tier);
+      if (why === '') why = w.why;
+      if (w.why === 'bay' || w.why === 'way to bay') fight = true;
+      if (need > needMax) break;
+    }
+  }
+  // The keep's plates and frames, the nearest the core first: a whole plate stops a blast, one at 1 percent none.
+  const keep = (own({ near: self.pos, most: 260 }) ?? []).filter((p) => !busy.has(p.id) && inKeep(cellOf(p.id)) && (p.type === 'armorplate' || p.type === 'frame'));
+  // Frames only near the core: one at 1 percent halves a blast as well as a whole one, and the plates are what stops it.
+  const mend = keep.filter((p) => p.health < (p.type === 'frame' ? (away(cellOf(p.id)) <= deepR + 1 ? frameAt : 0) : plateAt) * p.maxHealth).sort((a, b) => away(cellOf(a.id)) - away(cellOf(b.id)) || a.health / a.maxHealth - b.health / b.maxHealth);
+  for (const p of mend) {
+    if (free <= 0) break;
+    if (money < p.heal) {
+      need += p.heal;
+      tier = Math.max(tier, 2);
+      if (why === '') why = 'mending the keep';
+      if (need > needMax) break;
+      if (money < 0.05) continue;
+    }
+    const pay = Math.min(p.heal, money);
+    const share = p.health / p.maxHealth;
+    if (heal(p.id, share + ((1 - share) * pay) / Math.max(p.heal, 1e-6)).ok) {
+      money -= pay;
+      free--;
+      spend(p.type === 'frame' ? 'heal frames' : 'heal plates', pay);
+    }
+  }
+  // Radars healed to full with what it has, as the eyes are made: one made comes out at 0.4 health, and a draft remade
+  // them 20 times in a fight (seed 4). Then dart bays and pod bays standing, healed to full with what is over the float
+  // in calm regions: one made comes out at 1.5 health and dies to the splash of any dart.
+  if (free > 0 && money > 0.5) {
+    const kit = (own({ of: ['fabbay', 'radar'] }) ?? []).filter((q) => !busy.has(q.id) && q.health < (q.type === 'radar' ? 0.9 : bayMend) * q.maxHealth);
+    const fewEyes = parts.filter((q) => q.type === 'radar').length <= 2;
+    for (const p of kit.filter((q) => q.type === 'radar')) {
+      if (free <= 0 || money - p.heal < (fewEyes ? 0 : float)) break;
+      if (heal(p.id, 1).ok) {
+        money -= p.heal;
+        free--;
+        spend('heal eyes', p.heal);
+      }
+    }
+    for (const p of kit.filter((q) => q.type === 'fabbay' && calm(cellOf(q.id).x))) {
+      if (free <= 0 || money - p.heal < float) break;
+      if (heal(p.id, 1).ok) {
+        money -= p.heal;
+        free--;
+        spend('heal bays', p.heal);
+      }
+    }
+  }
+  const short = need + float - money;
+  const falling = l.times < 1;
+  if (short > 0 && free > 0) {
+    const offer = sell(Math.max(falling ? 2 : 1, tier), falling, l, time - (state.dug ?? -1000) >= siegeFor, fight).slice(0, 200);
+    const may = new Set(spare(offer.map((s) => s.id)) ?? []);
+    let got = 0;
+    let n = 0;
+    for (const s of offer) {
+      if (free <= 0 || got >= short) break;
+      if (!may.has(s.id)) continue;
+      const done = scrap(s.id);
+      if (done.ok) {
+        state.sold[s.id] = true;
+        state.due[s.id] = s.gives;
+        got += s.gives;
+        free--;
+        n++;
+        state.got[s.why] = (state.got[s.why] ?? 0) + s.gives;
+      } else if (done.why === 'too many orders this tick') break;
+    }
+    if (n > 0) log(`sell ${n} (${got.toFixed(0)}) for ${why || 'the float'}: lift ${l.times.toFixed(2)}, need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
+  }
+  const list = Object.keys(made).map((k) => `${k} ${made[k]}`).join(', ');
+  if (list !== '') say(`made ${list}: lift ${l.times.toFixed(2)}, tank ${money.toFixed(1)}, ${gone.length} lost`);
+  if (debug > 0.5 && time - (state.told ?? 0) >= 30) {
+    state.told = time;
+    const show = (o) => Object.keys(o).map((k) => `${k} ${o[k].toFixed(0)}`).join(', ');
+    log(`spent: ${show(state.spent)}; sold: ${show(state.got)}`);
+  }
+}
+
+/** What it paid, by what for: for the log. */
+function spend(why, juice) {
+  state.spent[why] = (state.spent[why] ?? 0) + juice;
+}
+
+function tick() {
+  if (repairOn >= 1) think();
+  // On the beat: with more than one job at a time, what is made lands every 30th tick, so a look just on it lands at
+  // once. While the keep is being dug it looks more often: a heal runs between beats.
+  const step = time - (state.dug ?? -1000) < siegeFor ? siegeEvery : every;
+  sleep(step - 1 - (frame % step));
+}
