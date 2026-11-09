@@ -286,8 +286,10 @@ function think(ordered) {
       else if (p.type === 'gun') now.guns[t] = (now.guns[t] ?? 0) + 1;
     }
   }
-  // A keep on the ground that its propellers cannot lift: a wreck, which stays down.
-  now.wreck = state.keep && now.lift < now.weight && Math.abs(self.vel.y) < 2 && Math.abs(self.vel.x) < 2;
+  // A keep on the ground that its propellers cannot lift: a wreck, which stays down. Sliding counts: a stub of Palisade-r
+  // with 6 propellers left dragged itself along the ground at 24 m/s for 1700 s, off the end of the 80 km world (r
+  // against r, seed 3).
+  now.wreck = state.keep && now.lift < now.weight && self.pos.y - (ground ? ground.y : 0) < 8;
   // What went since the last look that it did not sell: fire, by region. What it made and lost before it was healed
   // is not made again for `burnFor` s: at 1 percent it lives one shell.
   if (state.live) {
@@ -411,7 +413,9 @@ function think(ordered) {
   // The keep sells for its reserve only once wrecked: flying, it keeps its weight as the pilot knows it (with 26 parts
   // sold at its spawn to fill the reserve it came down at 52 m/s where the r came down at 38, and lost its core in the
   // crash, seed 1).
-  const shortBy = need + (state.keep && !now.wreck ? 0 : hold) - money;
+  let shortBy = need + (state.keep && !now.wreck ? 0 : hold) - money;
+  // A wreck sells what would drag it about whether it needs the juice or not.
+  if (now.wreck && shortBy <= 0 && parts.some((p) => p.type === 'propeller' || p.type === 'thruster')) shortBy = 1;
   if (shortBy > 0 && free > 0 && orders < ORDERS) {
     const offer = offers(shortBy, hard, live, now, busy);
     const asked = offer.length > 0 ? spare(offer.map((s) => s.id)) : [];
