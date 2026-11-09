@@ -52,13 +52,13 @@ const quiet = param('quiet', 4, { min: 0, max: 30 }); // s since a region lost a
 const region = param('region', 6, { min: 1, max: 60 }); // cells to a side of a region
 const float = param('float', 30, { min: 0, max: 500 }); // juice it keeps in the tank ahead of need
 const plateAt = param('plateAt', 0.98, { min: 0, max: 1 }); // share of health under which a plate near the keep is healed
-const bayBudget = param('bayBudget', 200, { min: 0, max: 5000 }); // juice a minute it spends on bays, made and healed
+const bayBudget = param('bayBudget', 200, { min: 0, max: 5000 }); // juice a minute it spends making bays
 const lowEnergy = param('lowEnergy', 0.15, { min: 0, max: 1 }); // pool share under which batteries are sold for the float
 const fullEnergy = param('fullEnergy', 0.95, { min: 0, max: 1 }); // pool share over which batteries and spare reactors are sold for the float
 const lowPower = param('lowPower', 0.8, { min: 0, max: 1 }); // pool share under which lost small reactors are made again
 const spareReactorsKept = param('spareReactors', 2, { min: 0, max: 24 }); // small reactors it keeps past what its bays draw
 const minDense = param('minDense', 40, { min: 0, max: 200 }); // batteries it keeps when it sells them for the float (it has 119)
-const minDenseHard = param('minDenseHard', 10, { min: 0, max: 200 }); // and for the keep or the link
+const minDenseHard = param('minDenseHard', 10, { min: 0, max: 200 }); // and for the core
 const minReactors = param('minReactors', 8, { min: 0, max: 24 }); // small reactors it keeps when it sells them for the core
 const nearGone = param('nearGone', 0.35, { min: 0, max: 1 }); // share of health under which a plate near the core is sold for as the core
 const roofRows = param('roofRows', 3, { min: 0, max: 10 }); // the keep's top rows it sells when the core is in danger
@@ -79,7 +79,6 @@ const cellOf = (id) => {
   return c;
 };
 const key = (x, y) => x * 4096 + y;
-// What a part sells for at full health (`own` and `lost` have the real figures).
 // What it heals of what it made out of the keep.
 const CHEAP = new Set(['armorplate', 'frame', 'grapple']);
 // What a bay draws building, about (fabbay.json 800 W at most): a dart (1242 J in 6.7 s) and a burner (19480 J in 24.4 s).
@@ -96,7 +95,6 @@ let BP = new Map(); // every part it had: id to { id, type, x, y, tags }
 let KEEP = null; // the keep's box: { x0, x1, y1 }
 let BAYS = []; // its bays
 let POWER = []; // small reactors, the furthest from the core first
-let ANCHORS = []; // grapples
 let GRIPS = []; // decouplers: { id, rider } where rider is the tag of what each held
 let BOTTOM = []; // bottom plates past `farR`, the furthest first
 let NEAR_BOTTOM = []; // the rest of the bottom plates out of the keep, the furthest first
@@ -143,7 +141,6 @@ function setup() {
   const list = [...BP.values()];
   BAYS = list.filter((b) => b.type === 'fabbay').map((b) => b.id);
   POWER = list.filter((b) => b.type === 'smallreactor').sort(byFar).map((b) => b.id);
-  ANCHORS = list.filter((b) => b.type === 'grapple').map((b) => b.id);
   GRIPS = [];
   for (const b of list) {
     if (b.type !== 'decoupler') continue;
