@@ -49,7 +49,12 @@ const minDense = param('minDense', 16, { min: 0, max: 40 }); // dense batteries 
 const minStore = param('minStore', 10, { min: 0, max: 40 });
 const minReactors = param('minReactors', 4, { min: 0, max: 5 }); // reactors it keeps when it sells for the float or a hard want
 const deepReactors = param('deepReactors', 3, { min: 0, max: 5 }); // and for a well near the core
-const minBays = param('minBays', 8, { min: 0, max: 14 }); // dart bays it keeps when it sells for a well near the core
+// Dart bays it keeps when it sells for a well near the core. 8 left it nothing to sell in its last 17 s (seed 4): tank
+// empty, batteries and reactors at their floors, 7 bays, and the well went down to the core in one volley.
+const minBays = param('minBays', 4, { min: 0, max: 14 });
+// Cells from the core under which a lost dart bay is not made again: the four nearest stand in the scatter of every
+// volley at the keep, and the three it made there for 152 died again (seed 4).
+const bayAway = param('bayAway', 12, { min: 0, max: 60 });
 const sellTo = param('sellTo', 1.45, { min: 1, max: 3 }); // times its weight in lift: in calm it sells propellers over this
 const deepR = param('deepR', 3, { min: 1, max: 7 }); // cells round the core: a part lost this near is a well near the core
 const siegeEvery = param('siegeEvery', 10, { min: 1, max: 30 }); // ticks between looks while the keep is being dug
@@ -154,7 +159,7 @@ function route(target, gone) {
 
 /**
  * What the look wants, most wanted first: `{ id, cost, why, tier }`. `tier` is what it may sell for it (`sell`): 0
- * nothing, paid only from what it holds over the float.
+ * nothing, paid only from what it holds over the float; -1 nothing, paid only from what is over twice the float.
  */
 function wants(gone, l) {
   const list = [];
@@ -190,7 +195,7 @@ function wants(gone, l) {
     for (const p of reach.filter((q) => q.type === 'frame' && q.y === 2).slice(0, 8)) add(p, 'deck', 2);
   }
   // 5: dart bays in calm regions, the nearest the core first, and the way to one that hangs in the air.
-  const bays = gone.filter((p) => p.type === 'fabbay' && calm(p.x)).sort((a, b) => Math.abs(a.x - state.c.x) - Math.abs(b.x - state.c.x));
+  const bays = gone.filter((p) => p.type === 'fabbay' && calm(p.x) && Math.abs(p.x - state.c.x) >= bayAway).sort((a, b) => Math.abs(a.x - state.c.x) - Math.abs(b.x - state.c.x));
   for (const p of bays) {
     const path = route(p, gone);
     if (!path) continue;
@@ -204,7 +209,7 @@ function wants(gone, l) {
   for (const p of reach) if (calm(p.x) && p.type === 'reactor') add(p, 'reactor', 0);
   // Batteries only up to `minDense`: past it the float sells them again.
   let more = minDense - store;
-  for (const p of reach) if (calm(p.x) && (p.type === 'frame' || (p.type === 'densebattery' && more-- > 0))) add(p, 'hull', 0);
+  for (const p of reach) if (calm(p.x) && (p.type === 'frame' || (p.type === 'densebattery' && more-- > 0))) add(p, 'hull', -1);
   return list;
 }
 
@@ -266,7 +271,8 @@ function think() {
   for (const w of wish) {
     // What can wait is paid only from what is over the float: a draft that sold for
     // bays spent 300 on six, made at 1 percent and shot away again, and had nothing for the keep when it was dug.
-    const keepBack = w.tier > 0 ? 0 : float;
+    // The rest of the hull (tier -1) only from twice the float: frames off the wings are little cover for the keep.
+    const keepBack = w.tier > 0 ? 0 : w.tier < 0 ? 2 * float : float;
     if (free > 0 && money - w.cost >= keepBack) {
       const done = build(w.id);
       if (done.ok) {
@@ -305,10 +311,20 @@ function think() {
       spend(p.type === 'frame' ? 'heal frames' : 'heal plates', pay);
     }
   }
-  // Dart bays and pod bays standing, healed to full with what is over the float in calm regions: one made comes out at
-  // 1.5 health and dies to the splash of any dart.
-  if (free > 0 && money > float) {
-    for (const p of (own({ of: 'fabbay' }) ?? []).filter((q) => q.health < bayMend * q.maxHealth && calm(cellOf(q.id).x) && !busy.has(q.id))) {
+  // Radars healed to full with what it has, as the eyes are made: one made comes out at 0.4 health, and a draft remade
+  // them 20 times in a fight (seed 4). Then dart bays and pod bays standing, healed to full with what is over the float
+  // in calm regions: one made comes out at 1.5 health and dies to the splash of any dart.
+  if (free > 0 && money > 0.5) {
+    const kit = (own({ of: ['fabbay', 'radar'] }) ?? []).filter((q) => !busy.has(q.id) && q.health < (q.type === 'radar' ? 0.9 : bayMend) * q.maxHealth);
+    for (const p of kit.filter((q) => q.type === 'radar')) {
+      if (free <= 0 || money < p.heal) break;
+      if (heal(p.id, 1).ok) {
+        money -= p.heal;
+        free--;
+        spend('heal eyes', p.heal);
+      }
+    }
+    for (const p of kit.filter((q) => q.type === 'fabbay' && calm(cellOf(q.id).x))) {
       if (free <= 0 || money - p.heal < float) break;
       if (heal(p.id, 1).ok) {
         money -= p.heal;
