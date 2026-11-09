@@ -51,6 +51,9 @@ const float = param('float', 2, { min: 0, max: 50 }); // juice a gunship keeps i
 const medicFor = param('medicFor', 3, { min: 0, max: 30 }); // s after the king's cover was last hit that it heals it every tick
 const wayMax = param('wayMax', 6, { min: 0, max: 30 }); // cells it builds through to reach a lost part it wants
 const heldFor = param('heldFor', 8, { min: 0, max: 60 }); // s it does not offer again what `spare` turned down
+// s it does not make again what it made and lost before it was healed: under a beam a gunship made the same propellers
+// six times in 1.5 s (rw against r, seed 2, left seat), each one gone the tick after it landed.
+const burnFor = param('burnFor', 4, { min: 0, max: 60 });
 
 const ORDERS = 16; // most orders a script may give a tick (the prelude)
 const LIFT = 120; // N, a propeller at full
@@ -89,6 +92,7 @@ function setup() {
   state.blocked = {};
   state.held = {};
   state.fresh = {}; // what it made, until healed
+  state.burnt = {}; // part: until when it is not made again (made, then lost at 1 percent)
   state.spent = {};
   state.tellAt = 0;
   state.last = '';
@@ -161,7 +165,7 @@ function wants(gone, now) {
   const list = [];
   const open = new Set();
   const add = (p, why, hard) => {
-    if (!p || open.has(p.id) || time - (state.blocked[p.id] ?? -1000) < 5) return;
+    if (!p || open.has(p.id) || time - (state.blocked[p.id] ?? -1000) < 5 || time < (state.burnt[p.id] ?? -1)) return;
     open.add(p.id);
     list.push({ id: p.id, cost: p.create, why, hard, type: p.type });
   };
@@ -206,8 +210,15 @@ function offers(short, hard, why, live, now, busy) {
   const room = self.energy.capacity - self.energy.stored >= BATTERY + 600;
   const keepDense = state.king ? kingDense : shipDense;
   let dense = now.dense - keepDense;
-  if (!state.king) for (const b of mine) if (b.type === 'decoupler') out.push({ id: b.id, gives: 1 });
-  if (room || (hard && !state.king)) {
+  if (!state.king) {
+    // A gunship: its decoupler, then frames that hold nothing (`spare` says which), the furthest from the core first.
+    for (const b of mine) if (b.type === 'decoupler') out.push({ id: b.id, gives: 1 });
+    for (const b of mine.filter((q) => q.type === 'frame' && near(q, state.c) > 1).sort(far)) out.push({ id: b.id, gives: 1 });
+  }
+  // A battery only once the pool has room for what it holds, never one still charged: its charge is a gunship's beams
+  // (18.6 kJ in all, a laser takes 2400 W). Sold charged to make a propeller under fire, the gunships of the left seat
+  // lost every melee of seeds 1 to 3 (rw against r: 1, 1 and 2 gunships left at 60 s against 10, 18 and 14).
+  if (room) {
     for (const b of mine.filter((q) => q.type === 'densebattery').sort(far)) {
       if (dense <= 0) break;
       out.push({ id: b.id, gives: 3 });
@@ -235,8 +246,6 @@ function offers(short, hard, why, live, now, busy) {
     for (const b of mine.filter((q) => q.type === 'frame' && q.y !== state.roof && near(q, state.c) > 2).sort(far)) out.push({ id: b.id, gives: 1 });
     return out;
   }
-  // A gunship: frames that hold nothing (`spare` says which), the furthest from the core first.
-  for (const b of mine.filter((q) => q.type === 'frame' && near(q, state.c) > 1).sort(far)) out.push({ id: b.id, gives: 1 });
   return out;
 }
 
@@ -274,6 +283,10 @@ function think(ordered) {
       const b = BP.get(id);
       if (!b || b.type === 'jammer') continue;
       state.hitAt = time;
+      if (state.fresh[id]) {
+        state.burnt[id] = time + burnFor;
+        delete state.fresh[id];
+      }
       if (state.cover.includes(id) || id === state.coreId) state.coverAt = time;
     }
   }
@@ -329,7 +342,12 @@ function think(ordered) {
     if (state.coverHp >= 0 && hp < state.coverHp - 0.01) state.coverAt = time;
     state.coverHp = hp;
   }
-  for (const id of fresh) if (!alive.has(id) && !busy.has(id)) delete state.fresh[id];
+  for (const id of fresh) {
+    if (alive.has(id) || busy.has(id)) continue;
+    // Landed and gone before the next look, or never landed: not made again for a while either way. A pod burns out.
+    if (BP.get(id)?.type !== 'jammer') state.burnt[id] = time + burnFor;
+    delete state.fresh[id];
+  }
   const heals = [];
   for (const q of kit) {
     if (q.health >= q.maxHealth) {
