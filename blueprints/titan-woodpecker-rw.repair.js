@@ -1,38 +1,46 @@
 // Repair of titan-woodpecker-rw: what it gives up and what it makes, in what order. The engine only takes orders (`scrap`,
-// `build`, `heal`): every decision is here, and the brain fights on whatever is left (it finds its bays, flares and
+// `build`, `heal`): every decision is here, and the brain fights on whatever is left (it reads its bays, flares and
 // anchors by tag every tick, so a bay made again builds and lets go like the first). It looks twice a second and ends
-// each look with `sleep`; while a beam or a blast is on its keep or the floor beside it, every `siegeEvery` ticks.
-// Param `repair` 0 turns it all off.
+// each look with `sleep`; while its plates are being hurt, every `siegeEvery` ticks. Param `repair` 0 turns it all off.
 //
 // A roped base 181 cells long and three rows thick (plates on the ground, batteries and small reactors, frames on top),
-// a keep of 241 plates 19 wide and 13 tall over the core, which sits on the ground in the middle of the bottom row with
-// the radar and the radio beside it. The rack's darts and burners go in the first 20 s, and then what fights is twelve
-// bays at the two ends (six of darts, six of burners) and the energy for them. The flares on the end masts draw darts.
-// How Woodpecker-r dies against itself (seed 1, 195 s; seed 2, 108 s): not by the darts' well (its keep stays at 97
-// percent), but by beams. The enemy's burners stand off low on its side and burn along the thinnest line to the core,
-// which is along the bottom rows: the frames and batteries of the floor beside the keep go in a tenth of a second each,
-// the floor is cut through at the keep's edge, and a wing goes with half the bays, reactors and batteries (60 to 80 s
-// in, both sides). Then one burner burns six plates, two batteries and the radio along the bottom row into the core.
-// A plate takes a quarter of a beam (150 a second, 1.7 s for a whole one), and healing it costs a hundredth of a juice a
-// point: a plate kept healed under a beam costs 1.5 juice a second and never goes. Frames, batteries, the radio and the
-// core take a beam in full and go before a look can see them.
+// a keep of 241 plates 19 wide and 13 tall over the core, which sits on the ground in the bottom row with the radar and
+// the radio beside it. The rack's darts and burners go in the first 20 s; then what fights is twelve bays at the two
+// ends (six of darts, six of burners) and the reactors that feed them.
+// How Woodpecker-r dies against itself (seeds 1 to 5, its core gone at 47 to 195 s): not by the darts' well (seed 1:
+// its keep at 95 percent when the core went), but by its wings and by beams.
+// - The wings: under each of its 20 anchors the bottom row has a gap (the hook casts down through it) and the anchor
+//   holds on by its top face only, so every 8 cells a wing hangs by one frame of the deck (60 health). A dart that
+//   lands on the deck, or a beam along it, cuts a wing off with its bays, reactors and batteries (seed 1: 208 parts at
+//   24.9 s). Nothing made back stops that: the frame is gone in one blast.
+// - Beams: the enemy's burners burn along the thinnest line to the core, low along the bottom rows: six plates, two
+//   batteries and the radio on its right (seed 1, 187 to 195 s: one burner). A plate takes a quarter of a beam (150 a
+//   second, 1.7 s for a whole one), and healing it costs a hundredth of a juice a point: a plate kept healed under a
+//   beam costs 1.5 juice a second and never goes. Batteries, the radio and the core take a beam in full and go before a
+//   look can see them, so they live as long as the plates in front of them.
+// - A cut wing is debris: once it has lain still 10 s it is swept away and its cells are free to build in again.
 //
 // What it makes, most wanted first:
 // 1. Its plates under fire: every plate of the keep and of the floor within `linkR` cells of it that has lost health is
-//    healed to full, the most hurt first. The core, the radar and the radio too.
+//    healed to full, the most hurt first; the core, the radar and the radio first of all.
 // 2. The keep: anything lost within it goes back, the nearest the core first (the bottom of a well), once its cell has
 //    lost nothing for `hot` s: a part made under a beam comes out at 1 percent and dies on the tick it lands.
-// 3. The link: lost floor within `linkR` of the keep, in calm regions, so the wings stay on.
-// 4. The bays and the way to them, in calm regions, within `bayBudget` a minute; standing ones healed when calm (a beam
-//    burns a bay in a quarter of a second, a heal under it is 200 juice a second).
-// 5. Small reactors, anchors, and the rest of the floor, with what is over the float.
-// What it sells, a job each, and never what `spare` says would cut it in two:
-// - Grips that hold nothing (rack darts and burners gone, flares let go) and the floor's bottom plates past `farR`
-//   cells from the core, the furthest first: they guard nothing.
-// - Batteries out of the keep while the pool is under `lowEnergy` (an empty battery is only its worth), down to
-//   `minDense`.
-// - For the keep, the link or the core's own: frames of the deck past `farR`, then batteries whatever their charge down
-//   to `minDenseHard`, then small reactors past `minReactors`, the furthest first, then the floor nearer in.
+// The rest only with what is over the `float`, and never sold for past what guards nothing:
+// 3. Lost bays it touches, then the deck out to the furthest lost bay a frame at a time (0.5 to make, where a plate is
+//    2.5): a cut wing grows back to its bays, within `bayBudget` a minute. Bays are not healed: a beam burns one in a
+//    quarter of a second whatever its health, and the darts come down on the keep, not the wings.
+// 4. Small reactors while the pool is under `lowPower`, then the link's plates and frames, then anchors.
+// What it sells, a job each, never what `spare` says would cut it in two, by how badly it needs it:
+// - For the float: grips that hold nothing (the rack's darts and burners gone, flares let go), the bottom plates past
+//   `farR` cells from the core, and while the pool is full (its reactors make more than its bays draw) or nearly empty,
+//   batteries down to `minDense` and reactors past what its bays draw.
+// - For the keep: also the deck's frames and the bottom plates out of the link, and batteries down to `minDense`
+//   whatever their charge.
+// - For what is within `critR` of the core (the next part to go there may be the core): its batteries down to
+//   `minDenseHard`, reactors down to `minReactors`, the link's bottom plates, and its bays, the furthest first. A base
+//   with no core has no use for them.
+// It sold more and lost (v1, r against rw, seed 1): batteries and reactors for the link under fire, and it sat with an
+// empty tank and no bays and lost its core at 261 s.
 
 const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
 const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks
