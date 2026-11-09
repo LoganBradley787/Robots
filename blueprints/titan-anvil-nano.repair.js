@@ -83,6 +83,7 @@ const leanMargin = param('leanMargin', 1.6, { min: 1, max: 3 }); // the lift ove
 const steerAt = param('steerAt', 0.1, { min: 0, max: 1 }); // share of a push side under which, in the air, it sells its keep's plates and batteries to bring it back
 const tiesCore = param('tiesCore', 8, { min: 1, max: 30 }); // paths sharing no part that shedding leaves from the keep to the reactors
 const tiesLaser = param('tiesLaser', 3, { min: 1, max: 10 }); // and from each laser's mount
+const frontGuns = param('frontGuns', 12, { min: 0, max: 100 }); // Nano: lost guns toward the enemy made a look, under fire too, right after the keep
 
 const GROUPS = ['la', 'lb', 'pa', 'pb', 'ra', 'rb'];
 
@@ -309,6 +310,27 @@ function wants(gone, g, at, front, lean, grounded, liftShort) {
   // lift half came first, and it took every last juice to 89 lift boosters and flew at a cannon tower with its core
   // all but bare.
   for (const p of reach.filter((q) => fromCore(q.x, q.y) <= keepR && q.type !== 'jammer').sort((a, b) => fromCore(a.x, a.y) - fromCore(b.x, b.y))) add(p, 'keep', true);
+  // Nano: then the guns on the face toward the enemy, under fire too, and what each mounts on if that is lost too
+  // (round 4, seeds 4 and 5 against rw: chased 77 m behind for 80 s, rw's wall fired 10 guns into it and its own wall
+  // had none left. The 17 it had lost there cost half a juice each, and its tank went to hurt boosters first, which the
+  // shells took again). Healed first, with the keep (see healFresh): made at 1 percent, a gun is one shell.
+  if (front && frontGuns >= 1) {
+    const lostAt = new Map();
+    for (const p of gone) lostAt.set(key(p.x, p.y), p);
+    let n = 0;
+    for (const p of gone) {
+      if (p.type !== 'gun' || aims(p.rot, front) < frontAt || n >= frontGuns) continue;
+      let q = p;
+      if (!p.touching) {
+        // Its base is the cell behind its barrel (north unturned).
+        const a = (p.rot * Math.PI) / 180;
+        q = lostAt.get(key(p.x + Math.round(Math.sin(a)), p.y - Math.round(Math.cos(a))));
+        if (!q || !q.touching || q.type === 'jammer' || isLoadout(q)) continue;
+      }
+      add(q, 'front gun', true);
+      n++;
+    }
+  }
   // 2: boosters, the group that lost the largest share first.
   const share = (k) => (g[k].had > 0 ? g[k].now / g[k].had : 1);
   // A lift half is hurt only while its lift is short of `liftEnough` times its weight: stripped, a hurt half came
@@ -839,6 +861,7 @@ function think() {
   let hard = false;
   let why = '';
   let steer = false; // what it cannot pay for leads to a push side it has all but lost
+  let frontNeed = 0; // what of that is guns toward the enemy (see shield)
   const makeList = (list) => {
     for (const w of list) {
       if (!w.lift && (w.why !== 'keep' || w.shed) && w.why !== 'bridge' && w.kg > room) continue;
@@ -850,7 +873,7 @@ function think() {
           if (w.lift || w.why === 'bridge') state.fresh[w.id] = true;
           // The keep too, and it is healed first (see healFresh): made back at 1 percent, a plate over its core lasted
           // nothing under a beam, and a pop-out laser 42 m off burnt through to its core.
-          if (w.why === 'keep') state.fresh[w.id] = state.keepFresh[w.id] = true;
+          if (w.why === 'keep' || w.why === 'front gun') state.fresh[w.id] = state.keepFresh[w.id] = true;
           money -= w.cost;
           room += w.lift ? BOOST_N / 9.81 / margin - w.kg : -w.kg;
           free--;
@@ -860,6 +883,7 @@ function think() {
       }
       if (money < w.cost) {
         need += w.cost;
+        if (w.why === 'front gun') frontNeed += w.cost;
         hard = hard || w.hard;
         if (why === '') why = w.why;
         if (w.to === 'pa' || w.to === 'pb') steer = true;
@@ -946,6 +970,7 @@ function think() {
   // What its keep and hurt groups still need comes before its shield, jammers, frames and modules (see spendable):
   // after the first ram took 144 of its end boosters, its shield and a cannon took the juice it was selling for them.
   state.hardNeed = hard ? need : 0;
+  state.frontNeed = frontNeed;
   makeList(wish.filter((w) => !w.hard));
   healFresh(free);
   // What its loadout could not pay for, it sells for too, once its repairs are paid.
@@ -1658,7 +1683,10 @@ function shield(gone, orders) {
   let got = 0;
   // Only for the holes, not for healing what is there: paying the heals too, it sold 8 plates a look against shortfalls
   // of 80 to 160 and churned 471 plates in a duel, as rw rammed it from one side and then the other.
-  const short = holes > 0 ? holes + float - money : 0;
+  // Nano: and for the guns toward the enemy its repair could not pay for (see wants): out of batteries it may sell, with
+  // its tank at nothing, its wall toward rw stayed bare of guns for a minute while rw's wall fired into it.
+  const owed = holes + (state.frontNeed ?? 0);
+  const short = owed > 0 ? owed + float - money : 0;
   const farFace = (flat ? 'x' : 'y') + -sd;
   if (free > 0 && orders > 0) {
     const old = [];
