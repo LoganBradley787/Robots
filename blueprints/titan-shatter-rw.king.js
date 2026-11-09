@@ -171,10 +171,10 @@ function setup() {
   state.evade = -100;
 }
 
-function hasPod(k) {
+function podPart(k) {
   const tag = 'jam' + k;
-  for (const p of parts) if (p.type === 'jammer' && p.tags.indexOf(tag) >= 0) return true;
-  return false;
+  for (const p of parts) if (p.type === 'jammer' && p.tags.indexOf(tag) >= 0) return p;
+  return null;
 }
 
 // Where to be: `far` m and a bit from the main enemy's last place, on the side it is on now, at its height. In a
@@ -283,15 +283,21 @@ function tick() {
   // waited where it last heard of a titan, sure it was far, while that titan drove under it and shot it down).
   const listen = state.jamUntil > 0 && (state.foe ? refreshFoe > 0 && time - state.heard > refreshFoe : stale);
   if (exposed && t > 1.2 && time >= (listen ? state.jamUntil + lookFor : state.jamUntil - 0.05)) {
-    while (state.jam < pods && !hasPod(state.jam)) state.jam++;
-    // Rw (2026-11-09): past the last pod it starts over at the first, once round, for pods its repair script made
-    // again where burnt ones were (r against r, seeds 1 to 3: the king on the right lit its last pod about 320 s in and
-    // was burned down within 10 s of it every time). With none made again this lights nothing, as the r's king.
-    if (state.jam >= pods) {
-      let k = 0;
-      while (k < pods && !hasPod(k)) k++;
-      state.jam = k;
+    // Rw (2026-11-09): the next pod it has from the cursor on, past the last starting over at the first, for pods its
+    // repair script made again where burnt ones were (r against r, seeds 1 to 3: the king on the right lit its last
+    // pod about 320 s in and was burned down within 10 s of it every time). Of those, the first it can lose and stay
+    // in one piece (`spare`): its small reactor hangs on two pods, and once the 32nd burnt out 160 s in the reactor fell
+    // away (every r king does). Made again at 15 juice three times in a match, it took all the rw king had (rw against
+    // r, seed 4: down to 12 parts with no reactor, burnt out of the sky at 1163 s).
+    const order = [];
+    for (let i = 0; i < pods; i++) {
+      const k = (state.jam + i) % pods;
+      const p = podPart(k);
+      if (p) order.push({ k: k, id: p.id });
     }
+    const may = order.length > 0 ? spare(order.map((q) => q.id)) : null;
+    const pick = may && may.length > 0 ? order.find((q) => q.id === may[0]) : null;
+    state.jam = pick ? pick.k : pods;
     if (state.jam < pods) {
       // It was out of its bubble a moment (a lapse to listen, or just seen): anything there may know where it is.
       if (time > state.jamUntil + 0.05) state.jit = random();
