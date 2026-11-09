@@ -118,11 +118,11 @@ function say(text) {
 }
 
 /**
- * Lift it can hold level, as times its weight, the share of its lift that holding level wastes, which side is short
- * (-1 the built left, 1 the right, 0 neither) and where its middle is (a cell's x). Every propeller at full leaves a
- * turn one way; cutting those furthest out that way undoes it for the least lift lost (titan-mirage-rw's sum). Counted
- * whole, a draft read 1.36 and made nothing while it sat on the ground for 26 minutes: 132 propellers left of its middle
- * and 91 right, the pilot's turn to stay level and lean to fly took all it had (hurt replay, seed 3).
+ * Lift it can hold level as the pilot flies, as times its weight, the share of its lift that holding level wastes, and
+ * which wing is short (`lprop` or `rprop`, '' for neither). The pilot runs every propeller of a wing at one throttle,
+ * so the long wing idles down until the turns about the middle match: lift = short wing whole plus the long wing at the
+ * share that balances it. Counted whole, a draft read 1.36 and made nothing while it sat on the ground for 26 minutes:
+ * 132 propellers left of its middle and 91 right, and the turn to stay level took all it had (hurt replay, seed 3).
  */
 function liftNow() {
   let m = 0;
@@ -133,27 +133,35 @@ function liftNow() {
     mx += p.mass * cellOf(p.id).x;
   }
   const cx = mx / Math.max(m, 1e-9);
-  const arms = [];
-  let turn = 0;
+  let nl = 0;
+  let nr = 0;
+  let sl = 0;
+  let sr = 0;
   for (const p of parts) {
-    if (p.type !== 'propeller') continue;
+    if (p.type !== 'propeller' || p.tags.length === 0) continue;
     const a = cellOf(p.id).x - cx;
-    arms.push(a);
-    turn += a;
+    if (p.tags[0] === 'lprop') {
+      nl++;
+      sl -= a;
+    } else if (p.tags[0] === 'rprop') {
+      nr++;
+      sr += a;
+    }
   }
-  const way = sign(turn);
-  arms.sort((a, b) => way * (b - a));
-  let held = arms.length * LIFT;
-  let left = Math.abs(turn) * LIFT;
-  for (const a of arms) {
-    const each = way * a * LIFT;
-    if (left <= 0 || each <= 0) break;
-    const cut = Math.min(LIFT, left / each);
-    held -= cut;
-    left -= cut * each;
+  // Each wing's turn at full, both counted the way they lift the ship level (a wing past the middle turns it wrong).
+  sl = Math.max(sl, 0);
+  sr = Math.max(sr, 0);
+  let held = nl + nr;
+  let short = '';
+  if (sl > sr * 1.0001) {
+    held = nr + (sl > 0 ? (nl * sr) / sl : 0);
+    short = 'rprop';
+  } else if (sr > sl * 1.0001) {
+    held = nl + (sr > 0 ? (nr * sl) / sr : 0);
+    short = 'lprop';
   }
-  const whole = arms.length * LIFT;
-  return { times: held / (self.mass * G), waste: whole > 0 ? 1 - held / whole : 0, short: -way, cx, props: arms.length };
+  const whole = nl + nr;
+  return { times: (held * LIFT) / (self.mass * G), waste: whole > 0 ? 1 - held / whole : 0, short, props: whole };
 }
 
 /** The parts to make to reach `target` from the living robot, nearest the robot first, or null. */
@@ -222,7 +230,7 @@ function wants(gone, l) {
   }
   // 4: the air, when it would fall: the short side first, and the deck under the propellers.
   const props = reach.filter((p) => p.type === 'propeller');
-  const side = (p) => (l.short === 0 ? 0 : -l.short * Math.sign(p.x - l.cx));
+  const side = (p) => (l.short === '' ? 0 : p.tags[0] === l.short ? -1 : 1);
   props.sort((a, b) => side(a) - side(b) || a.y - b.y);
   const short = (to) => Math.ceil(((to - l.times) * self.mass * G) / LIFT) + 4;
   if (l.times < safe) {
@@ -277,7 +285,7 @@ function sell(tier, falling, l, calmNow, fight) {
   // furthest out first.
   if (calmNow && l.times > sellTo) {
     const n = Math.floor(((l.times - sellTo) * self.mass * G) / LIFT);
-    const long = (p) => l.waste <= evenAt / 2 || sign(cellOf(p.id).x - l.cx) === -l.short;
+    const long = (p) => l.waste <= evenAt / 2 || (p.tags.length > 0 && p.tags[0] !== l.short);
     const props = parts.filter((p) => p.type === 'propeller' && mine(p) && !state.sold[p.id] && long(p));
     props.sort((a, b) => cellOf(b.id).y - cellOf(a.id).y || Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
     for (const p of props.slice(0, n)) out.push({ id: p.id, gives: WORTH.propeller, why: 'propeller' });
