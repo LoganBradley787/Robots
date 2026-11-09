@@ -36,9 +36,11 @@
 //   batteries down to `minDense` and reactors past what its bays draw.
 // - For the keep: also the deck's frames and the bottom plates out of the link, and batteries down to `minDense`
 //   whatever their charge.
-// - For what is within `critR` of the core (the next part to go there may be the core): its batteries down to
-//   `minDenseHard`, reactors down to `minReactors`, the link's bottom plates, and its bays, the furthest first. A base
-//   with no core has no use for them.
+// - For a keep plate under a beam (it lost health two looks running), and for what is within `critR` of the core and
+//   lost or nearly gone (the next part to go there may be the core): reactors its bays do not draw on, the keep's top
+//   `roofRows` rows (13 plates over the core, 6 beside it), batteries down to `minDenseHard`, reactors down to
+//   `minReactors`, the link's bottom plates, and its bays, the furthest first. A base with no core has no use for them.
+//   Not for a plate a dart scratched: a blast is halved by a plate whatever its health.
 // It sold more and lost (v1, r against rw, seed 1): batteries and reactors for the link under fire, and it sat with an
 // empty tank and no bays and lost its core at 261 s.
 
