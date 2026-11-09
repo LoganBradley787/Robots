@@ -20,9 +20,10 @@
 // 2. The eyes: the radars at the wing tips. Blind, the pilot sends no dart and aims no gun. Urgent only with under 2
 //    standing: the pair at either tip sees all round.
 // 3. Somewhere to keep energy: under `minStore` batteries the pilot never lets a dart go.
-// 4. Staying up: lift under `safe` times its weight, propellers on the short side first, and the deck they stand on.
+// 4. Staying up: lift held level (as the pilot flies, `liftNow`) under `safe` times its weight, the short wing first,
+//    and the deck they stand on; and the short wing while holding level wastes over `evenAt` of its lift.
 // 5. Dart bays at least `bayAway` from the core, nearest first, in calm regions, and healed to full: they are its only
-//    way to kill.
+//    way to kill. With none standing, one is worth selling for, a pod bay too.
 // 6. More lift under `wanted`, then turrets, reactors and the rest of the hull, in calm regions.
 // The first four may sell for what they need; the rest are paid only from what is over the `float`. A region
 // (`region` cells along the hull) that lost a part in the last `quiet` s is not calm: what it makes there dies in the
