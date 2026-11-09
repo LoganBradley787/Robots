@@ -23,14 +23,19 @@
 // 4. Staying up: lift held level (as the pilot flies, `liftNow`) under `safe` times its weight, the short wing first,
 //    and the deck they stand on; and the short wing while holding level wastes over `evenAt` of its lift.
 // 5. Dart bays at least `bayAway` from the core, nearest first, in calm regions, and healed to full: they are its only
-//    way to kill. With none standing, one is worth selling for, a pod bay too.
+//    way to kill. Under `fightBays` standing a lost one is a hard want, paid down to `bayReactors`, and healed from all
+//    it has. With none standing, a pod bay is for sale too. A Hive's darts come one per bay, so the side that keeps
+//    its bays digs the other's well first: on seeds 1 and 8 (rw on the left) the r cut its bays from 14 to 3 or 4 by
+//    80 s while it made one back (bays were paid only over the float), kept its keep whole, and lost the dart race
+//    with 3 bays to the r's 6 to 10. The r found it no more often than its twin (its radars saw the rw 474 ticks of
+//    111 s, the r in its seat 817): darts on both sides fly mostly at where the other's darts came from.
 // 6. More lift under `wanted`, then turrets, reactors and the rest of the hull, in calm regions.
 // The first four may sell for what they need; the rest are paid only from what is over the `float`. A region
 // (`region` cells along the hull) that lost a part in the last `quiet` s is not calm: what it makes there dies in the
 // same volley.
 //
-// What it sells, a job each, so the big things first: one reactor for the float before the fight (it draws 3 to 4.6 kW
-// of its 6) and spare propellers when calm; for the first four wants, batteries far from the keep down to `minDense`;
+// What it sells, a job each, so the big things first, and nothing before its first loss: one reactor for the float
+// (it draws 3 to 4.6 kW of its 6) and spare propellers when calm; for a dart bay, reactors down to `bayReactors`; for the first four wants, batteries far from the keep down to `minDense`;
 // for the keep near the core, a fourth reactor and its dart bays furthest out down to `minBays`. Falling, batteries
 // down to `minStore`. Never what `spare` says would cut it in two.
 //
@@ -243,7 +248,8 @@ function wants(gone, l) {
   if (l.waste > evenAt) for (const p of props.filter((q) => side(q) < 0).slice(0, 24)) add(p, 'even', 2);
   // 5: dart bays in calm regions, the nearest the core first, and the way to one that hangs in the air. Under
   // `fightBays` standing it has nothing to kill with: a draft with none lived 1800 s and never fought again (hurt
-  // replay, seed 3), so then a bay is worth selling for, a pod bay too (`sell`).
+  // replay, seed 3). Under it a lost bay is worth selling for (`sell`): reactors down to `bayReactors`, and with none
+  // standing a pod bay too.
   const darting = parts.filter((p) => p.type === 'fabbay' && mine(p) && p.tags.length > 0 && p.tags[0].startsWith('bay')).length;
   const bays = gone.filter((p) => p.type === 'fabbay' && p.tags[0]?.startsWith('bay') && calm(p.x) && Math.abs(p.x - state.c.x) >= bayAway).sort((a, b) => Math.abs(a.x - state.c.x) - Math.abs(b.x - state.c.x));
   for (const p of bays) {
