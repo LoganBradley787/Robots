@@ -1,0 +1,5037 @@
+{
+ "format": 1,
+ "name": "titan-shatter-rw",
+ "kind": "yours",
+ "autoControls": false,
+ "grid": [
+  ". . . q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 q0 . . .",
+  ". . . q0 q1 q2 q3 q4 q5 q0 q6 q7 q8 q9 q0 q10 q11 q12 q13 q0 q14 q15 q16 q0 q17 q18 q19 q0 q20 q21 q22 q23 q0 q24 q25 q26 q27 q0 q28 q29 q30 q31 q0 . . .",
+  ". . . q0 q32 q33 q34 q35 q36 q0 q37 q38 q39 q40 q0 q41 rc . . q42 q42 q43 q44 q45 q42 q42 . . . q46 q47 q48 q0 q49 q50 q51 q52 q0 q53 q54 q55 q56 q0 . . .",
+  "q57 q57 q57 q0 q57 q57 q57 q57 q57 q0 q57 q57 q57 q57 q0 q57 q57 q57 q57 q0 q57 q57 q57 q0 q58 q58 q58 q0 q58 q58 q58 q58 q0 q58 q58 q58 q58 q0 q58 q58 q58 q58 q0 q58 q58 q58",
+  ". . . . . . . . q57g0 q59 . . . . . . . . . . . . q57g1 q59 . . . . . . . . . . . . q57g2 q59 . . . . . . . .",
+  ". . . . . . q57g0 q57g0 q57g0 q60g0 q58g0 q58g0 q58g0 . . . . . . . q57g1 q57g1 q57g1 q60g1 q58g1 q58g1 q58g1 . . . . . . . q57g2 q57g2 q57g2 q60g2 q58g2 q58g2 q58g2 . . . . .",
+  ". . . . q61g0 q62g0 Fg0 q42g0 q45g0 q44g0 q43g0 q42g0 Fg0 q63g0 q64g0 . . . q61g1 q62g1 Fg1 q42g1 q45g1 q44g1 q43g1 q42g1 Fg1 q63g1 q64g1 . . . q61g2 q62g2 Fg2 q42g2 q45g2 q44g2 q43g2 q42g2 Fg2 q63g2 q64g2 . . .",
+  ". . . . . . Fg0 rcg0 Fg0 Fg0 Fg0 Fg0 q42g0 . . . . . . . Fg1 rcg1 Fg1 Fg1 Fg1 Fg1 q42g1 . . . . . . . Fg2 rcg2 Fg2 Fg2 Fg2 Fg2 q42g2 . . . . .",
+  ". . . . . . . . q57g3 q59 . . . . . . . . . . . . q57g4 q59 . . . . . . . . . . . . q57g5 q59 . . . . . . . .",
+  ". . . . . . q57g3 q57g3 q57g3 q60g3 q58g3 q58g3 q58g3 . . . . . . . q57g4 q57g4 q57g4 q60g4 q58g4 q58g4 q58g4 . . . . . . . q57g5 q57g5 q57g5 q60g5 q58g5 q58g5 q58g5 . . . . .",
+  ". . . . q61g3 q62g3 Fg3 q42g3 q45g3 q44g3 q43g3 q42g3 Fg3 q63g3 q64g3 . . . q61g4 q62g4 Fg4 q42g4 q45g4 q44g4 q43g4 q42g4 Fg4 q63g4 q64g4 . . . q61g5 q62g5 Fg5 q42g5 q45g5 q44g5 q43g5 q42g5 Fg5 q63g5 q64g5 . . .",
+  ". . . . . . Fg3 rcg3 Fg3 Fg3 Fg3 Fg3 q42g3 . . . . . . . Fg4 rcg4 Fg4 Fg4 Fg4 Fg4 q42g4 . . . . . . . Fg5 rcg5 Fg5 Fg5 Fg5 Fg5 q42g5 . . . . .",
+  ". . . . . . . . q57g6 q59 . . . . . . . . . . . . q57g7 q59 . . . . . . . . . . . . q57g8 q59 . . . . . . . .",
+  ". . . . . . q57g6 q57g6 q57g6 q60g6 q58g6 q58g6 q58g6 . . . . . . . q57g7 q57g7 q57g7 q60g7 q58g7 q58g7 q58g7 . . . . . . . q57g8 q57g8 q57g8 q60g8 q58g8 q58g8 q58g8 . . . . .",
+  ". . . . q61g6 q62g6 Fg6 q42g6 q45g6 q44g6 q43g6 q42g6 Fg6 q63g6 q64g6 . . . q61g7 q62g7 Fg7 q42g7 q45g7 q44g7 q43g7 q42g7 Fg7 q63g7 q64g7 . . . q61g8 q62g8 Fg8 q42g8 q45g8 q44g8 q43g8 q42g8 Fg8 q63g8 q64g8 . . .",
+  ". . . . . . Fg6 rcg6 Fg6 Fg6 Fg6 Fg6 q42g6 . . . . . . . Fg7 rcg7 Fg7 Fg7 Fg7 Fg7 q42g7 . . . . . . . Fg8 rcg8 Fg8 Fg8 Fg8 Fg8 q42g8 . . . . .",
+  ". . . . . . . . q57g9 q59 . . . . . . . . . . . . q57g10 q59 . . . . . . . . . . . . q57g11 q59 . . . . . . . .",
+  ". . . . . . q57g9 q57g9 q57g9 q60g9 q58g9 q58g9 q58g9 . . . . . . . q57g10 q57g10 q57g10 q60g10 q58g10 q58g10 q58g10 . . . . . . . q57g11 q57g11 q57g11 q60g11 q58g11 q58g11 q58g11 . . . . .",
+  ". . . . q61g9 q62g9 Fg9 q42g9 q45g9 q44g9 q43g9 q42g9 Fg9 q63g9 q64g9 . . . q61g10 q62g10 Fg10 q42g10 q45g10 q44g10 q43g10 q42g10 Fg10 q63g10 q64g10 . . . q61g11 q62g11 Fg11 q42g11 q45g11 q44g11 q43g11 q42g11 Fg11 q63g11 q64g11 . . .",
+  ". . . . . . Fg9 rcg9 Fg9 Fg9 Fg9 Fg9 q42g9 . . . . . . . Fg10 rcg10 Fg10 Fg10 Fg10 Fg10 q42g10 . . . . . . . Fg11 rcg11 Fg11 Fg11 Fg11 Fg11 q42g11 . . . . .",
+  ". . . . . . . . q57g12 q59 . . . . . . . . . . . . q57g13 q59 . . . . . . . . . . . . q57g14 q59 . . . . . . . .",
+  ". . . . . . q57g12 q57g12 q57g12 q60g12 q58g12 q58g12 q58g12 . . . . . . . q57g13 q57g13 q57g13 q60g13 q58g13 q58g13 q58g13 . . . . . . . q57g14 q57g14 q57g14 q60g14 q58g14 q58g14 q58g14 . . . . .",
+  ". . . . q61g12 q62g12 Fg12 q42g12 q45g12 q44g12 q43g12 q42g12 Fg12 q63g12 q64g12 . . . q61g13 q62g13 Fg13 q42g13 q45g13 q44g13 q43g13 q42g13 Fg13 q63g13 q64g13 . . . q61g14 q62g14 Fg14 q42g14 q45g14 q44g14 q43g14 q42g14 Fg14 q63g14 q64g14 . . .",
+  ". . . . . . Fg12 rcg12 Fg12 Fg12 Fg12 Fg12 q42g12 . . . . . . . Fg13 rcg13 Fg13 Fg13 Fg13 Fg13 q42g13 . . . . . . . Fg14 rcg14 Fg14 Fg14 Fg14 Fg14 q42g14 . . . . .",
+  ". . . . . . . . q57g15 q59 . . . . . . . . . . . . q57g16 q59 . . . . . . . . . . . . q57g17 q59 . . . . . . . .",
+  ". . . . . . q57g15 q57g15 q57g15 q60g15 q58g15 q58g15 q58g15 . . . . . . . q57g16 q57g16 q57g16 q60g16 q58g16 q58g16 q58g16 . . . . . . . q57g17 q57g17 q57g17 q60g17 q58g17 q58g17 q58g17 . . . . .",
+  ". . . . q61g15 q62g15 Fg15 q42g15 q45g15 q44g15 q43g15 q42g15 Fg15 q63g15 q64g15 . . . q61g16 q62g16 Fg16 q42g16 q45g16 q44g16 q43g16 q42g16 Fg16 q63g16 q64g16 . . . q61g17 q62g17 Fg17 q42g17 q45g17 q44g17 q43g17 q42g17 Fg17 q63g17 q64g17 . . .",
+  ". . . . . . Fg15 rcg15 Fg15 Fg15 Fg15 Fg15 q42g15 . . . . . . . Fg16 rcg16 Fg16 Fg16 Fg16 Fg16 q42g16 . . . . . . . Fg17 rcg17 Fg17 Fg17 Fg17 Fg17 q42g17 . . . . .",
+  ". . . . . . . . q57g18 q59 . . . . . . . . . . . . q57g19 q59 . . . . . . . . . . . . q57g20 q59 . . . . . . . .",
+  ". . . . . . q57g18 q57g18 q57g18 q60g18 q58g18 q58g18 q58g18 . . . . . . . q57g19 q57g19 q57g19 q60g19 q58g19 q58g19 q58g19 . . . . . . . q57g20 q57g20 q57g20 q60g20 q58g20 q58g20 q58g20 . . . . .",
+  ". . . . q61g18 q62g18 Fg18 q42g18 q45g18 q44g18 q43g18 q42g18 Fg18 q63g18 q64g18 . . . q61g19 q62g19 Fg19 q42g19 q45g19 q44g19 q43g19 q42g19 Fg19 q63g19 q64g19 . . . q61g20 q62g20 Fg20 q42g20 q45g20 q44g20 q43g20 q42g20 Fg20 q63g20 q64g20 . . .",
+  ". . . . . . Fg18 rcg18 Fg18 Fg18 Fg18 Fg18 q42g18 . . . . . . . Fg19 rcg19 Fg19 Fg19 Fg19 Fg19 q42g19 . . . . . . . Fg20 rcg20 Fg20 Fg20 Fg20 Fg20 q42g20 . . . . .",
+  ". . . . . . . . q57g21 q59 . . . . . . . . . . . . q57g22 q59 . . . . . . . . . . . . q57g23 q59 . . . . . . . .",
+  ". . . . . . q57g21 q57g21 q57g21 q60g21 q58g21 q58g21 q58g21 . . . . . . . q57g22 q57g22 q57g22 q60g22 q58g22 q58g22 q58g22 . . . . . . . q57g23 q57g23 q57g23 q60g23 q58g23 q58g23 q58g23 . . . . .",
+  ". . . . q61g21 q62g21 Fg21 q42g21 q45g21 q44g21 q43g21 q42g21 Fg21 q63g21 q64g21 . . . q61g22 q62g22 Fg22 q42g22 q45g22 q44g22 q43g22 q42g22 Fg22 q63g22 q64g22 . . . q61g23 q62g23 Fg23 q42g23 q45g23 q44g23 q43g23 q42g23 Fg23 q63g23 q64g23 . . .",
+  ". . . . . . Fg21 rcg21 Fg21 Fg21 Fg21 Fg21 q42g21 . . . . . . . Fg22 rcg22 Fg22 Fg22 Fg22 Fg22 q42g22 . . . . . . . Fg23 rcg23 Fg23 Fg23 Fg23 Fg23 q42g23 . . . . .",
+  ". . . . . . . . q57g24 q59 . . . . . . . . . . . . q57g25 q59 . . . . . . . . . . . . q57g26 q59 . . . . . . . .",
+  ". . . . . . q57g24 q57g24 q57g24 q60g24 q58g24 q58g24 q58g24 . . . . . . . q57g25 q57g25 q57g25 q60g25 q58g25 q58g25 q58g25 . . . . . . . q57g26 q57g26 q57g26 q60g26 q58g26 q58g26 q58g26 . . . . .",
+  ". . . . q61g24 q62g24 Fg24 q42g24 q45g24 q44g24 q43g24 q42g24 Fg24 q63g24 q64g24 . . . q61g25 q62g25 Fg25 q42g25 q45g25 q44g25 q43g25 q42g25 Fg25 q63g25 q64g25 . . . q61g26 q62g26 Fg26 q42g26 q45g26 q44g26 q43g26 q42g26 Fg26 q63g26 q64g26 . . .",
+  ". . . . . . Fg24 rcg24 Fg24 Fg24 Fg24 Fg24 q42g24 . . . . . . . Fg25 rcg25 Fg25 Fg25 Fg25 Fg25 q42g25 . . . . . . . Fg26 rcg26 Fg26 Fg26 Fg26 Fg26 q42g26 . . . . .",
+  ". . . . . . . . q57g27 q59 . . . . . . . . . . . . q57g28 q59 . . . . . . . . . . . . q57g29 q59 . . . . . . . .",
+  ". . . . . . q57g27 q57g27 q57g27 q60g27 q58g27 q58g27 q58g27 . . . . . . . q57g28 q57g28 q57g28 q60g28 q58g28 q58g28 q58g28 . . . . . . . q57g29 q57g29 q57g29 q60g29 q58g29 q58g29 q58g29 . . . . .",
+  ". . . . q61g27 q62g27 Fg27 q42g27 q45g27 q44g27 q43g27 q42g27 Fg27 q63g27 q64g27 . . . q61g28 q62g28 Fg28 q42g28 q45g28 q44g28 q43g28 q42g28 Fg28 q63g28 q64g28 . . . q61g29 q62g29 Fg29 q42g29 q45g29 q44g29 q43g29 q42g29 Fg29 q63g29 q64g29 . . .",
+  ". . . . . . Fg27 rcg27 Fg27 Fg27 Fg27 Fg27 q42g27 . . . . . . . Fg28 rcg28 Fg28 Fg28 Fg28 Fg28 q42g28 . . . . . . . Fg29 rcg29 Fg29 Fg29 Fg29 Fg29 q42g29 . . . . ."
+ ],
+ "legend": {
+  "q0": {
+   "part": "frame",
+   "rot": 0
+  },
+  "q1": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam21"
+   ]
+  },
+  "q2": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam22"
+   ]
+  },
+  "q3": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam23"
+   ]
+  },
+  "q4": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam24"
+   ]
+  },
+  "q5": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam25"
+   ]
+  },
+  "q6": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam26"
+   ]
+  },
+  "q7": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam27"
+   ]
+  },
+  "q8": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam28"
+   ]
+  },
+  "q9": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam29"
+   ]
+  },
+  "q10": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam30"
+   ]
+  },
+  "q11": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam31"
+   ]
+  },
+  "q12": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam32"
+   ]
+  },
+  "q13": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam33"
+   ]
+  },
+  "q14": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam34"
+   ]
+  },
+  "q15": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam35"
+   ]
+  },
+  "q16": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam36"
+   ]
+  },
+  "q17": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam37"
+   ]
+  },
+  "q18": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam38"
+   ]
+  },
+  "q19": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam39"
+   ]
+  },
+  "q20": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam40"
+   ]
+  },
+  "q21": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam41"
+   ]
+  },
+  "q22": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam42"
+   ]
+  },
+  "q23": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam43"
+   ]
+  },
+  "q24": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam44"
+   ]
+  },
+  "q25": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam45"
+   ]
+  },
+  "q26": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam46"
+   ]
+  },
+  "q27": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam47"
+   ]
+  },
+  "q28": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam48"
+   ]
+  },
+  "q29": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam49"
+   ]
+  },
+  "q30": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam50"
+   ]
+  },
+  "q31": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam51"
+   ]
+  },
+  "q32": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam0"
+   ]
+  },
+  "q33": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam1"
+   ]
+  },
+  "q34": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam2"
+   ]
+  },
+  "q35": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam3"
+   ]
+  },
+  "q36": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam4"
+   ]
+  },
+  "q37": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam5"
+   ]
+  },
+  "q38": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam6"
+   ]
+  },
+  "q39": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam7"
+   ]
+  },
+  "q40": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam8"
+   ]
+  },
+  "q41": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam9"
+   ]
+  },
+  "q42": {
+   "part": "densebattery",
+   "rot": 0
+  },
+  "q43": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "eye"
+   ]
+  },
+  "q44": {
+   "part": "core",
+   "rot": 0
+  },
+  "q45": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "stab"
+   ],
+   "auto": false
+  },
+  "q46": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam10"
+   ]
+  },
+  "q47": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam11"
+   ]
+  },
+  "q48": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam12"
+   ]
+  },
+  "q49": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam13"
+   ]
+  },
+  "q50": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam14"
+   ]
+  },
+  "q51": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam15"
+   ]
+  },
+  "q52": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam16"
+   ]
+  },
+  "q53": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam17"
+   ]
+  },
+  "q54": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam18"
+   ]
+  },
+  "q55": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam19"
+   ]
+  },
+  "q56": {
+   "part": "jammer",
+   "rot": 0,
+   "tags": [
+    "jam20"
+   ]
+  },
+  "q57": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "lp"
+   ],
+   "auto": false
+  },
+  "q58": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "rp"
+   ],
+   "auto": false
+  },
+  "q59": {
+   "part": "decoupler",
+   "rot": 0,
+   "tags": [
+    "split"
+   ]
+  },
+  "q60": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "ear"
+   ]
+  },
+  "q61": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "beamA"
+   ]
+  },
+  "q62": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "rotA"
+   ],
+   "auto": false
+  },
+  "q63": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "beamB"
+   ]
+  },
+  "q57g0": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g0",
+    "g0.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g1": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g1",
+    "g1.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g2": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g2",
+    "g2.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q60g0": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g0",
+    "g0.ear",
+    "ear"
+   ]
+  },
+  "q58g0": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g0",
+    "g0.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g1": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g1",
+    "g1.ear",
+    "ear"
+   ]
+  },
+  "q58g1": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g1",
+    "g1.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g2": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g2",
+    "g2.ear",
+    "ear"
+   ]
+  },
+  "q58g2": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g2",
+    "g2.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q61g0": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g0",
+    "g0.beamA",
+    "beamA"
+   ]
+  },
+  "q62g0": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g0",
+    "g0.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg0": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g0"
+   ]
+  },
+  "q42g0": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g0"
+   ]
+  },
+  "q45g0": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g0",
+    "g0.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g0": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g0"
+   ]
+  },
+  "q43g0": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g0",
+    "g0.eye",
+    "eye"
+   ]
+  },
+  "q63g0": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g0",
+    "g0.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g0": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g0",
+    "g0.beamB",
+    "beamB"
+   ]
+  },
+  "q61g1": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g1",
+    "g1.beamA",
+    "beamA"
+   ]
+  },
+  "q62g1": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g1",
+    "g1.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg1": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g1"
+   ]
+  },
+  "q42g1": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g1"
+   ]
+  },
+  "q45g1": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g1",
+    "g1.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g1": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g1"
+   ]
+  },
+  "q43g1": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g1",
+    "g1.eye",
+    "eye"
+   ]
+  },
+  "q63g1": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g1",
+    "g1.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g1": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g1",
+    "g1.beamB",
+    "beamB"
+   ]
+  },
+  "q61g2": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g2",
+    "g2.beamA",
+    "beamA"
+   ]
+  },
+  "q62g2": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g2",
+    "g2.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg2": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g2"
+   ]
+  },
+  "q42g2": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g2"
+   ]
+  },
+  "q45g2": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g2",
+    "g2.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g2": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g2"
+   ]
+  },
+  "q43g2": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g2",
+    "g2.eye",
+    "eye"
+   ]
+  },
+  "q63g2": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g2",
+    "g2.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g2": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g2",
+    "g2.beamB",
+    "beamB"
+   ]
+  },
+  "rcg0": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g0"
+   ]
+  },
+  "rcg1": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g1"
+   ]
+  },
+  "rcg2": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g2"
+   ]
+  },
+  "q57g3": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g3",
+    "g3.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g4": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g4",
+    "g4.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g5": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g5",
+    "g5.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q60g3": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g3",
+    "g3.ear",
+    "ear"
+   ]
+  },
+  "q58g3": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g3",
+    "g3.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g4": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g4",
+    "g4.ear",
+    "ear"
+   ]
+  },
+  "q58g4": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g4",
+    "g4.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g5": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g5",
+    "g5.ear",
+    "ear"
+   ]
+  },
+  "q58g5": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g5",
+    "g5.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q61g3": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g3",
+    "g3.beamA",
+    "beamA"
+   ]
+  },
+  "q62g3": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g3",
+    "g3.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg3": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g3"
+   ]
+  },
+  "q42g3": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g3"
+   ]
+  },
+  "q45g3": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g3",
+    "g3.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g3": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g3"
+   ]
+  },
+  "q43g3": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g3",
+    "g3.eye",
+    "eye"
+   ]
+  },
+  "q63g3": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g3",
+    "g3.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g3": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g3",
+    "g3.beamB",
+    "beamB"
+   ]
+  },
+  "q61g4": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g4",
+    "g4.beamA",
+    "beamA"
+   ]
+  },
+  "q62g4": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g4",
+    "g4.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg4": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g4"
+   ]
+  },
+  "q42g4": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g4"
+   ]
+  },
+  "q45g4": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g4",
+    "g4.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g4": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g4"
+   ]
+  },
+  "q43g4": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g4",
+    "g4.eye",
+    "eye"
+   ]
+  },
+  "q63g4": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g4",
+    "g4.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g4": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g4",
+    "g4.beamB",
+    "beamB"
+   ]
+  },
+  "q61g5": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g5",
+    "g5.beamA",
+    "beamA"
+   ]
+  },
+  "q62g5": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g5",
+    "g5.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg5": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g5"
+   ]
+  },
+  "q42g5": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g5"
+   ]
+  },
+  "q45g5": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g5",
+    "g5.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g5": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g5"
+   ]
+  },
+  "q43g5": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g5",
+    "g5.eye",
+    "eye"
+   ]
+  },
+  "q63g5": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g5",
+    "g5.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g5": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g5",
+    "g5.beamB",
+    "beamB"
+   ]
+  },
+  "rcg3": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g3"
+   ]
+  },
+  "rcg4": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g4"
+   ]
+  },
+  "rcg5": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g5"
+   ]
+  },
+  "q57g6": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g6",
+    "g6.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g7": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g7",
+    "g7.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g8": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g8",
+    "g8.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q60g6": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g6",
+    "g6.ear",
+    "ear"
+   ]
+  },
+  "q58g6": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g6",
+    "g6.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g7": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g7",
+    "g7.ear",
+    "ear"
+   ]
+  },
+  "q58g7": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g7",
+    "g7.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g8": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g8",
+    "g8.ear",
+    "ear"
+   ]
+  },
+  "q58g8": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g8",
+    "g8.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q61g6": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g6",
+    "g6.beamA",
+    "beamA"
+   ]
+  },
+  "q62g6": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g6",
+    "g6.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg6": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g6"
+   ]
+  },
+  "q42g6": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g6"
+   ]
+  },
+  "q45g6": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g6",
+    "g6.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g6": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g6"
+   ]
+  },
+  "q43g6": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g6",
+    "g6.eye",
+    "eye"
+   ]
+  },
+  "q63g6": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g6",
+    "g6.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g6": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g6",
+    "g6.beamB",
+    "beamB"
+   ]
+  },
+  "q61g7": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g7",
+    "g7.beamA",
+    "beamA"
+   ]
+  },
+  "q62g7": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g7",
+    "g7.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg7": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g7"
+   ]
+  },
+  "q42g7": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g7"
+   ]
+  },
+  "q45g7": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g7",
+    "g7.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g7": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g7"
+   ]
+  },
+  "q43g7": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g7",
+    "g7.eye",
+    "eye"
+   ]
+  },
+  "q63g7": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g7",
+    "g7.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g7": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g7",
+    "g7.beamB",
+    "beamB"
+   ]
+  },
+  "q61g8": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g8",
+    "g8.beamA",
+    "beamA"
+   ]
+  },
+  "q62g8": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g8",
+    "g8.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg8": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g8"
+   ]
+  },
+  "q42g8": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g8"
+   ]
+  },
+  "q45g8": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g8",
+    "g8.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g8": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g8"
+   ]
+  },
+  "q43g8": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g8",
+    "g8.eye",
+    "eye"
+   ]
+  },
+  "q63g8": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g8",
+    "g8.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g8": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g8",
+    "g8.beamB",
+    "beamB"
+   ]
+  },
+  "rcg6": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g6"
+   ]
+  },
+  "rcg7": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g7"
+   ]
+  },
+  "rcg8": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g8"
+   ]
+  },
+  "q57g9": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g9",
+    "g9.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g10": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g10",
+    "g10.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g11": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g11",
+    "g11.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q60g9": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g9",
+    "g9.ear",
+    "ear"
+   ]
+  },
+  "q58g9": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g9",
+    "g9.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g10": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g10",
+    "g10.ear",
+    "ear"
+   ]
+  },
+  "q58g10": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g10",
+    "g10.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g11": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g11",
+    "g11.ear",
+    "ear"
+   ]
+  },
+  "q58g11": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g11",
+    "g11.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q61g9": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g9",
+    "g9.beamA",
+    "beamA"
+   ]
+  },
+  "q62g9": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g9",
+    "g9.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg9": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g9"
+   ]
+  },
+  "q42g9": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g9"
+   ]
+  },
+  "q45g9": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g9",
+    "g9.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g9": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g9"
+   ]
+  },
+  "q43g9": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g9",
+    "g9.eye",
+    "eye"
+   ]
+  },
+  "q63g9": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g9",
+    "g9.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g9": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g9",
+    "g9.beamB",
+    "beamB"
+   ]
+  },
+  "q61g10": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g10",
+    "g10.beamA",
+    "beamA"
+   ]
+  },
+  "q62g10": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g10",
+    "g10.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg10": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g10"
+   ]
+  },
+  "q42g10": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g10"
+   ]
+  },
+  "q45g10": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g10",
+    "g10.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g10": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g10"
+   ]
+  },
+  "q43g10": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g10",
+    "g10.eye",
+    "eye"
+   ]
+  },
+  "q63g10": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g10",
+    "g10.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g10": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g10",
+    "g10.beamB",
+    "beamB"
+   ]
+  },
+  "q61g11": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g11",
+    "g11.beamA",
+    "beamA"
+   ]
+  },
+  "q62g11": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g11",
+    "g11.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg11": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g11"
+   ]
+  },
+  "q42g11": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g11"
+   ]
+  },
+  "q45g11": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g11",
+    "g11.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g11": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g11"
+   ]
+  },
+  "q43g11": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g11",
+    "g11.eye",
+    "eye"
+   ]
+  },
+  "q63g11": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g11",
+    "g11.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g11": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g11",
+    "g11.beamB",
+    "beamB"
+   ]
+  },
+  "rcg9": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g9"
+   ]
+  },
+  "rcg10": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g10"
+   ]
+  },
+  "rcg11": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g11"
+   ]
+  },
+  "q57g12": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g12",
+    "g12.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g13": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g13",
+    "g13.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g14": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g14",
+    "g14.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q60g12": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g12",
+    "g12.ear",
+    "ear"
+   ]
+  },
+  "q58g12": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g12",
+    "g12.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g13": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g13",
+    "g13.ear",
+    "ear"
+   ]
+  },
+  "q58g13": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g13",
+    "g13.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g14": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g14",
+    "g14.ear",
+    "ear"
+   ]
+  },
+  "q58g14": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g14",
+    "g14.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q61g12": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g12",
+    "g12.beamA",
+    "beamA"
+   ]
+  },
+  "q62g12": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g12",
+    "g12.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg12": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g12"
+   ]
+  },
+  "q42g12": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g12"
+   ]
+  },
+  "q45g12": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g12",
+    "g12.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g12": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g12"
+   ]
+  },
+  "q43g12": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g12",
+    "g12.eye",
+    "eye"
+   ]
+  },
+  "q63g12": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g12",
+    "g12.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g12": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g12",
+    "g12.beamB",
+    "beamB"
+   ]
+  },
+  "q61g13": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g13",
+    "g13.beamA",
+    "beamA"
+   ]
+  },
+  "q62g13": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g13",
+    "g13.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg13": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g13"
+   ]
+  },
+  "q42g13": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g13"
+   ]
+  },
+  "q45g13": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g13",
+    "g13.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g13": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g13"
+   ]
+  },
+  "q43g13": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g13",
+    "g13.eye",
+    "eye"
+   ]
+  },
+  "q63g13": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g13",
+    "g13.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g13": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g13",
+    "g13.beamB",
+    "beamB"
+   ]
+  },
+  "q61g14": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g14",
+    "g14.beamA",
+    "beamA"
+   ]
+  },
+  "q62g14": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g14",
+    "g14.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg14": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g14"
+   ]
+  },
+  "q42g14": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g14"
+   ]
+  },
+  "q45g14": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g14",
+    "g14.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g14": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g14"
+   ]
+  },
+  "q43g14": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g14",
+    "g14.eye",
+    "eye"
+   ]
+  },
+  "q63g14": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g14",
+    "g14.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g14": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g14",
+    "g14.beamB",
+    "beamB"
+   ]
+  },
+  "rcg12": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g12"
+   ]
+  },
+  "rcg13": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g13"
+   ]
+  },
+  "rcg14": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g14"
+   ]
+  },
+  "q57g15": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g15",
+    "g15.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g16": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g16",
+    "g16.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g17": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g17",
+    "g17.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q60g15": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g15",
+    "g15.ear",
+    "ear"
+   ]
+  },
+  "q58g15": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g15",
+    "g15.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g16": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g16",
+    "g16.ear",
+    "ear"
+   ]
+  },
+  "q58g16": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g16",
+    "g16.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g17": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g17",
+    "g17.ear",
+    "ear"
+   ]
+  },
+  "q58g17": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g17",
+    "g17.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q61g15": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g15",
+    "g15.beamA",
+    "beamA"
+   ]
+  },
+  "q62g15": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g15",
+    "g15.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg15": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g15"
+   ]
+  },
+  "q42g15": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g15"
+   ]
+  },
+  "q45g15": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g15",
+    "g15.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g15": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g15"
+   ]
+  },
+  "q43g15": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g15",
+    "g15.eye",
+    "eye"
+   ]
+  },
+  "q63g15": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g15",
+    "g15.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g15": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g15",
+    "g15.beamB",
+    "beamB"
+   ]
+  },
+  "q61g16": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g16",
+    "g16.beamA",
+    "beamA"
+   ]
+  },
+  "q62g16": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g16",
+    "g16.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg16": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g16"
+   ]
+  },
+  "q42g16": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g16"
+   ]
+  },
+  "q45g16": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g16",
+    "g16.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g16": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g16"
+   ]
+  },
+  "q43g16": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g16",
+    "g16.eye",
+    "eye"
+   ]
+  },
+  "q63g16": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g16",
+    "g16.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g16": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g16",
+    "g16.beamB",
+    "beamB"
+   ]
+  },
+  "q61g17": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g17",
+    "g17.beamA",
+    "beamA"
+   ]
+  },
+  "q62g17": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g17",
+    "g17.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg17": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g17"
+   ]
+  },
+  "q42g17": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g17"
+   ]
+  },
+  "q45g17": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g17",
+    "g17.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g17": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g17"
+   ]
+  },
+  "q43g17": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g17",
+    "g17.eye",
+    "eye"
+   ]
+  },
+  "q63g17": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g17",
+    "g17.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g17": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g17",
+    "g17.beamB",
+    "beamB"
+   ]
+  },
+  "rcg15": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g15"
+   ]
+  },
+  "rcg16": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g16"
+   ]
+  },
+  "rcg17": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g17"
+   ]
+  },
+  "q57g18": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g18",
+    "g18.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g19": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g19",
+    "g19.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g20": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g20",
+    "g20.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q60g18": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g18",
+    "g18.ear",
+    "ear"
+   ]
+  },
+  "q58g18": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g18",
+    "g18.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g19": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g19",
+    "g19.ear",
+    "ear"
+   ]
+  },
+  "q58g19": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g19",
+    "g19.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g20": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g20",
+    "g20.ear",
+    "ear"
+   ]
+  },
+  "q58g20": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g20",
+    "g20.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q61g18": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g18",
+    "g18.beamA",
+    "beamA"
+   ]
+  },
+  "q62g18": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g18",
+    "g18.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg18": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g18"
+   ]
+  },
+  "q42g18": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g18"
+   ]
+  },
+  "q45g18": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g18",
+    "g18.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g18": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g18"
+   ]
+  },
+  "q43g18": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g18",
+    "g18.eye",
+    "eye"
+   ]
+  },
+  "q63g18": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g18",
+    "g18.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g18": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g18",
+    "g18.beamB",
+    "beamB"
+   ]
+  },
+  "q61g19": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g19",
+    "g19.beamA",
+    "beamA"
+   ]
+  },
+  "q62g19": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g19",
+    "g19.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg19": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g19"
+   ]
+  },
+  "q42g19": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g19"
+   ]
+  },
+  "q45g19": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g19",
+    "g19.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g19": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g19"
+   ]
+  },
+  "q43g19": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g19",
+    "g19.eye",
+    "eye"
+   ]
+  },
+  "q63g19": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g19",
+    "g19.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g19": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g19",
+    "g19.beamB",
+    "beamB"
+   ]
+  },
+  "q61g20": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g20",
+    "g20.beamA",
+    "beamA"
+   ]
+  },
+  "q62g20": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g20",
+    "g20.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg20": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g20"
+   ]
+  },
+  "q42g20": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g20"
+   ]
+  },
+  "q45g20": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g20",
+    "g20.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g20": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g20"
+   ]
+  },
+  "q43g20": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g20",
+    "g20.eye",
+    "eye"
+   ]
+  },
+  "q63g20": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g20",
+    "g20.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g20": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g20",
+    "g20.beamB",
+    "beamB"
+   ]
+  },
+  "rcg18": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g18"
+   ]
+  },
+  "rcg19": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g19"
+   ]
+  },
+  "rcg20": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g20"
+   ]
+  },
+  "q57g21": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g21",
+    "g21.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g22": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g22",
+    "g22.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g23": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g23",
+    "g23.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q60g21": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g21",
+    "g21.ear",
+    "ear"
+   ]
+  },
+  "q58g21": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g21",
+    "g21.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g22": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g22",
+    "g22.ear",
+    "ear"
+   ]
+  },
+  "q58g22": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g22",
+    "g22.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g23": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g23",
+    "g23.ear",
+    "ear"
+   ]
+  },
+  "q58g23": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g23",
+    "g23.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q61g21": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g21",
+    "g21.beamA",
+    "beamA"
+   ]
+  },
+  "q62g21": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g21",
+    "g21.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg21": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g21"
+   ]
+  },
+  "q42g21": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g21"
+   ]
+  },
+  "q45g21": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g21",
+    "g21.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g21": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g21"
+   ]
+  },
+  "q43g21": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g21",
+    "g21.eye",
+    "eye"
+   ]
+  },
+  "q63g21": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g21",
+    "g21.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g21": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g21",
+    "g21.beamB",
+    "beamB"
+   ]
+  },
+  "q61g22": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g22",
+    "g22.beamA",
+    "beamA"
+   ]
+  },
+  "q62g22": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g22",
+    "g22.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg22": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g22"
+   ]
+  },
+  "q42g22": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g22"
+   ]
+  },
+  "q45g22": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g22",
+    "g22.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g22": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g22"
+   ]
+  },
+  "q43g22": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g22",
+    "g22.eye",
+    "eye"
+   ]
+  },
+  "q63g22": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g22",
+    "g22.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g22": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g22",
+    "g22.beamB",
+    "beamB"
+   ]
+  },
+  "q61g23": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g23",
+    "g23.beamA",
+    "beamA"
+   ]
+  },
+  "q62g23": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g23",
+    "g23.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg23": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g23"
+   ]
+  },
+  "q42g23": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g23"
+   ]
+  },
+  "q45g23": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g23",
+    "g23.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g23": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g23"
+   ]
+  },
+  "q43g23": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g23",
+    "g23.eye",
+    "eye"
+   ]
+  },
+  "q63g23": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g23",
+    "g23.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g23": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g23",
+    "g23.beamB",
+    "beamB"
+   ]
+  },
+  "rcg21": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g21"
+   ]
+  },
+  "rcg22": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g22"
+   ]
+  },
+  "rcg23": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g23"
+   ]
+  },
+  "q57g24": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g24",
+    "g24.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g25": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g25",
+    "g25.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g26": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g26",
+    "g26.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q60g24": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g24",
+    "g24.ear",
+    "ear"
+   ]
+  },
+  "q58g24": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g24",
+    "g24.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g25": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g25",
+    "g25.ear",
+    "ear"
+   ]
+  },
+  "q58g25": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g25",
+    "g25.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g26": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g26",
+    "g26.ear",
+    "ear"
+   ]
+  },
+  "q58g26": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g26",
+    "g26.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q61g24": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g24",
+    "g24.beamA",
+    "beamA"
+   ]
+  },
+  "q62g24": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g24",
+    "g24.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg24": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g24"
+   ]
+  },
+  "q42g24": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g24"
+   ]
+  },
+  "q45g24": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g24",
+    "g24.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g24": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g24"
+   ]
+  },
+  "q43g24": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g24",
+    "g24.eye",
+    "eye"
+   ]
+  },
+  "q63g24": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g24",
+    "g24.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g24": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g24",
+    "g24.beamB",
+    "beamB"
+   ]
+  },
+  "q61g25": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g25",
+    "g25.beamA",
+    "beamA"
+   ]
+  },
+  "q62g25": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g25",
+    "g25.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg25": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g25"
+   ]
+  },
+  "q42g25": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g25"
+   ]
+  },
+  "q45g25": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g25",
+    "g25.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g25": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g25"
+   ]
+  },
+  "q43g25": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g25",
+    "g25.eye",
+    "eye"
+   ]
+  },
+  "q63g25": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g25",
+    "g25.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g25": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g25",
+    "g25.beamB",
+    "beamB"
+   ]
+  },
+  "q61g26": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g26",
+    "g26.beamA",
+    "beamA"
+   ]
+  },
+  "q62g26": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g26",
+    "g26.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg26": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g26"
+   ]
+  },
+  "q42g26": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g26"
+   ]
+  },
+  "q45g26": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g26",
+    "g26.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g26": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g26"
+   ]
+  },
+  "q43g26": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g26",
+    "g26.eye",
+    "eye"
+   ]
+  },
+  "q63g26": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g26",
+    "g26.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g26": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g26",
+    "g26.beamB",
+    "beamB"
+   ]
+  },
+  "rcg24": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g24"
+   ]
+  },
+  "rcg25": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g25"
+   ]
+  },
+  "rcg26": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g26"
+   ]
+  },
+  "q57g27": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g27",
+    "g27.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g28": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g28",
+    "g28.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q57g29": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g29",
+    "g29.lp",
+    "lp"
+   ],
+   "auto": false
+  },
+  "q60g27": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g27",
+    "g27.ear",
+    "ear"
+   ]
+  },
+  "q58g27": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g27",
+    "g27.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g28": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g28",
+    "g28.ear",
+    "ear"
+   ]
+  },
+  "q58g28": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g28",
+    "g28.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q60g29": {
+   "part": "radio",
+   "rot": 0,
+   "tags": [
+    "g29",
+    "g29.ear",
+    "ear"
+   ]
+  },
+  "q58g29": {
+   "part": "propeller",
+   "rot": 0,
+   "tags": [
+    "g29",
+    "g29.rp",
+    "rp"
+   ],
+   "auto": false
+  },
+  "q61g27": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g27",
+    "g27.beamA",
+    "beamA"
+   ]
+  },
+  "q62g27": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g27",
+    "g27.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg27": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g27"
+   ]
+  },
+  "q42g27": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g27"
+   ]
+  },
+  "q45g27": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g27",
+    "g27.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g27": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g27"
+   ]
+  },
+  "q43g27": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g27",
+    "g27.eye",
+    "eye"
+   ]
+  },
+  "q63g27": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g27",
+    "g27.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g27": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g27",
+    "g27.beamB",
+    "beamB"
+   ]
+  },
+  "q61g28": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g28",
+    "g28.beamA",
+    "beamA"
+   ]
+  },
+  "q62g28": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g28",
+    "g28.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg28": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g28"
+   ]
+  },
+  "q42g28": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g28"
+   ]
+  },
+  "q45g28": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g28",
+    "g28.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g28": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g28"
+   ]
+  },
+  "q43g28": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g28",
+    "g28.eye",
+    "eye"
+   ]
+  },
+  "q63g28": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g28",
+    "g28.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g28": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g28",
+    "g28.beamB",
+    "beamB"
+   ]
+  },
+  "q61g29": {
+   "part": "laser",
+   "rot": 90,
+   "tags": [
+    "g29",
+    "g29.beamA",
+    "beamA"
+   ]
+  },
+  "q62g29": {
+   "part": "rotator",
+   "rot": 90,
+   "tags": [
+    "g29",
+    "g29.rotA",
+    "rotA"
+   ],
+   "auto": false
+  },
+  "Fg29": {
+   "part": "frame",
+   "rot": 0,
+   "tags": [
+    "g29"
+   ]
+  },
+  "q42g29": {
+   "part": "densebattery",
+   "rot": 0,
+   "tags": [
+    "g29"
+   ]
+  },
+  "q45g29": {
+   "part": "heavygyro",
+   "rot": 0,
+   "tags": [
+    "g29",
+    "g29.stab",
+    "stab"
+   ],
+   "auto": false
+  },
+  "q44g29": {
+   "part": "core",
+   "rot": 0,
+   "tags": [
+    "g29"
+   ]
+  },
+  "q43g29": {
+   "part": "radar",
+   "rot": 0,
+   "tags": [
+    "g29",
+    "g29.eye",
+    "eye"
+   ]
+  },
+  "q63g29": {
+   "part": "rotator",
+   "rot": 270,
+   "tags": [
+    "g29",
+    "g29.rotB",
+    "rotB"
+   ],
+   "auto": false
+  },
+  "q64g29": {
+   "part": "laser",
+   "rot": 270,
+   "tags": [
+    "g29",
+    "g29.beamB",
+    "beamB"
+   ]
+  },
+  "rcg27": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g27"
+   ]
+  },
+  "rcg28": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g28"
+   ]
+  },
+  "rcg29": {
+   "part": "smallreactor",
+   "rot": 0,
+   "tags": [
+    "g29"
+   ]
+  }
+ },
+ "primaryCore": "core@22,41",
+ "bindings": [
+  {
+   "key": "p",
+   "mode": "toggle",
+   "target": "smallreactor",
+   "channel": "push",
+   "value": 3
+  }
+ ],
+ "scripts": [
+  {
+   "id": "king",
+   "params": {
+    "pods": 52
+   },
+   "source": {
+    "file": "titan-shatter-rw.king.js"
+   }
+  },
+  {
+   "id": "repair",
+   "params": {
+    "repair": 1
+   },
+   "source": {
+    "file": "titan-shatter-rw.repair.js"
+   }
+  }
+ ],
+ "cores": {
+  "core@9,37": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 0,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g0.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g0.repair.js"
+     }
+    }
+   ],
+   "scope": "g0"
+  },
+  "core@23,37": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 1,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g1.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g1.repair.js"
+     }
+    }
+   ],
+   "scope": "g1"
+  },
+  "core@37,37": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 2,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g2.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g2.repair.js"
+     }
+    }
+   ],
+   "scope": "g2"
+  },
+  "core@9,33": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 3,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g3.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g3.repair.js"
+     }
+    }
+   ],
+   "scope": "g3"
+  },
+  "core@23,33": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 4,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g4.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g4.repair.js"
+     }
+    }
+   ],
+   "scope": "g4"
+  },
+  "core@37,33": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 5,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g5.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g5.repair.js"
+     }
+    }
+   ],
+   "scope": "g5"
+  },
+  "core@9,29": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 6,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g6.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g6.repair.js"
+     }
+    }
+   ],
+   "scope": "g6"
+  },
+  "core@23,29": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 7,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g7.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g7.repair.js"
+     }
+    }
+   ],
+   "scope": "g7"
+  },
+  "core@37,29": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 8,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g8.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g8.repair.js"
+     }
+    }
+   ],
+   "scope": "g8"
+  },
+  "core@9,25": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 9,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g9.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g9.repair.js"
+     }
+    }
+   ],
+   "scope": "g9"
+  },
+  "core@23,25": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 10,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g10.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g10.repair.js"
+     }
+    }
+   ],
+   "scope": "g10"
+  },
+  "core@37,25": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 11,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g11.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g11.repair.js"
+     }
+    }
+   ],
+   "scope": "g11"
+  },
+  "core@9,21": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 12,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g12.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g12.repair.js"
+     }
+    }
+   ],
+   "scope": "g12"
+  },
+  "core@23,21": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 13,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g13.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g13.repair.js"
+     }
+    }
+   ],
+   "scope": "g13"
+  },
+  "core@37,21": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 14,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g14.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g14.repair.js"
+     }
+    }
+   ],
+   "scope": "g14"
+  },
+  "core@9,17": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 15,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g15.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g15.repair.js"
+     }
+    }
+   ],
+   "scope": "g15"
+  },
+  "core@23,17": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 16,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g16.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g16.repair.js"
+     }
+    }
+   ],
+   "scope": "g16"
+  },
+  "core@37,17": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 17,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g17.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g17.repair.js"
+     }
+    }
+   ],
+   "scope": "g17"
+  },
+  "core@9,13": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 18,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g18.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g18.repair.js"
+     }
+    }
+   ],
+   "scope": "g18"
+  },
+  "core@23,13": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 19,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g19.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g19.repair.js"
+     }
+    }
+   ],
+   "scope": "g19"
+  },
+  "core@37,13": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 20,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g20.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g20.repair.js"
+     }
+    }
+   ],
+   "scope": "g20"
+  },
+  "core@9,9": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 21,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g21.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g21.repair.js"
+     }
+    }
+   ],
+   "scope": "g21"
+  },
+  "core@23,9": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 22,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g22.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g22.repair.js"
+     }
+    }
+   ],
+   "scope": "g22"
+  },
+  "core@37,9": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 23,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g23.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g23.repair.js"
+     }
+    }
+   ],
+   "scope": "g23"
+  },
+  "core@9,5": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 24,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g24.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g24.repair.js"
+     }
+    }
+   ],
+   "scope": "g24"
+  },
+  "core@23,5": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 25,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g25.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g25.repair.js"
+     }
+    }
+   ],
+   "scope": "g25"
+  },
+  "core@37,5": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 26,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g26.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g26.repair.js"
+     }
+    }
+   ],
+   "scope": "g26"
+  },
+  "core@9,1": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 27,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g27.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g27.repair.js"
+     }
+    }
+   ],
+   "scope": "g27"
+  },
+  "core@23,1": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 28,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g28.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g28.repair.js"
+     }
+    }
+   ],
+   "scope": "g28"
+  },
+  "core@37,1": {
+   "autoControls": false,
+   "bindings": [
+    {
+     "key": "p",
+     "mode": "toggle",
+     "target": "smallreactor",
+     "channel": "push",
+     "value": 3
+    }
+   ],
+   "scripts": [
+    {
+     "id": "pilot",
+     "params": {
+      "slot": 29,
+      "flyDraw": 0,
+      "spare": 1000,
+      "keepOpen": 1000
+     },
+     "source": {
+      "file": "titan-shatter.g29.pilot.js"
+     }
+    },
+    {
+     "id": "repair",
+     "params": {
+      "repair": 1
+     },
+     "source": {
+      "file": "titan-shatter-rw.g29.repair.js"
+     }
+    }
+   ],
+   "scope": "g29"
+  }
+ }
+}
