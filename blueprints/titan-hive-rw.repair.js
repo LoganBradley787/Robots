@@ -26,8 +26,8 @@
 // same volley.
 //
 // What it sells, a job each, so the big things first: one reactor for the float before the fight (it draws 3 to 4.6 kW of
-// its 6), batteries far from the keep down to `minDense`, spare propellers when calm; for the keep near the core, a
-// fourth reactor and its dart bays furthest out down to `minBays`. Falling, what is heavy and does not lift. Never what
+// its 6) and spare propellers when calm; for the first four wants, batteries far from the keep down to `minDense`; for
+// the keep near the core, a fourth reactor and its dart bays furthest out down to `minBays`. Falling, what is heavy and does not lift. Never what
 // `spare` says would cut it in two.
 //
 // It once sold more and lost (`v2`, seed 2): two reactors and 27 batteries by 120 s, and its pool fell to 24 kJ of 73,
@@ -173,10 +173,13 @@ function wants(gone, l) {
   // 1: the keep, nearest the core first (the bottom of the well), the cheapest first.
   const keep = reach.filter((p) => inKeep(p) && p.type !== 'laser').sort((a, b) => away(a) - away(b) || Math.hypot(a.x - state.c.x, a.y - state.c.y) - Math.hypot(b.x - state.c.x, b.y - state.c.y));
   for (const p of keep) add(p, 'keep', away(p) <= deepR ? 3 : 2);
-  // 2: the eyes, and the way to them.
-  for (const p of gone.filter((q) => q.type === 'radar')) {
+  // 2: the eyes, and the way to them: worth selling for with under 2 radars standing (a pair at either wing tip sees
+  // all round), else only in calm regions from what is over the float. Made whenever one went, the radars at the tip
+  // facing the enemy cost 79 in a fight and died again each time (seed 4).
+  const eyes = parts.filter((p) => p.type === 'radar').length;
+  for (const p of gone.filter((q) => q.type === 'radar' && (eyes < 2 || calm(q.x)))) {
     const path = route(p, gone);
-    if (path && path.reduce((n, q) => n + q.create, 0) - p.create <= routeMax) add(path[0], 'eyes', 2);
+    if (path && path.reduce((n, q) => n + q.create, 0) - p.create <= routeMax) add(path[0], 'eyes', eyes < 2 ? 2 : 0);
   }
   // 3: the pod bays (they sit in the keep: already wanted there when they touch).
   // 3b: somewhere to keep energy, or it never lets a dart go (`minStore`). The nearest the core first.
@@ -225,8 +228,10 @@ function sell(tier, falling, l, calmNow) {
   reactors.sort((a, b) => Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
   const kept = falling ? 1 : tier >= 3 ? deepReactors : minReactors;
   for (const p of reactors.slice(0, Math.max(0, reactors.length - kept))) out.push({ id: p.id, gives: WORTH.reactor, why: 'reactor' });
-  // Batteries far from the core: those beside the keep are its cover, under the bays' hollows.
-  const dense = parts.filter((p) => p.type === 'densebattery' && mine(p) && !state.sold[p.id] && (falling || Math.abs(cellOf(p.id).x - state.c.x) > keepR + 5));
+  // Batteries far from the core (those beside the keep are its cover, under the bays' hollows), and never for the float
+  // alone: they hold the energy for its darts. Sold for the float, 25 of them by 90 s left a pool of 61 kJ, and the
+  // darts wait while it is under 35 (seed 4).
+  const dense = parts.filter((p) => p.type === 'densebattery' && mine(p) && !state.sold[p.id] && (falling || (tier >= 2 && Math.abs(cellOf(p.id).x - state.c.x) > keepR + 5)));
   dense.sort((a, b) => Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
   const all = parts.filter((p) => p.type === 'densebattery').length;
   for (const p of dense.slice(0, Math.max(0, Math.min(dense.length, all - (falling ? minStore : minDense))))) out.push({ id: p.id, gives: WORTH.densebattery, why: 'battery' });
@@ -316,8 +321,9 @@ function think() {
   // in calm regions: one made comes out at 1.5 health and dies to the splash of any dart.
   if (free > 0 && money > 0.5) {
     const kit = (own({ of: ['fabbay', 'radar'] }) ?? []).filter((q) => !busy.has(q.id) && q.health < (q.type === 'radar' ? 0.9 : bayMend) * q.maxHealth);
+    const fewEyes = parts.filter((q) => q.type === 'radar').length <= 2;
     for (const p of kit.filter((q) => q.type === 'radar')) {
-      if (free <= 0 || money < p.heal) break;
+      if (free <= 0 || money - p.heal < (fewEyes ? 0 : float)) break;
       if (heal(p.id, 1).ok) {
         money -= p.heal;
         free--;
