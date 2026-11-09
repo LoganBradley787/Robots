@@ -56,11 +56,12 @@ const bayBudget = param('bayBudget', 200, { min: 0, max: 5000 }); // juice a min
 const lowEnergy = param('lowEnergy', 0.15, { min: 0, max: 1 }); // pool share under which batteries are sold for the float
 const fullEnergy = param('fullEnergy', 0.95, { min: 0, max: 1 }); // pool share over which batteries and spare reactors are sold for the float
 const lowPower = param('lowPower', 0.8, { min: 0, max: 1 }); // pool share under which lost small reactors are made again
-const spareReactors = param('spareReactors', 2, { min: 0, max: 24 }); // small reactors it keeps past what its bays draw
+const spareReactorsKept = param('spareReactors', 2, { min: 0, max: 24 }); // small reactors it keeps past what its bays draw
 const minDense = param('minDense', 40, { min: 0, max: 200 }); // batteries it keeps when it sells them for the float (it has 119)
 const minDenseHard = param('minDenseHard', 10, { min: 0, max: 200 }); // and for the keep or the link
 const minReactors = param('minReactors', 8, { min: 0, max: 24 }); // small reactors it keeps when it sells them for the core
 const nearGone = param('nearGone', 0.35, { min: 0, max: 1 }); // share of health under which a plate near the core is sold for as the core
+const roofRows = param('roofRows', 3, { min: 0, max: 10 }); // the keep's top rows it sells when the core is in danger
 const critR = param('critR', 3, { min: 0, max: 12 }); // cells round the core where a part lost or hurt is the core in danger
 const heldFor = param('heldFor', 10, { min: 0, max: 120 }); // s it does not offer again what `spare` turned down
 const needMax = param('needMax', 200, { min: 10, max: 2000 }); // juice of wants it sells for in one look
@@ -101,6 +102,7 @@ let BOTTOM = []; // bottom plates past `farR`, the furthest first
 let NEAR_BOTTOM = []; // the rest of the bottom plates out of the keep, the furthest first
 let DECK = []; // the deck's frames out of the link, the furthest first
 let DENSE = []; // batteries out of the keep, the furthest first
+let ROOF = []; // the keep's top rows, the top first, the furthest from the core first
 
 function setup() {
   const core = parts.find((p) => p.type === 'core' && !p.tags.some((t) => RIDER.test(t)));
@@ -119,6 +121,8 @@ function setup() {
   state.tellAt = 0;
   state.last = '';
   state.siege = false;
+  state.hp = {}; // keep plate: its health at the last look
+  state.burn = {}; // keep plate: looks running it lost health
   const all = parts.map((p) => ({ id: p.id, type: p.type, tags: p.tags })).concat((lost() ?? []).map((p) => ({ id: p.id, type: p.type, tags: p.tags })));
   BP = new Map();
   let x0 = Infinity;
@@ -157,6 +161,7 @@ function setup() {
   // Not the frames a bay stands on (its bottom row is 3 or 4 wide from its own cell).
   const underBay = (x) => list.some((q) => q.type === 'fabbay' && x >= q.x - 1 && x <= q.x + 2);
   DECK = list.filter((b) => b.type === 'frame' && b.y === bottomRow + 2 && out(b) && !inLink(b.x) && !underBay(b.x)).sort(byFar).map((b) => b.id);
+  ROOF = list.filter((b) => b.type === 'armorplate' && b.tags.includes('keep') && b.y > KEEP.y1 - roofRows).sort((a, b) => b.y - a.y || far(b) - far(a)).map((b) => b.id);
   DENSE = list.filter((b) => b.type === 'densebattery' && out(b) && !b.tags.some((t) => RIDER.test(t))).sort(byFar).map((b) => b.id);
 }
 
@@ -264,22 +269,24 @@ function offers(short, level, busy, live, energy, most) {
   // full, the reactors make more than the bays draw and a battery holds what nothing spends (both stubs sat at 100
   // percent from 70 s on, r against r, seed 1).
   if (energy < lowEnergy || energy > fullEnergy) dense(minDense);
-  // Full, the reactors its bays do not draw on, past `spareReactors`, the furthest first.
-  if (energy > fullEnergy) {
+  // Reactors its bays do not draw on, past `keepSpare`, the furthest first.
+  const spareReactors = (keepSpare) => {
     let draw = 0;
     let n = 0;
     for (const p of parts) {
       if (p.type === 'smallreactor') n++;
       else if (p.type === 'fabbay') for (const t of p.tags) if (/^[bc]\d+x$/.test(t)) draw += DRAW[t[0]];
     }
-    let over = n - Math.ceil(draw / REACTOR_W) - spareReactors;
+    let over = n - Math.ceil(draw / REACTOR_W) - keepSpare;
     for (const id of POWER) {
       if (enough() || over <= 0) break;
       if (!ok(id)) continue;
       take(id, 30);
       over--;
     }
-  }
+  };
+  // Full, the reactors make more than its bays draw.
+  if (energy > fullEnergy) spareReactors(spareReactorsKept);
   if (level < 1 || got >= short) return out;
   for (const id of DECK) {
     if (enough()) return out;
@@ -291,6 +298,15 @@ function offers(short, level, busy, live, energy, most) {
   }
   dense(minDense);
   if (level < 2 || got >= short) return out;
+  // The core in danger: first what feeds nothing and what guards little. Reactors past what its bays draw, then the
+  // keep's top `roofRows` rows, the top first and the furthest out first: over the core it is 13 plates thick and on
+  // its side 6, so a beam's thinnest line stays on its side.
+  spareReactors(0);
+  for (const id of ROOF) {
+    if (enough()) return out;
+    if (ok(id)) take(id, 5);
+  }
+  if (got >= short) return out;
   dense(minDenseHard);
   let n = 0;
   for (const id of POWER) if (live.has(id) && !state.sold[id]) n++;
@@ -384,10 +400,18 @@ function think() {
     if (b && b.tags.some((t) => RIDER.test(t))) continue;
     const keep = inKeep(c.x, c.y);
     if (!keep && !(inLink(c.x) && c.y <= state.c.y + 2)) continue;
+    // Under a beam: a plate of the keep that lost health since the last look, two looks running (a dart's blast takes
+    // some once, a beam every look until it is gone).
+    if (keep && q.type === 'armorplate') {
+      const was = state.hp[q.id];
+      state.burn[q.id] = was !== undefined && q.health < was - 1 ? (state.burn[q.id] ?? 0) + 1 : 0;
+      state.hp[q.id] = q.health;
+      q.burnt = state.burn[q.id] >= 2;
+    }
     if (q.health >= plateAt * q.maxHealth && !(q.id === state.core && q.health < q.maxHealth)) continue;
     if (q.type !== 'armorplate' && q.id !== state.core && q.type !== 'radar' && q.type !== 'radio' && !(state.fresh[q.id] && CHEAP.has(q.type))) continue;
     const share = q.health / q.maxHealth;
-    q.rank = q.id === state.core || q.type === 'radar' || q.type === 'radio' ? 0 : share < 0.6 ? 1 : keep ? 2 : 3;
+    q.rank = q.id === state.core || q.type === 'radar' || q.type === 'radio' ? 0 : q.burnt || share < 0.6 ? 1 : keep ? 2 : 3;
     heals.push(q);
     listed.add(q.id);
     if (q.type === 'armorplate' && share < 0.9) hurt++;
@@ -426,15 +450,21 @@ function think() {
         // A plate near the core sells its energy and bays only when nearly gone: a blast is halved by a plate whatever
         // its health, so a hurt one is still cover (the hurt test sold two bays at 87 s and 112 s for plates the darts
         // had scratched).
+        // A plate under a beam sells as the core does, with nothing else left: the hurt test (batteries and bottom
+        // plates stripped, a wing cut) sat 30 s with an empty tank while three burners dug six plates along the bottom
+        // row, and lost its core at 92.9 s with three bays and ten reactors standing.
         const c = cellOf(q.id);
-        level = Math.max(level, q.rank === 0 || q.health < nearGone * q.maxHealth ? levelAt(c.x, c.y) : 1);
+        level = Math.max(level, q.burnt ? 2 : q.rank === 0 || q.health < nearGone * q.maxHealth ? levelAt(c.x, c.y) : 1);
         if (why === '') why = 'healing';
       }
       continue;
     }
     const share = q.health / q.maxHealth;
-    const done = heal(q.id, share + ((1 - share) * pay) / Math.max(q.heal, 1e-6));
+    const to = share + ((1 - share) * pay) / Math.max(q.heal, 1e-6);
+    const done = heal(q.id, to);
     if (done.ok) {
+      // What the next look measures a beam's bite from: the heal lands within a few ticks.
+      if (state.hp[q.id] !== undefined) state.hp[q.id] = to * q.maxHealth;
       if (bay) state.bayJuice.push({ t: time, juice: pay });
       const what = 'heal ' + q.type;
       state.spent[what] = (state.spent[what] ?? 0) + pay;
