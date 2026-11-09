@@ -33,7 +33,11 @@ const region = param('region', 10, { min: 1, max: 60 }); // cells along the hull
 const plateAt = param('plateAt', 0.9, { min: 0, max: 1 }); // share of health under which a plate of the keep is healed
 const frameAt = param('frameAt', 0.5, { min: 0, max: 1 }); // and a frame of the keep, with what is over the float
 const float = param('float', 40, { min: 0, max: 300 }); // juice it keeps in the tank ahead of need: what a volley takes from the keep
-const minDense = param('minDense', 16, { min: 0, max: 40 }); // dense batteries it keeps (it has 40): its darts wait while under 35 kJ
+const minDense = param('minDense', 16, { min: 0, max: 40 }); // dense batteries it keeps (it has 40)
+// Dense batteries it must have (6 kJ each): under this it makes them back whatever it must sell, a bay too. The pilot
+// holds every dart while its pool is under 15 s of hover, about 35 kJ: stripped of its batteries (a pool of 1 kJ) a draft
+// sat 90 s with its reactors full, its bays full, and never let a dart go.
+const minStore = param('minStore', 10, { min: 0, max: 40 });
 const minReactors = param('minReactors', 4, { min: 0, max: 5 }); // reactors it keeps when it sells for the float or a hard want
 const deepReactors = param('deepReactors', 3, { min: 0, max: 5 }); // and for a well near the core
 const minBays = param('minBays', 8, { min: 0, max: 14 }); // dart bays it keeps when it sells for a well near the core
@@ -161,6 +165,12 @@ function wants(gone, l) {
     if (path && path.reduce((n, q) => n + q.create, 0) - p.create <= routeMax) add(path[0], 'eyes', 2);
   }
   // 3: the pod bays (they sit in the keep: already wanted there when they touch).
+  // 3b: somewhere to keep energy, or it never lets a dart go (`minStore`). The nearest the core first.
+  const store = parts.filter((p) => p.type === 'densebattery').length;
+  if (store < minStore) {
+    const cells = reach.filter((p) => p.type === 'densebattery').sort((a, b) => Math.abs(a.x - state.c.x) - Math.abs(b.x - state.c.x));
+    for (const p of cells.slice(0, minStore - store)) add(p, 'store', 3);
+  }
   // 4: the air, when it would fall: the short side first, and the deck under the propellers.
   const props = reach.filter((p) => p.type === 'propeller');
   const side = (p) => (l.short === 0 ? 0 : -l.short * Math.sign(p.x - state.c.x));
@@ -183,7 +193,9 @@ function wants(gone, l) {
   if (l.times < wanted) for (const p of props.filter((q) => calm(q.x)).slice(0, short(wanted))) add(p, 'lift', 0);
   for (const p of reach) if (calm(p.x) && (p.type === 'rotator' || p.type === 'gun' || p.type === 'laser')) add(p, 'turret', 0);
   for (const p of reach) if (calm(p.x) && p.type === 'reactor') add(p, 'reactor', 0);
-  for (const p of reach) if (calm(p.x) && (p.type === 'frame' || p.type === 'densebattery')) add(p, 'hull', 0);
+  // Batteries only up to `minDense`: past it the float sells them again.
+  let more = minDense - store;
+  for (const p of reach) if (calm(p.x) && (p.type === 'frame' || (p.type === 'densebattery' && more-- > 0))) add(p, 'hull', 0);
   return list;
 }
 
@@ -203,7 +215,7 @@ function sell(tier, falling, l, calmNow) {
   const dense = parts.filter((p) => p.type === 'densebattery' && mine(p) && !state.sold[p.id] && (falling || Math.abs(cellOf(p.id).x - state.c.x) > keepR + 5));
   dense.sort((a, b) => Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
   const all = parts.filter((p) => p.type === 'densebattery').length;
-  for (const p of dense.slice(0, Math.max(0, Math.min(dense.length, all - (falling ? 0 : minDense))))) out.push({ id: p.id, gives: WORTH.densebattery, why: 'battery' });
+  for (const p of dense.slice(0, Math.max(0, Math.min(dense.length, all - (falling ? minStore : minDense))))) out.push({ id: p.id, gives: WORTH.densebattery, why: 'battery' });
   // Propellers over `sellTo`, when calm: a job brings 1, so never while the keep is being dug and every job is a part
   // of it. The top row first (nothing stands on a propeller), the furthest out first.
   if (calmNow && l.times > sellTo) {
