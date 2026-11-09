@@ -8,7 +8,32 @@
 // titan-palisade-rw.p<N>.repair.js, are the same file, since the validator wants one file per script). A piece that broke
 // off and woke may make only what was placed as its own scope (a panel its `pN` parts, not its small reactor), and the
 // keep never what it let go. The tanks are apart: what a panel sells, that panel spends.
-// DRAFT: the order below is being measured.
+//
+// How Palisade-r fights with no arena (r against r, seeds 1 to 3): the keep climbs to about 140 m, rolls over and comes
+// down at 38 m/s 19 s in, and the crash takes 150 of its 187 parts: what is left is its core in a shell of plates on the
+// ground. The panels meet in the middle and shoot each other's guns and propellers off; a panel short on one side rolls
+// over and lies on the ground, guns and all. By 60 s each side has its two guard panels (which never leave the keep) and a
+// few attackers with no guns: nothing can hurt a stub any more, and the match is a draw, or lost by a stub that kept a few
+// propellers and dragged itself 40 km along the ground off the end of the world (1698 s, seeds 1 and 3). So what wins is
+// attackers that come out of the melee still flying and armed, and a stub that does not go when one reaches it.
+//
+// What it makes, most wanted first:
+// 1. The cover: what is lost within `keepR` cells of the core, the nearest first, under fire too, and healed every tick
+//    while it is hit. On the keep nothing else may take the tank under `reserve`.
+// 2. Lift: a panel below `liftSafe` times its weight makes propellers under fire too, the side with the smaller share
+//    first, and heals those standing (15 health, three shells). Not on a keep wrecked on the ground.
+// 3. Power: a keep with no small reactor makes one back.
+// 4. The radar, then the turrets: a rotator and what carries its guns, then the guns; a bare turret under fire too.
+// 5. The rest when calm.
+// What it sells, and when:
+// - A keep coming down hard sells its small reactors and batteries just before the ground (`crashSale`): their worth is
+//   kept, and a reactor that is gone does not blow up in the crash.
+// - A keep wrecked on the ground is its cover and nothing else: it sells what drags it about whatever it needs, and the
+//   rest from the outside in to keep its reserve.
+// - A panel sells for what it wants: its link, batteries past `minDense`, propellers past `liftSell`; for the cover, lift
+//   it is short of or a bare turret, its frames (`spare` keeps those that hold something on), and, once it cannot hold
+//   itself up, its small reactor.
+// Never what `spare` says would cut it in two.
 
 const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
 const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks
@@ -17,9 +42,14 @@ const keepR = param('keepR', 2, { min: 1, max: 10 }); // cells round the core th
 const quiet = param('quiet', 3, { min: 0, max: 30 }); // s since a region lost a part before it counts as calm
 const region = param('region', 4, { min: 1, max: 20 }); // cells to a side of a region
 const float = param('float', 0, { min: 0, max: 300 }); // juice a panel keeps in the tank ahead of need
-const reserve = param('reserve', 40, { min: 0, max: 300 }); // juice the keep keeps for its cover: nothing else may take the tank under it
+// Juice the keep keeps for its cover: nothing else may take the tank under it. With none, its stub spent the 69 the crash
+// sale gave on turrets, a reactor and propellers in 8 s, had nothing to heal its cover with, and lost its core at 74 s
+// (rw against r, seed 2).
+const reserve = param('reserve', 40, { min: 0, max: 300 });
 const plateAt = param('plateAt', 0.85, { min: 0, max: 1 }); // share of health under which the cover is healed at a look
-const liftSafe = param('liftSafe', 1.8, { min: 1, max: 3 }); // its propellers' lift over its weight under which they come back even under fire
+// Its propellers' lift over its weight under which they come back even under fire (a panel starts at 2.5). At 1.25,
+// panels at 1.5 to 1.75 rolled over in the melee and lay on the ground with 11 to 16 guns (rw against r, seed 2).
+const liftSafe = param('liftSafe', 1.8, { min: 1, max: 3 });
 const liftSell = param('liftSell', 2.2, { min: 1, max: 3 }); // and over which spare propellers may be sold
 const minDense = param('minDense', 2, { min: 0, max: 10 }); // dense batteries it keeps
 const heldFor = param('heldFor', 8, { min: 0, max: 60 }); // s it does not offer again what `spare` turned down
@@ -94,6 +124,10 @@ function learn() {
   state.had = { pa: 0, pb: 0 };
   for (const p of all) if (p.type === 'propeller' && sideOf(p.tags) !== '') state.had[sideOf(p.tags)]++;
   state.cover = all.filter((p) => p.id !== core.id && fromCore(cellOf(p.id).x, cellOf(p.id).y) <= keepR).map((p) => p.id);
+  // What of the cover is worth healing under fire: plates and frames. A shell takes 0.005 juice of healing off a plate
+  // and 0.01 off a frame, 0.25 off a battery: stripped of its cover by hand, the keep's stub spent 18 of its last 28
+  // juice healing the battery beside its core (seed 1, right seat).
+  state.armor = state.cover.filter((id) => BP.get(id).type === 'armorplate' || BP.get(id).type === 'frame');
   state.ready = true;
   return true;
 }
@@ -267,7 +301,7 @@ function medic() {
     heal(state.coreId, 1);
     n++;
   }
-  for (const id of state.cover) {
+  for (const id of state.armor) {
     if (n >= ORDERS - 6) break;
     if (!state.liveCover || !state.liveCover.has(id)) continue;
     heal(id, 1);
@@ -390,7 +424,7 @@ function think(ordered) {
       continue;
     }
     const b = BP.get(q.id);
-    const cov = q.id === state.coreId ? 0 : state.liveCover.has(q.id) ? 1 : -1;
+    const cov = q.id === state.coreId ? 0 : state.liveCover.has(q.id) && state.armor.includes(q.id) ? 1 : -1;
     if (cov === 1 && share >= plateAt && !state.fresh[q.id]) continue;
     // A propeller is 15 health, three shells: healed while it stands it costs half of one made again, and is never at 1
     // percent. Short of lift, as soon as anything.
