@@ -398,7 +398,10 @@ function think(ordered) {
   }
   if (healed > 0) made.healed = healed;
   make(wish.filter((w) => !w.hard), hold);
-  const short = need + hold - money;
+  // The keep sells for its reserve only once wrecked: flying, it keeps its weight as the pilot knows it (with 26 parts
+  // sold at its spawn to fill the reserve it came down at 52 m/s where the r came down at 38, and lost its core in the
+  // crash, seed 1).
+  const short = need + (state.keep && !now.wreck ? 0 : hold) - money;
   if (short > 0 && free > 0 && orders < ORDERS) {
     const offer = offers(short, hard, live, now, busy);
     const asked = offer.length > 0 ? spare(offer.map((s) => s.id)) : [];
@@ -431,10 +434,10 @@ function think(ordered) {
 }
 
 /**
- * Coming down hard: it sells what the hit would take, the dearest first, so their worth is kept in the tank. In
- * duels with no arena the keep climbs to about 140 m, rolls over and comes down at 38 m/s 19 s in: it lost 157 of its
- * 187 parts, its two small reactors (60 juice) among them, and nothing left to make them again with (r against r,
- * seed 2). Never the core or its cover.
+ * Coming down hard: it sells its small reactors and batteries, the dearest first, so their worth is kept in the tank.
+ * In duels with no arena the keep climbs to about 140 m, rolls over and comes down at 38 m/s 19 s in: it lost 157 of its
+ * 187 parts, its two small reactors (60 juice) among them, and had nothing to make anything with (r against r, seed 2).
+ * Never armor, the core or its cover: with its belly plates sold on the way down, the crash took the core (seed 1).
  */
 function crashSale() {
   const work = jobs();
@@ -443,8 +446,8 @@ function crashSale() {
   const list = [];
   for (const p of parts) {
     if (p.id === state.coreId || state.cover.includes(p.id) || busy.has(p.id) || state.sold[p.id]) continue;
-    const w = worth(p.type);
-    if (w >= 3) list.push({ id: p.id, w });
+    if (p.type !== 'smallreactor' && p.type !== 'densebattery') continue;
+    list.push({ id: p.id, w: worth(p.type) });
   }
   list.sort((a, b) => b.w - a.w);
   const may = spare(list.slice(0, 40).map((q) => q.id)) ?? [];
