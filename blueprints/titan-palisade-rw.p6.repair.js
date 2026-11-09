@@ -345,7 +345,10 @@ function think(ordered) {
   };
   // The keep holds `reserve` for its cover: only the cover may take the tank under it.
   const hold = state.keep ? reserve : float;
-  make(wish.filter((w) => w.hard && w.why === 'cover'), 0);
+  // Power too while it still flies with its batteries all but empty: down to 4 percent with 41 held for its cover, it
+  // would not pay 15 for a reactor (stripped by hand, alone).
+  const dark = !now.wreck && self.energy.stored < 0.2 * self.energy.capacity;
+  make(wish.filter((w) => w.hard && (w.why === 'cover' || (dark && w.why === 'power'))), 0);
   make(wish.filter((w) => w.hard && w.why !== 'cover'), hold);
   // Heals: what it made, the core, the cover, the turrets and the eyes. One scan.
   const fresh = Object.keys(state.fresh).slice(0, 40);
