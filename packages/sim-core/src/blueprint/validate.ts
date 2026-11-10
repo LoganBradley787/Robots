@@ -239,6 +239,9 @@ function checkRecipes(bp: Blueprint, registry: PartRegistry, err: Report, warn: 
     for (const i of v.issues) (i.severity === 'error' ? err : warn)(i.code, `recipe ${r.name}: ${i.message}`, { path: `recipes.${r.name}` });
   }
   for (const p of bp.parts) {
+    if (p.mirrored === true && !registry.get(p.part).fabricate) {
+      err('BAD_MIRRORED', `${p.id} is marked mirrored, but a ${p.part} builds nothing (only a fabricator fills its hollow from one side); remove "mirrored"`, { partId: p.id, cell: { x: p.x, y: p.y } });
+    }
     if (p.makes === undefined) continue;
     const at = { partId: p.id, cell: { x: p.x, y: p.y } };
     if (!registry.get(p.part).fabricate) {

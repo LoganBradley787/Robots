@@ -12,6 +12,7 @@ import { expandBlueprint } from '../src/blueprint/expand';
 import { isCore, partCells, rootPartId } from '../src/assembly/assemble';
 import { mirrorProblem } from '../src/blueprint/mirror';
 import { orientBlueprint, orientRaw } from '../src/blueprint/orient';
+import { placedRecipeCells, recipePlacement } from '../src/fabricate/recipe';
 import { resolveScripts } from '../src/blueprint/scripts';
 import { validateBlueprint } from '../src/blueprint/validate';
 import type { Blueprint } from '../src/blueprint/types';
@@ -174,6 +175,36 @@ describe('flipping keeps the root part where it is (review E5)', () => {
     expect(recipe(once).parts.find((p) => p.part === root.part && p.x === root.x && p.y === root.y)).toBeDefined();
     expect(recipe(orientBlueprint(once, { flip: true }, reg)).parts).toEqual(recipe(bp).parts);
     expect(recipe(orientBlueprint(bp, { rot: 90 }, reg))).toEqual(recipe(bp));
+  });
+
+  it('a flipped bay builds on the mirror of the cells it builds on unflipped (2026-11-09)', () => {
+    // Mirage's ghost is two cells wide in a hollow three wide. Filled from the bottom left both ways, a flipped
+    // Mirage built every ghost a cell toward its bow, and its ghosts flew apart where the unflipped one's collided.
+    const bp = validateBlueprint(shipped('titan-mirage'), reg).blueprint as Blueprint;
+    const core = bp.parts.find((p) => p.id === rootPartId(bp, reg)) as Blueprint['parts'][number];
+    const built = (b: Blueprint): string[] =>
+      b.parts
+        .filter((p) => p.makes !== undefined)
+        .flatMap((bay) => {
+          const recipe = (b.recipes ?? []).find((r) => r.name === bay.makes)?.blueprint as Blueprint;
+          const where = recipePlacement(bay, recipe, reg);
+          if (!where.ok) throw new Error(where.error);
+          return placedRecipeCells(recipe, where.at, where.rot, reg).map((c) => `${c.id.split('@')[0]}@${c.cell.x},${c.cell.y}`);
+        })
+        .sort();
+    const mirror = (cells: string[]): string[] => cells.map((c) => c.replace(/@(-?\d+),/, (_, x: string) => `@${2 * core.x - Number(x)},`)).sort();
+    const once = orientBlueprint(bp, { flip: true }, reg);
+    expect(bp.parts.some((p) => p.mirrored === true)).toBe(false);
+    expect(once.parts.filter((p) => p.makes !== undefined).every((p) => p.mirrored === true)).toBe(true);
+    expect(built(once)).toEqual(mirror(built(bp)));
+    // Deployed (`orientRaw` writes the file form and reads it back) it is the same, and two flips give it back.
+    expect(built(validateBlueprint(orientRaw(shipped('titan-mirage'), { flip: true }, reg), reg).blueprint as Blueprint)).toEqual(built(once));
+    expect(orientBlueprint(once, { flip: true }, reg).parts).toEqual(bp.parts);
+  });
+
+  it('only a fabricator may be marked mirrored', () => {
+    const v = validateBlueprint({ format: 1, name: 'm', parts: [{ part: 'core', x: 0, y: 0 }, { part: 'frame', x: 1, y: 0, mirrored: true }] }, reg);
+    expect(v.issues.map((i) => i.code)).toContain('BAD_MIRRORED');
   });
 });
 

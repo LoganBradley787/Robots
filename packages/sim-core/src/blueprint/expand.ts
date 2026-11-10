@@ -137,9 +137,9 @@ function readLegend(raw: unknown, err: Err): Map<string, LegendEntry> {
       err('UNSUPPORTED', `${path} names a blueprint; blueprints are not referenced, they are copied in (\`pnpm sim place\` or the builder's Blueprints palette)`, { path });
       continue;
     }
-    const extra = unknownKeys(entry, ['part', 'rot', 'tags', 'auto', 'armed', 'makes', 'size']);
+    const extra = unknownKeys(entry, ['part', 'rot', 'tags', 'auto', 'armed', 'makes', 'size', 'mirrored']);
     if (extra.length > 0) {
-      err('BAD_FORMAT', `${path} has unknown field '${extra[0]}' (expected part, rot, tags, auto, armed, makes, size)`, { path });
+      err('BAD_FORMAT', `${path} has unknown field '${extra[0]}' (expected part, rot, tags, auto, armed, makes, size, mirrored)`, { path });
       continue;
     }
     if (entry.auto !== undefined && typeof entry.auto !== 'boolean') {
@@ -156,6 +156,10 @@ function readLegend(raw: unknown, err: Err): Map<string, LegendEntry> {
     }
     if (entry.armed !== undefined && typeof entry.armed !== 'boolean') {
       err('BAD_FORMAT', `${path}.armed must be true or false`, { path: `${path}.armed` });
+      continue;
+    }
+    if (entry.mirrored !== undefined && typeof entry.mirrored !== 'boolean') {
+      err('BAD_FORMAT', `${path}.mirrored must be true or false`, { path: `${path}.mirrored` });
       continue;
     }
     if (!isNonEmptyString(entry.part)) {
@@ -177,6 +181,7 @@ function readLegend(raw: unknown, err: Err): Map<string, LegendEntry> {
     if (entry.armed === true) e.armed = true;
     if (entry.makes !== undefined) e.makes = entry.makes as string;
     if (entry.size !== undefined) e.size = [...(entry.size as [number, number])];
+    if (entry.mirrored === true) e.mirrored = true;
     legend.set(token, e);
   }
   return legend;
@@ -210,6 +215,7 @@ function expandGrid(raw: Obj, parts: PlacedPart[], continuations: { x: number; y
       if (entry.armed === true) placed.armed = true;
       if (entry.makes !== undefined) placed.makes = entry.makes;
       if (entry.size !== undefined) placed.size = [...entry.size];
+      if (entry.mirrored === true) placed.mirrored = true;
       parts.push(placed);
     });
   });
@@ -226,13 +232,14 @@ function expandParts(raw: unknown, parts: PlacedPart[], err: Err): void {
       err('BAD_FORMAT', `${path} must be an object`, { path });
       return;
     }
-    const extra = unknownKeys(p, ['id', 'part', 'x', 'y', 'rot', 'tags', 'auto', 'armed', 'makes', 'size']);
+    const extra = unknownKeys(p, ['id', 'part', 'x', 'y', 'rot', 'tags', 'auto', 'armed', 'makes', 'size', 'mirrored']);
     if (extra.length > 0) {
-      err('BAD_FORMAT', `${path} has unknown field '${extra[0]}' (expected id, part, x, y, rot, tags, auto, armed, makes, size)`, { path });
+      err('BAD_FORMAT', `${path} has unknown field '${extra[0]}' (expected id, part, x, y, rot, tags, auto, armed, makes, size, mirrored)`, { path });
       return;
     }
     if (p.auto !== undefined && typeof p.auto !== 'boolean') return err('BAD_FORMAT', `${path}.auto must be true or false`, { path: `${path}.auto` });
     if (p.armed !== undefined && typeof p.armed !== 'boolean') return err('BAD_FORMAT', `${path}.armed must be true or false`, { path: `${path}.armed` });
+    if (p.mirrored !== undefined && typeof p.mirrored !== 'boolean') return err('BAD_FORMAT', `${path}.mirrored must be true or false`, { path: `${path}.mirrored` });
     if (p.size !== undefined && !isSize(p.size)) return err('BAD_FORMAT', `${path}.size must be [width, height], whole numbers of 1 or more`, { path: `${path}.size` });
     if (p.makes !== undefined && !isNonEmptyString(p.makes)) return err('BAD_FORMAT', `${path}.makes must be the name of a recipe`, { path: `${path}.makes` });
     if (!isNonEmptyString(p.part)) return err('BAD_FORMAT', `${path}.part must be a part name`, { path: `${path}.part` });
@@ -254,6 +261,7 @@ function expandParts(raw: unknown, parts: PlacedPart[], err: Err): void {
     if (p.armed === true) placed.armed = true;
     if (p.makes !== undefined) placed.makes = p.makes as string;
     if (p.size !== undefined) placed.size = [...(p.size as [number, number])];
+    if (p.mirrored === true) placed.mirrored = true;
     parts.push(placed);
   });
 }

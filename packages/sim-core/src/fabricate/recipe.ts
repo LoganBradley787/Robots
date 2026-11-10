@@ -47,7 +47,7 @@ export function buildSeconds(s: { built: number; plainMass: number }, secondsPer
 
 /**
  * Where a bay builds a recipe (M12): the recipe as it is (not turned), its bounding box's bottom-left cell on the
- * hollow's bottom-left cell, then turned with the bay. Every recipe cell must be in the hollow, and one of its faces
+ * hollow's bottom-left cell (bottom right for a bay deployed flipped, `mirrored`), then turned with the bay. Every recipe cell must be in the hollow, and one of its faces
  * must meet one of the bay's grips, or it would fall out as soon as it was built. `at` is where the recipe's root
  * part lands in the robot's cells, and `rot` its turn, as `placeBlueprint` takes them.
  */
@@ -58,15 +58,16 @@ export function recipePlacement(bay: PlacedPart, recipe: Blueprint, registry: Pa
   if (recipe.parts.length === 0) return { ok: false, error: `${recipe.name} has no parts` };
   const cells = recipe.parts.flatMap((p) => (registry.has(p.part) ? partCells(p, registry) : []));
   const minX = (cs: readonly Cell[]): number => Math.min(...cs.map((c) => c.x));
+  const maxX = (cs: readonly Cell[]): number => Math.max(...cs.map((c) => c.x));
   const minY = (cs: readonly Cell[]): number => Math.min(...cs.map((c) => c.y));
-  const dx = minX(hollow) - minX(cells.map((c) => c.cell));
+  const dx = bay.mirrored === true ? maxX(hollow) - maxX(cells.map((c) => c.cell)) : minX(hollow) - minX(cells.map((c) => c.cell));
   const dy = minY(hollow) - minY(cells.map((c) => c.cell));
   const inHollow = new Set(hollow.map((c) => `${c.x},${c.y}`));
   const outside = cells.find((c) => !inHollow.has(`${c.cell.x + dx},${c.cell.y + dy}`));
   if (outside) {
     const w = Math.max(...hollow.map((c) => c.x)) - minX(hollow) + 1;
     const h = Math.max(...hollow.map((c) => c.y)) - minY(hollow) + 1;
-    return { ok: false, error: `${recipe.name} does not fit a ${bay.part}'s hollow (${w} wide, ${h} tall, filled from its bottom-left)` };
+    return { ok: false, error: `${recipe.name} does not fit a ${bay.part}'s hollow (${w} wide, ${h} tall, filled from its ${bay.mirrored === true ? 'bottom-right' : 'bottom-left'})` };
   }
   const grips = new Map<string, readonly string[]>();
   for (const fc of footprintOf(def, bay.size)) if (fc.grips) grips.set(`${fc.x},${fc.y}`, fc.grips);

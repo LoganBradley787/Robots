@@ -14,12 +14,12 @@ export function showBlueprint(blueprint: unknown): { ok: boolean; text: string }
   if (g) lines.push('grid:', ...g.grid.map((r) => `  ${r}`));
   else {
     lines.push('parts (not expressible as a grid):');
-    for (const p of bp.parts) lines.push(`  ${p.id}: ${p.part} at (${p.x}, ${p.y}) rot ${p.rot} tags ${p.tags.join(', ')}${p.auto === false ? ', auto controls off' : ''}${p.armed === true ? ', armed at start' : ''}${p.makes !== undefined ? `, makes ${p.makes}` : ''}${p.size !== undefined ? `, hollow ${p.size[0]} by ${p.size[1]}` : ''}`);
+    for (const p of bp.parts) lines.push(`  ${p.id}: ${p.part} at (${p.x}, ${p.y}) rot ${p.rot} tags ${p.tags.join(', ')}${p.auto === false ? ', auto controls off' : ''}${p.armed === true ? ', armed at start' : ''}${p.makes !== undefined ? `, makes ${p.makes}` : ''}${p.size !== undefined ? `, hollow ${p.size[0]} by ${p.size[1]}` : ''}${p.mirrored === true ? ', fills from the bottom right' : ''}`);
   }
   const legend = Object.entries(g?.legend ?? {});
   if (legend.length > 0) {
     lines.push('legend:');
-    for (const [token, e] of legend) lines.push(`  ${token} = ${e.part} rot ${e.rot ?? 0}${e.tags ? ` tags ${e.tags.join(', ')}` : ''}${e.auto === false ? ', auto controls off' : ''}${e.armed === true ? ', armed at start' : ''}${e.makes !== undefined ? `, makes ${e.makes}` : ''}${e.size !== undefined ? `, hollow ${e.size[0]} by ${e.size[1]}` : ''}`);
+    for (const [token, e] of legend) lines.push(`  ${token} = ${e.part} rot ${e.rot ?? 0}${e.tags ? ` tags ${e.tags.join(', ')}` : ''}${e.auto === false ? ', auto controls off' : ''}${e.armed === true ? ', armed at start' : ''}${e.makes !== undefined ? `, makes ${e.makes}` : ''}${e.size !== undefined ? `, hollow ${e.size[0]} by ${e.size[1]}` : ''}${e.mirrored === true ? ', fills from the bottom right' : ''}`);
   }
   // M12: what its fabricator bays build, and what each costs in each bay that makes it.
   if (bp.recipes && bp.recipes.length > 0) {

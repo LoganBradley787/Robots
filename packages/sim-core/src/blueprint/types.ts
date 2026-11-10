@@ -22,6 +22,11 @@ export interface LegendEntry {
   makes?: string;
   /** M12: a stretchy part's size (its hollow's width and height). Absent means the def's default. */
   size?: [number, number];
+  /**
+   * A fabricator deployed flipped: it fills its hollow from the bottom right, not the bottom left, so a recipe
+   * narrower than the hollow lands where the unflipped bay's would, mirrored. Set by flipping (`orientBlueprint`).
+   */
+  mirrored?: true;
 }
 
 export interface PlacedPart {
@@ -39,6 +44,11 @@ export interface PlacedPart {
   makes?: string;
   /** M12: a stretchy part's size (its hollow's width and height). Absent means the def's default. */
   size?: [number, number];
+  /**
+   * A fabricator deployed flipped: it fills its hollow from the bottom right, not the bottom left, so a recipe
+   * narrower than the hollow lands where the unflipped bay's would, mirrored. Set by flipping (`orientBlueprint`).
+   */
+  mirrored?: true;
 }
 
 /**

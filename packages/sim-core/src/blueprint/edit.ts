@@ -393,9 +393,9 @@ export function moveParts(bp: Blueprint, registry: PartRegistry, ids: readonly s
 }
 
 /** What a blueprint can set on one part besides its place, turn, and tags. */
-export type PartSetting = 'auto' | 'armed' | 'makes' | 'size';
+export type PartSetting = 'auto' | 'armed' | 'makes' | 'size' | 'mirrored';
 
-const SETTINGS: readonly PartSetting[] = ['auto', 'armed', 'makes', 'size'];
+const SETTINGS: readonly PartSetting[] = ['auto', 'armed', 'makes', 'size', 'mirrored'];
 
 export interface ReplaceOptions {
   /**
@@ -444,8 +444,8 @@ function swapPart(bp: Blueprint, registry: PartRegistry, old: PlacedPart, next: 
     return { ok: true, blueprint: bp, report, ids: new Map([[old.id, old.id]]) };
   }
 
-  // Anything else on the part comes along; the four settings only where the new part has them.
-  const { auto, armed, makes, size, ...rest } = old;
+  // Anything else on the part comes along; the settings only where the new part has them.
+  const { auto, armed, makes, size, mirrored, ...rest } = old;
   const made: PlacedPart = { ...rest, part: next.part, x: next.x, y: next.y, rot: next.rot };
   const a = `a ${next.part}`;
   if (auto === false) {
@@ -459,6 +459,10 @@ function swapPart(bp: Blueprint, registry: PartRegistry, old: PlacedPart, next: 
   if (makes !== undefined) {
     if (def.fabricate) made.makes = makes;
     else report.dropped.push({ what: 'makes', value: makes, why: `${a} builds nothing` });
+  }
+  if (mirrored === true) {
+    if (def.fabricate) made.mirrored = true;
+    else report.dropped.push({ what: 'mirrored', value: 'mirrored', why: `${a} builds nothing` });
   }
   if (size !== undefined) {
     const st = def.stretch;

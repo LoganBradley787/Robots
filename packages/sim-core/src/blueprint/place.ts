@@ -77,6 +77,7 @@ export function placeBlueprint(target: Blueprint, source: Blueprint, at: { x: nu
     if (p.armed === true) out.armed = true;
     if (p.makes !== undefined) out.makes = p.makes;
     if (p.size !== undefined) out.size = p.size;
+    if (p.mirrored === true) out.mirrored = true;
     return out;
   });
 

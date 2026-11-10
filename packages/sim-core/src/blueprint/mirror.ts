@@ -54,7 +54,7 @@ export function mirrorBlueprint(bp: Blueprint, axisHalfCells: number, registry: 
     const id = partId(p.part, x, y);
     newId.set(p.id, id);
     const explicit = p.tags.filter((t) => t !== p.id);
-    return { id, part: p.part, x, y, rot, tags: [...explicit, id], ...(p.auto === false ? { auto: false as const } : {}), ...(p.armed === true ? { armed: true as const } : {}), ...(p.makes !== undefined ? { makes: p.makes } : {}), ...(p.size !== undefined ? { size: p.size } : {}) };
+    return { id, part: p.part, x, y, rot, tags: [...explicit, id], ...(p.auto === false ? { auto: false as const } : {}), ...(p.armed === true ? { armed: true as const } : {}), ...(p.makes !== undefined ? { makes: p.makes } : {}), ...(p.size !== undefined ? { size: p.size } : {}), ...(p.mirrored === true ? { mirrored: true as const } : {}) };
   });
   const rename = (id: string): string => newId.get(id) ?? id;
   const renameBindings = (bs: readonly Binding[]): Binding[] => bs.map((b) => (b.target !== undefined && newId.has(b.target) ? { ...b, target: rename(b.target) } : b));
