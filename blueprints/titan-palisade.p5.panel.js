@@ -63,6 +63,10 @@ const debug = param('debug', 0, { min: 0, max: 1 });
 const mainMass = param('mainMass', 30, { min: 0, max: 100000 }); // kg: the main robot is never lighter (darts, pods)
 const guards = param('guards', 2, { min: 0, max: 100 }); // panels that stay by the keep while no ram is about
 const calm = param('calm', 10, { min: 1, max: 600 }); // s with no armed enemy seen before the guard panels hunt
+// m from the keep: an armed enemy farther off does not hold the guards (0: anywhere). With the keep no longer falling,
+// two Palisades in the open each keep their armed keep `standoff` (650 m) from the other's: counted, it held the
+// guards home all match.
+const threat = param('threat', 500, { min: 0, max: 100000 });
 const openTop = param('openTop', 215, { min: 30, max: 2000 }); // m over the ground the keep flies at most in the open
 const settle = param('settle', 20, { min: 2, max: 100 }); // m over the ground under which the keep may count itself set down
 const guard0 = role < 0.5 && slot >= count - guards; // one of the last `guards` panels
@@ -823,15 +827,20 @@ function tick() {
   } else state.step = 0;
   // A guard panel looks at one enemy every third tick for a weapon (2026-11-10: guards that never left the keep ended
   // many matches in a draw, with nothing left on the other side that could hurt anyone). With none seen on any enemy
-  // for `calm` s, while some enemy is seen, it hunts as the other panels do; one armed enemy seen brings it back.
+  // for `calm` s within `threat` m of the keep, while some enemy is seen, it hunts as the other panels do; one armed
+  // enemy seen near the keep brings it back.
   if (guard0 && !scanned && state.ticks % 3 === 0) {
     const foes = [];
     for (const c of contacts) if (c.side === 'enemy' && c.core) foes.push(c);
     if (foes.length > 0) {
       const c = foes[state.armIdx++ % foes.length];
-      const s = scan(c.id, { of: ARMS, near: { x: c.pos.x, y: c.pos.y }, most: 1 });
-      if (!s || s.length > 0) state.armedAt = time;
-      else state.unarmedAt = time;
+      const k = mine || self;
+      if (threat > 0 && Math.hypot(c.pos.x - k.pos.x, c.pos.y - k.pos.y) > threat) state.unarmedAt = time;
+      else {
+        const s = scan(c.id, { of: ARMS, near: { x: c.pos.x, y: c.pos.y }, most: 1 });
+        if (!s || s.length > 0) state.armedAt = time;
+        else state.unarmedAt = time;
+      }
     }
   }
   state.hunt = guard0 && time - state.armedAt > calm && time - state.unarmedAt < 3;
