@@ -84,6 +84,11 @@ const steerAt = param('steerAt', 0.1, { min: 0, max: 1 }); // share of a push si
 const tiesCore = param('tiesCore', 8, { min: 1, max: 30 }); // paths sharing no part that shedding leaves from the keep to the reactors
 const tiesLaser = param('tiesLaser', 3, { min: 1, max: 10 }); // and from each laser's mount
 const frontGuns = param('frontGuns', 12, { min: 0, max: 100 }); // Nano: lost guns toward the enemy made a look, under fire too, right after the keep
+const neckOn = param('neck', 1, { min: 0, max: 1 }); // Nano: 1, what holds its keep to the hull is made back first while it is thin (see neckNow)
+const neckK = param('neckK', 8, { min: 1, max: 30 }); // Nano: paths sharing no part from the keep to the reactors it counts up to
+const neckMin = param('neckMin', 6, { min: 1, max: 30 }); // Nano: under this many it is thin
+const neckSpan = param('neckSpan', 6, { min: 1, max: 30 }); // Nano: lost cells a way it makes back may run through
+const starveSell = param('starveSell', 1, { min: 0, max: 1 }); // Nano: 1, starved for its keep or a hurt group, it sells batteries the usual rule keeps (see offers)
 
 const GROUPS = ['la', 'lb', 'pa', 'pb', 'ra', 'rb'];
 
@@ -295,7 +300,7 @@ function cells() {
 }
 
 /** What the look wants, most wanted first: `{ id, cost, why, hard }`. */
-function wants(gone, g, at, front, lean, grounded, liftShort) {
+function wants(gone, g, at, front, lean, grounded, liftShort, neck) {
   const list = [];
   const open = new Set();
   // `to`: the booster group what it makes is for (a booster's own, or the group a bridge leads to).
@@ -305,6 +310,8 @@ function wants(gone, g, at, front, lean, grounded, liftShort) {
     list.push({ id: p.id, cost: p.create, why, hard, lift: p.type === 'booster' && (p.tags[0] === 'la' || p.tags[0] === 'lb'), kg: MASS[p.type] ?? p.juice, shed: !!state.shed[p.id], to: to ?? (p.type === 'booster' ? p.tags[0] : '') });
   };
   const reach = gone.filter((p) => p.touching && !isLoadout(p));
+  // Nano: first what joins its keep to the hull again, while that is thin (see neckNow).
+  for (const p of neck) if (p.touching) add(p, 'neck', true);
   // 1: the keep, nearest the core first.
   // What of the keep it sold to get up comes back first too, once it is up, as its lift has room for it: else a hurt
   // lift half came first, and it took every last juice to 89 lift boosters and flew at a cannon tower with its core
@@ -407,7 +414,7 @@ function wants(gone, g, at, front, lean, grounded, liftShort) {
  * enough to cover it twice over, so what `spare` turns down still leaves enough. A push booster comes with the one it
  * is paired with (`pair`): the two go together or not at all.
  */
-function offers(short, hard) {
+function offers(short, hard, keepNeed) {
   const out = [];
   const live = new Set();
   // Cells filled now, less what is already sold (it is still there until its scrap lands).
@@ -447,6 +454,31 @@ function offers(short, hard) {
     at.delete(key(c.x, c.y));
     dense--;
     sold++;
+  }
+  // Nano: for its keep and what holds it to the hull (`keepNeed`), with none of those left, any battery clear of the
+  // keep with two sides or more filled, those on the face away from the enemy first, as many as that need (round 5,
+  // seed 5 against rw: 385 batteries and not one with the sides that rule asks for, so its tank sat empty for 34 s
+  // while shells cut the hull round its keep away; for its hurt groups too, it sold 330 in 300 s for boosters that were
+  // shot off again).
+  if (sold === 0 && keepNeed > 0 && starveSell >= 1 && dense > 0) {
+    const front = state.front;
+    const list = [];
+    for (const p of parts) {
+      if (p.type !== 'densebattery' || state.sold[p.id]) continue;
+      const c = cellOf(p.id);
+      if (fromCore(c.x, c.y) > keepR + 2) list.push({ id: p.id, c, away: front ? facing(c.x, c.y, front) : -fromCore(c.x, c.y) });
+    }
+    list.sort((a, b) => a.away - b.away);
+    let n = Math.ceil(keepNeed / 3);
+    for (const { id, c } of list) {
+      if (dense <= 0 || n <= 0) break;
+      if (sides(c.x, c.y) < 2) continue;
+      out.push({ id, gives: 3 });
+      at.delete(key(c.x, c.y));
+      dense--;
+      sold++;
+      n--;
+    }
   }
   if (sold > 0) return out;
   // Batteries down to their floor: push boosters, a pair at a time. Sold from one side only, a tenth of them, and it ran
@@ -524,9 +556,11 @@ const TIE = new Set(['armorplate', 'frame', 'densebattery', 'reactor', 'core']);
 /**
  * The parts on up to `k` paths from any part in `from` to a reactor that share no part: what holds `from` to the hull.
  * Shed bottom first with only `spare` to keep it in one piece, it dug out the hull round its core and left the core hung
- * by one jammer (Logan, 2026-11-05). `gone`: parts being scrapped. Returns `{ ids, n }`, `n` the paths it found.
+ * by one jammer (Logan, 2026-11-05). `gone`: parts being scrapped. Returns `{ ids, n }`, `n` the paths it found; with
+ * `sides`, also the two sides of a smallest cut (see neckNow): `near` the parts a path could still leave from the
+ * `from` side, `far` the parts that could still reach a reactor, `cut` the parts of the cut, `at` each cell's part.
  */
-function ties(from, k, gone) {
+function ties(from, k, gone, sides) {
   const live = parts.filter((p) => TIE.has(p.type) && p.on === '' && !gone.has(p.id));
   const n = live.length;
   const at = new Map();
@@ -590,7 +624,39 @@ function ties(from, k, gone) {
   }
   const ids = new Set();
   for (let i = 0; i < n; i++) if (!from.has(live[i].id) && live[i].type !== 'reactor' && cap[inner[i]] === 0) ids.add(live[i].id);
-  return { ids, n: found };
+  if (!sides) return { ids, n: found };
+  // What S still reaches, and what still reaches T, along edges with room left.
+  const fromS = new Uint8Array(2 * n + 2);
+  const toT = new Uint8Array(2 * n + 2);
+  fromS[S] = 1;
+  toT[T] = 1;
+  const q = [S];
+  for (let h = 0; h < q.length; h++) {
+    for (let e = first[q[h]]; e !== -1; e = next[e]) {
+      if (cap[e] > 0 && !fromS[to[e]]) {
+        fromS[to[e]] = 1;
+        q.push(to[e]);
+      }
+    }
+  }
+  const r = [T];
+  for (let h = 0; h < r.length; h++) {
+    for (let e = first[r[h]]; e !== -1; e = next[e]) {
+      if (cap[e ^ 1] > 0 && !toT[to[e]]) {
+        toT[to[e]] = 1;
+        r.push(to[e]);
+      }
+    }
+  }
+  const near = new Uint8Array(n);
+  const far = new Uint8Array(n);
+  const cut = [];
+  for (let i = 0; i < n; i++) {
+    near[i] = fromS[2 * i + 1];
+    far[i] = toT[2 * i];
+    if (fromS[2 * i] && !fromS[2 * i + 1]) cut.push(live[i].id);
+  }
+  return { ids, n: found, near, far, cut, at, live };
 }
 
 /**
@@ -625,6 +691,74 @@ function backbone(gone) {
     lasers = Math.min(lasers, t.n);
   }
   return { hold, core: core.n, lasers };
+}
+
+/**
+ * Nano: what holds its keep to the hull (round 5, seed 5 against rw: shells through holes ate the hull round its keep
+ * until the keep, 64 parts, hung by 3 parts for 36 s and then by 1, and fell off the rest of it, 1,700 parts; its core
+ * died 4 s later. Its tank was empty all that time, and what of the keep it did make back was nearest the core, under
+ * it). Every 2 s, and every look while it is thin: the paths sharing no part from the keep to its reactors (`ties`),
+ * up to `neckK`. Under `neckMin` it is thin: the lost parts that join the keep's side of the smallest cut to the
+ * other side again, through at most `neckSpan` lost cells, are made first, ahead of the keep (see wants), and the parts
+ * of the cut are healed to full first with the keep (see healFresh). Returns those lost parts, shortest way first.
+ */
+function neckNow(gone) {
+  if (neckOn < 1) return [];
+  const thin = !!state.neck && state.neck.n < neckMin;
+  if (!thin && time - (state.neckAt ?? -100) < 2) return [];
+  state.neckAt = time;
+  const keep = new Set();
+  for (const p of parts) {
+    const c = cellOf(p.id);
+    if (TIE.has(p.type) && p.on === '' && fromCore(c.x, c.y) <= keepR) keep.add(p.id);
+  }
+  const t = ties(keep, neckK, new Set(), true);
+  const was = state.neck ? state.neck.n : neckK;
+  state.neck = { n: t.n };
+  if (t.n !== was && (t.n < neckMin || was < neckMin)) log(`neck: its keep holds to its reactors by ${t.n} paths${t.n < neckMin ? `, cut ${t.cut.length} parts` : ''}`);
+  if (t.n >= neckMin) return [];
+  for (const id of t.cut) state.fresh[id] = state.keepFresh[id] = true;
+  // Lost cells a part of the hull could go back in, and which lie next to each side.
+  const lostAt = new Map();
+  for (const p of gone) if (p.type === 'armorplate' || p.type === 'frame' || p.type === 'densebattery') lostAt.set(key(p.x, p.y), p);
+  const next = (p, side) => SIDES.some(([dx, dy]) => {
+    const i = t.at.get(key(p.x + dx, p.y + dy));
+    return i !== undefined && side[i] === 1;
+  });
+  const by = new Map();
+  let queue = [];
+  for (const [c, p] of lostAt) {
+    if (!next(p, t.near)) continue;
+    by.set(c, null);
+    queue.push(p);
+  }
+  const out = [];
+  const used = new Set();
+  for (let d = 1; d <= neckSpan && queue.length > 0 && out.length < 4 * neckK; d++) {
+    const more = [];
+    for (const p of queue) {
+      if (next(p, t.far)) {
+        // A way across: its cells from the keep's side out, each once.
+        const way = [];
+        for (let c = key(p.x, p.y); c !== null; c = by.get(c)) way.push(c);
+        if (way.some((c) => used.has(c))) continue;
+        for (const c of way.reverse()) {
+          used.add(c);
+          out.push(lostAt.get(c));
+        }
+        continue;
+      }
+      for (const [dx, dy] of SIDES) {
+        const c = key(p.x + dx, p.y + dy);
+        const q = lostAt.get(c);
+        if (q === undefined || by.has(c)) continue;
+        by.set(c, key(p.x, p.y));
+        more.push(q);
+      }
+    }
+    queue = more;
+  }
+  return out;
 }
 
 /**
@@ -812,6 +946,8 @@ function think() {
   for (const j of work.jobs) if (j.kind === 'scrap') money += state.due[j.part] ?? 0;
   // Nanotech: what it holds for a reactor it is making is not its repair's to spend (see power).
   money -= state.powerHold ?? 0;
+  // And what a wall laser costs in a stalemate (see stallNow): it comes first.
+  money -= state.stallHold ?? 0;
   const busy = new Set(work.jobs.map((j) => j.part));
   let free = work.free;
   const g = groups();
@@ -855,16 +991,18 @@ function think() {
   state.lean = lean;
   if (front && (!state.front || faceName(front) !== faceName(state.front))) log(`front: its ${faceName(front)} face, ${front.d.toFixed(0)} m`);
   state.front = front;
-  const wish = wants(gone, g, cells(), front, lean, grounded, lift < Math.max(liftEnough, margin) * self.mass).filter((w) => !busy.has(w.id) && (!grounded || w.lift || (w.why === 'keep' && !w.shed) || w.why === 'bridge'));
+  const neck = neckNow(gone);
+  const wish = wants(gone, g, cells(), front, lean, grounded, lift < Math.max(liftEnough, margin) * self.mass, neck).filter((w) => !busy.has(w.id) && (!grounded || w.lift || ((w.why === 'keep' || w.why === 'neck') && !w.shed) || w.why === 'bridge'));
   const made = {};
   let need = 0;
   let hard = false;
   let why = '';
   let steer = false; // what it cannot pay for leads to a push side it has all but lost
   let frontNeed = 0; // what of that is guns toward the enemy (see shield)
+  let keepNeed = 0; // and what is its keep, or what holds it to the hull (see offers)
   const makeList = (list) => {
     for (const w of list) {
-      if (!w.lift && (w.why !== 'keep' || w.shed) && w.why !== 'bridge' && w.kg > room) continue;
+      if (!w.lift && ((w.why !== 'keep' && w.why !== 'neck') || w.shed) && w.why !== 'bridge' && w.kg > room) continue;
       if (free > 0 && money >= w.cost) {
         const done = build(w.id);
         if (done.ok) {
@@ -873,7 +1011,7 @@ function think() {
           if (w.lift || w.why === 'bridge') state.fresh[w.id] = true;
           // The keep too, and it is healed first (see healFresh): made back at 1 percent, a plate over its core lasted
           // nothing under a beam, and a pop-out laser 42 m off burnt through to its core.
-          if (w.why === 'keep' || w.why === 'front gun') state.fresh[w.id] = state.keepFresh[w.id] = true;
+          if (w.why === 'keep' || w.why === 'neck' || w.why === 'front gun') state.fresh[w.id] = state.keepFresh[w.id] = true;
           money -= w.cost;
           room += w.lift ? BOOST_N / 9.81 / margin - w.kg : -w.kg;
           free--;
@@ -884,6 +1022,7 @@ function think() {
       if (money < w.cost) {
         need += w.cost;
         if (w.why === 'front gun') frontNeed += w.cost;
+        if (w.why === 'keep' || w.why === 'neck') keepNeed += w.cost;
         hard = hard || w.hard;
         if (why === '') why = w.why;
         if (w.to === 'pa' || w.to === 'pb') steer = true;
@@ -982,7 +1121,7 @@ function think() {
   if (grounded) {
     // Shedding: it sells only for weight, above.
   } else if (short > 0 && free > 0) {
-    const offer = offers(short, hard);
+    const offer = offers(short, hard, keepNeed + (state.stallHold ?? 0));
     const may = new Set(spare(offer.map((s) => s.id)) ?? []);
     let got = 0;
     let n = 0;
@@ -1133,6 +1272,10 @@ const shieldHeal = param('shieldHeal', 0.7, { min: 0, max: 1 }); // share of ful
 const farOn = param('far', 1, { min: 0, max: 1 }); // 1: plates off the face away from the enemy pay for holes in its front (see shield)
 const farCalm = param('farCalm', 15, { min: 0, max: 600 }); // s the face away from the enemy has not been its front before its plates pay for holes in the front
 const plateUse = param('plateUse', 0.5, { min: 0, max: 1 }); // share of full a plate made on a face under fire must have the juice to be healed to
+const stallOn = param('stall', 1, { min: 0, max: 1 }); // 1: in a long stalemate at close range its wall weapons are made and kept (see stallNow)
+const stallR = param('stallR', 150, { min: 0, max: 1000 }); // m: the main enemy this near
+const stallFor = param('stallFor', 60, { min: 1, max: 600 }); // s it has lost no more than `stallLoss` parts with it that near
+const stallLoss = param('stallLoss', 20, { min: 0, max: 1000 }); // parts
 const loadOrders = param('loadOrders', 8, { min: 1, max: 16 }); // orders a half beat at most
 const miniOn = param('mini', 1, { min: 0, max: 1 }); // 0: it never makes itself into its mini shape
 const miniAt = param('miniAt', 0.45, { min: 0, max: 1 }); // share of its starting parts under which it does
@@ -1534,7 +1677,8 @@ function wanted(calls) {
       off = true;
       held = 'low on energy';
     }
-    if (!off && state.starved) {
+    // In a stalemate its wall laser is made all the same (see stallNow).
+    if (!off && state.starved && !(state.stalled && m === 'sidelaser')) {
       off = true;
       held = 'its repair comes first';
     }
@@ -2152,11 +2296,37 @@ function timeToUse(spec) {
   return why === '';
 }
 
+/**
+ * Whether it is in a stalemate (round 5, seed 2 against rw: both Anvils pinned in a corner of the roam box at its
+ * ceiling, 55 m apart, for 900 s; nano had 45 guns to rw's 2 and more parts, its pop-out lasers 25 degrees short of rw's
+ * core, and no wall weapon was ever made, as the enemy was always inside `armR`): the main enemy within `stallR` m and
+ * it has lost no more than `stallLoss` parts in the last `stallFor` s (what it sold is not lost). Then a wall weapon is
+ * made all the same, and the guard sells it only for contact closing on it (see guard). Read each half beat.
+ */
+function stallNow() {
+  const m = state.main;
+  if (stallOn < 1 || !m || m.distance > stallR) {
+    if (state.stalled) log('stalemate over');
+    state.stall = null;
+    state.stalled = false;
+    return;
+  }
+  const mine = parts.length + Object.keys(state.sold).length;
+  const st = (state.stall ??= { at: time, mine });
+  if (mine < st.mine - stallLoss) {
+    st.at = time;
+    st.mine = mine;
+  } else if (mine > st.mine) st.mine = mine;
+  const was = state.stalled;
+  state.stalled = time - st.at > stallFor;
+  if (state.stalled && !was) log(`stalemate: the enemy ${m.distance.toFixed(0)} m off and it lost no more than ${stallLoss} parts in ${stallFor} s: its wall weapons are made and kept`);
+}
+
 /** Why no weapon may be started now, anywhere on it ('' for none): see timeToUse. */
 function armWhy() {
   const m = state.main;
   if (time < (state.armHold ?? -1)) return 'it chose to ram';
-  if (m && m.distance < armR) return `the enemy ${m.distance.toFixed(0)} m off`;
+  if (m && m.distance < armR && !state.stalled) return `the enemy ${m.distance.toFixed(0)} m off`;
   if (m && m.ttc < armTime) return `contact in ${m.ttc.toFixed(1)} s`;
   // A heavy enemy's guns only: a laser drone burning its roof is what its roof lasers are for.
   if (m && m.mass >= cannonKg && time - (state.faceHit ?? -100) < hitFor) return 'its front is being shot';
@@ -2215,11 +2385,16 @@ function sellWeapon(w, why) {
  * let go to be built back once it is gone. Returns false when it may not sell them now (no weapon may be started).
  */
 function clearLine(i, spec) {
-  if (spec.part !== 'cannon') return true;
+  if (spec.part !== 'cannon' && spec.part !== 'laser') return true;
   const side = i.side ?? 0;
   const ids = [];
-  // Between its hull and the cannon's far end, in its two rows or the one either side.
-  const inLine = (c) => Math.abs(c.y - spec.y) <= 1 && (c.x - spec.x) * side <= 0 && Math.abs(c.x - spec.x) <= 6;
+  // Between its hull and the weapon's far end, in the rows it sweeps on its rotator: a cannon's two and three either
+  // side, a laser's one and the one either side (round 5: all 8 weapons lost unfired against rw at 4c77f57 were
+  // shot by its own wall guns, 0.4 to 4 s after they landed; a laser by the gun one row off whose line it swung into,
+  // a cannon by guns 2 to 4 rows over it).
+  const lo = spec.part === 'cannon' ? -3 : -1;
+  const hi = spec.part === 'cannon' ? 4 : 1;
+  const inLine = (c) => c.y - spec.y >= lo && c.y - spec.y <= hi && (c.x - spec.x) * side <= 0 && Math.abs(c.x - spec.x) <= 6;
   for (const p of parts) {
     if (p.type !== 'gun' || state.sold[p.id]) continue;
     if (inLine(cellOf(p.id))) ids.push(p.id);
@@ -2268,7 +2443,7 @@ function guard() {
   state.guardOn = !!m && m.distance < guardR;
   if (!m) return;
   const ram = time - (state.ramCall ?? -100) < 5;
-  const coming = m.ttc < sellAt || m.distance < touchR + 30;
+  const coming = m.ttc < sellAt || (m.distance < touchR + 30 && !state.stalled);
   if (!ram && !coming) return;
   for (const w of ws) {
     const g = w.gun;
@@ -2357,6 +2532,7 @@ function loadout() {
     }
   }
   const on = wanted(callsNow());
+  stallNow();
   // Its weapons: whether it rams (sold first), and whether its guard watches for contact between looks.
   const ws = weaponsNow();
   standWatch(ws);
@@ -2374,7 +2550,7 @@ function loadout() {
   // there now, or it never came within 20 s (let go at once, they went back before it was made, in its line again).
   for (const inst in state.gunsFor ?? {}) {
     const held = state.gunsFor[inst];
-    if (live[inst]?.some((p) => p.type === 'cannon')) {
+    if (live[inst]?.some((p) => p.type === 'cannon' || p.type === 'laser')) {
       held.had = true;
       continue;
     }
@@ -2382,6 +2558,10 @@ function loadout() {
     for (const id of held.ids) delete state.sold[id];
     delete state.gunsFor[inst];
   }
+  // The rows its wall cannons and lasers sweep (see clearLine): no module gun is made in them.
+  const swept = [];
+  for (const inst in live) for (const p of live[inst]) if (p.type === 'cannon' || p.type === 'laser') swept.push({ c: cellOf(p.id), lo: p.type === 'cannon' ? -3 : -1, hi: p.type === 'cannon' ? 4 : 1 });
+  const inSwept = (x, y) => swept.some((w) => y - w.c.y >= w.lo && y - w.c.y <= w.hi && Math.abs(x - w.c.x) <= 8);
   const work = jobs();
   let free = work.free;
   const busy = new Set(work.jobs.map((j) => j.part));
@@ -2412,9 +2592,11 @@ function loadout() {
     }
     if (n > 0) say(`sold ${n} module parts`);
   }
-  // Then what it wants, the cannon first: from the tank, and what it cannot pay for the repair above sells for.
+  // Then what it wants, the cannon first: from the tank, and what it cannot pay for the repair above sells for. In a
+  // stalemate its wall laser is paid ahead of its repair (see stallNow): what it costs is held from the repair above.
   let money = spendable();
   let need = 0;
+  let stallNeed = 0;
   const made = [];
   let short = false;
   for (const mod of ['sidelaser', 'cannon', 'toplaser', 'bellyguns', 'sideguns']) {
@@ -2431,11 +2613,14 @@ function loadout() {
       // s from contact at the speed they close, and not on a face that lost parts in the last `quiet` s.
       // Checked for a part missing of one as well: its guard sold the gun first, and the next look made it again.
       if (WEAPONS.includes(i.mod) && !timeToUse(specs[0])) continue;
+      const stallPay = state.stalled && mod === 'sidelaser';
+      if (stallPay) money = Math.max(money, tank() - (state.powerHold ?? 0));
       for (const s of specs) {
         if (have.has(s.key)) continue;
         if (free <= 0 || orders <= 0) break;
         // Cells cleared for a wall weapon (see wallTurretSpot) are its for a while.
         if (!WEAPONS.includes(i.mod) && time - (state.keepClear?.[key(s.x, s.y)] ?? -100) < 5) continue;
+        if (s.part === 'gun' && inSwept(s.x, s.y)) continue;
         if (i.side !== undefined && !clearLine(i, s)) break;
         const { key: own, ...spec } = s;
         if (COST[spec.part] === undefined) {
@@ -2448,6 +2633,7 @@ function loadout() {
           // What it wants most waits for the juice: nothing less wanted takes it first.
           if (WEAPONS.includes(i.mod)) say(`weapons: ${i.inst} waits for juice (${money.toFixed(1)} of ${COST[spec.part].toFixed(1)})`);
           need += COST[spec.part];
+          if (stallPay) stallNeed += COST[spec.part];
           short = true;
           break;
         }
@@ -2456,6 +2642,10 @@ function loadout() {
         if (r.ok) {
           MADE.set(r.id, { x: spec.x, y: spec.y });
           state.fresh[r.id] = true;
+          // A wall weapon and what turns it are healed first, with the keep (round 5: made at 1 percent, one stray shell
+          // of its own takes it, and the 8 lost unfired against rw were healed once or never). Sold before contact, a
+          // healed part gives its heal back.
+          if (WEAPONS.includes(i.mod)) state.keepFresh[r.id] = true;
           money -= r.cost;
           free--;
           have.add(own);
@@ -2476,8 +2666,11 @@ function loadout() {
         }
       }
     }
+    // What the repair above holds is not the rest's.
+    if (mod === 'sidelaser') money = Math.min(money, spendable());
   }
   state.loadNeed = need + (state.shieldNeed ?? 0) + (state.jamNeed ?? 0);
+  state.stallHold = stallNeed;
   if (made.length > 0) say(`made ${made.length}: ${made.join(' ')}, tank ${money.toFixed(1)}`);
 }
 
