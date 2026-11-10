@@ -53,7 +53,9 @@ export function orientBlueprint(bp: Blueprint, o: Orientation, registry: PartReg
     const id = partId(p.part, x, y);
     newId.set(p.id, id);
     const explicit = p.tags.filter((t) => t !== p.id);
-    return { id, part: p.part, x, y, rot: ((r + rot) % 360) as Rotation, tags: [...explicit, id], ...(p.auto === false ? { auto: false as const } : {}), ...(p.armed === true ? { armed: true as const } : {}), ...(p.makes !== undefined ? { makes: p.makes } : {}), ...(p.size !== undefined ? { size: p.size } : {}) };
+    // A fabricator flipped fills its hollow from the other side, so what it builds lands mirrored too.
+    const mirrored = o.flip && registry.has(p.part) && registry.get(p.part).fabricate ? p.mirrored !== true : p.mirrored === true;
+    return { id, part: p.part, x, y, rot: ((r + rot) % 360) as Rotation, tags: [...explicit, id], ...(p.auto === false ? { auto: false as const } : {}), ...(p.armed === true ? { armed: true as const } : {}), ...(p.makes !== undefined ? { makes: p.makes } : {}), ...(p.size !== undefined ? { size: p.size } : {}), ...(mirrored ? { mirrored: true as const } : {}) };
   });
   const rename = (id: string): string => newId.get(id) ?? id;
   const renameBindings = (bs: readonly Binding[]): Binding[] => bs.map((b) => (b.target !== undefined && newId.has(b.target) ? { ...b, target: rename(b.target) } : b));
@@ -63,7 +65,8 @@ export function orientBlueprint(bp: Blueprint, o: Orientation, registry: PartReg
   else if (bp.parts.filter((p) => registry.has(p.part) && isCore(p, registry)).length > 1) out.primaryCore = rename(root.id);
   if (bp.corePriority !== undefined) out.corePriority = bp.corePriority.map(rename);
   if (bp.cores !== undefined) out.cores = bp.cores.map((c) => ({ ...c, core: rename(c.core), bindings: renameBindings(c.bindings) }));
-  // A bay flips, so what it builds must: turning needs nothing, a recipe is placed turned with its bay.
+  // A bay flips, so what it builds must: turning needs nothing, a recipe is placed turned with its bay. A flipped bay
+  // also fills its hollow from the bottom right (`mirrored`), so a recipe narrower than it lands mirrored, not a cell over.
   if (o.flip && bp.recipes !== undefined) out.recipes = bp.recipes.map((r) => ({ ...r, blueprint: orientBlueprint(r.blueprint, { flip: true }, registry) }));
   return out;
 }

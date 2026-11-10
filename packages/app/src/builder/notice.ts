@@ -16,7 +16,7 @@ export interface EditNote {
   lines: NoteLine[];
 }
 
-const SETTING: Record<PartSetting, string> = { auto: 'auto keys off', armed: 'armed at start', makes: 'what it makes', size: 'its size' };
+const SETTING: Record<PartSetting, string> = { auto: 'auto keys off', armed: 'armed at start', makes: 'what it makes', size: 'its size', mirrored: 'filled from the right' };
 
 /** "a", "a and b", "a, b and c". */
 export function listed(items: readonly string[]): string {
