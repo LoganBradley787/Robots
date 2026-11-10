@@ -65,6 +65,7 @@ const maxRun = param('maxRun', 800, { min: 40, max: 2000 }); // m of run-up at m
 const breakOff = param('breakOff', 0.8, { min: 0.2, max: 10 }); // s pressed into it, going nowhere, before it backs off
 const glued = param('glued', 3, { min: 0, max: 60 }); // Nano: s a peer keeps up with it close behind as it backs off before it turns and meets it (0: never)
 const gluedR = param('gluedR', 40, { min: 0, max: 300 }); // Nano: m past touching that counts as close behind
+const pressGap = param('pressGap', 10, { min: 0, max: 100 }); // Nano: m past where the two faces meet within which a ram going nowhere counts as pressed against it (0: only `halfWidth` + 30 from its core, as before)
 const hunt = param('hunt', 1, { min: 0, max: 1 }); // Nano: 1, with no arena it never rests while a main enemy it saw alive may still be alive (see the rest)
 const heavy = param('heavy', 1.3, { min: 0.1, max: 5 }); // an enemy over this share of its own mass is not rammed
 const roofGap = param('roofGap', 25, { min: 5, max: 200 }); // m the core keeps under the arena's ceiling
@@ -139,6 +140,8 @@ const zapIdle = param('zapIdle', 15, { min: 3, max: 120 }); // s at a perch with
 const zapAway = param('zapAway', 45, { min: 5, max: 600 }); // s of what else it has (passes, rams) before it tries finishing again
 const roamUp = param('roamUp', 800, { min: 100, max: 100000 }); // m it never climbs past with no arena
 const roam = param('roam', 1800, { min: 100, max: 100000 }); // m from x 0 it keeps to with no arena: the stock worlds' ground ends at 2000, and searching on past it, it came down beyond the end and fell under the world (Logan, 2026-11-05)
+const roamOut = param('roamOut', 1950, { min: 0, max: 100000 }); // Nano: m from x 0 its core may go with no arena while the main enemy is near `roam` (0 or under `roam`: never, and backing off with the target ahead stays backing off, see fromSide)
+const roamNear = param('roamNear', 150, { min: 0, max: 1000 }); // Nano: m inside `roam` within which the main enemy counts as near it
 const zapEdge = param('zapEdge', 80, { min: 0, max: 500 }); // m: a flier closer than this to where its side would meet the edge is rammed, not finished
 const lidFall = param('lidFall', 0.6, { min: 0, max: 5 }); // s after a bay's lid is dropped before its laser is pushed out
 const zapKeep = param('zapKeep', 1.15, { min: 1, max: 3 }); // the lasers burn only while the energy left covers this many times hovering to the match's end
@@ -1426,6 +1429,12 @@ function tick() {
     target = { x: state.last.x + state.last.vx * age, y: Math.max(1, state.last.y + state.last.vy * age), vx: state.last.vx, vy: state.last.vy, ay: 0, m: state.last.m };
   }
   if (target || pings.length > 0) state.lostAt = time;
+  // Nano: with no arena, while the main enemy is near the roam edge its core may go out to `roamOut` (round 6 against
+  // rw: rw sat at x -1858 and every ram on it came in at 0, braked to stop at -1800 where the two met; shoved out to
+  // 1870 itself with rw at 1798, it had no room to back off for a run-up, and going round to the inside was ruled out as
+  // past the edge, so the two sat for 400 s). The ground ends at 2000.
+  const wideRoam = roamOut > roam && !arena && target !== null && Math.abs(target.x) > roam - roamNear;
+  if (wideRoam) limit = roamOut;
   // In a fight: the enemy near, its gun sights on it, or a hit (a jolt of its own speed). Only then does it overdrive.
   if ((target && Math.hypot(target.x - x, target.y - y) < fightNear) || (pings.length > 0 && pings[pings.length - 1].t > time - 1) || jolt > 4) state.fightAt = time;
   const fighting = time - (state.fightAt ?? -1000) < fightKeep;
@@ -1592,13 +1601,22 @@ function tick() {
     }
     // A hit: back off for the next run-up at once. Pressed against it and going nowhere for `breakOff` s: the same.
     // A bump shoves it much further than a steady push, and a brick that sits still is an easy mark.
-    if (!state.backing && !state.finish && Math.abs(dx) < near + 20 && dx * state.dir > 0 && jolt > 4) {
+    // Nano: backing off with the target ahead of it (it crossed over, or the try changed under it) is going at it, so a
+    // hit or a stall turns it as from a ram (round 6, seed 5 right against rw, round 5's v6: past the roam edge rw
+    // crossed over it, and for 1,000 s it pushed at rw with the edge holding its speed at 0, flagged as backing off, so
+    // neither rule ever fired).
+    const atIt = !state.backing || (roamOut > roam && dx * state.dir > 0);
+    if (atIt && !state.finish && Math.abs(dx) < near + 20 && dx * state.dir > 0 && jolt > 4) {
       state.dir = -state.dir;
       state.backing = true;
       state.stallAt = time; // the try goes on: what the hit broke off is counted next tick
       state.hitAt = time;
     }
-    if (!state.backing && !state.finish && Math.abs(dx) < state.halfWidth + 30 && Math.abs(vx - t.vx) < 2) {
+    // Nano: pressed is reckoned to where the faces meet (`near`), not from its own half width alone (round 6, seed 2 left
+    // against rw: two wide hulls touched with their cores 70 m apart, 3 m past `halfWidth` + 30, and it pushed at rw
+    // going nowhere for 250 s at the roam edge, never backing off for a run-up).
+    const pressed = Math.max(state.halfWidth + 30, pressGap > 0 ? near + pressGap : 0);
+    if (atIt && !state.finish && Math.abs(dx) < pressed && Math.abs(vx - t.vx) < 2) {
       if (time - state.stallAt > breakOff) {
         state.dir = dx >= 0 ? -1 : 1;
         state.backing = true;
@@ -2504,7 +2522,11 @@ function tick() {
   // Air drag helps (titans v3, 2026-10): with F on it, it stops from v in (m / 2k) ln(1 + k v² / F) meters, so in
   // `room` meters it can stop from sqrt(F / k (exp(2 k room / m) - 1)). Only 0.7 of the push is counted. Before the
   // lean, so it leans to brake, not on toward the edge (a brick backing off a chaser leaned out of the arena).
-  const stopFrom = (f, room) => Math.sqrt((f / k) * (Math.exp(Math.min(30, (2 * k * Math.max(0, room)) / m)) - 1));
+  // Nano: with no arena, moving as one with the main enemy (pressed together at its speed) its brakes stop both, so their
+  // masses together count (round 6, seed 4 right against rw: locked to rw from 20 s, the pair went out at 50 m/s past
+  // x -2100, and it fell off the end of the world).
+  const locked = roamOut > roam && !arena && target && Math.abs(target.x - x) < state.halfWidth + tReach0 + 30 && Math.abs(vx - target.vx) < 3 && Math.abs(vy - target.vy) < 3 ? Math.max(0, target.m) : 0;
+  const stopFrom = (f, room) => Math.sqrt((f / k) * (Math.exp(Math.min(30, (2 * k * Math.max(0, room)) / (m + locked))) - 1));
   // With the push boosters on one side lost, that side's braking counts a third of the lean instead (away from the
   // ground), or it could never fly toward that edge again (titans v3, 2026-10: it crept at 25 m/s into every ram).
   const leanStop = y - floor > 25 ? 0.35 * leanPush : 0;
@@ -2516,6 +2538,7 @@ function tick() {
   const brakeL = Math.max(0.7 * state.pushRight, state.pushRight < 0.25 * state.pushLeft ? leanStop : 0);
   const brakeRn = Math.max(0.5 * brakeR, brakeR - leanOn(1));
   const brakeLn = Math.max(0.5 * brakeL, brakeL - leanOn(-1));
+  if (wideRoam) limit = Math.max(limit, roamOut);
   if (limit < Infinity) wantVx = clamp(wantVx, -stopFrom(brakeLn, x + limit - lagL), stopFrom(brakeRn, limit - x - lagR));
   const dvx = wantVx - vx;
   let lean = 0;
