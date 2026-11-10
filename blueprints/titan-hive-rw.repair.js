@@ -23,8 +23,9 @@
 // 4. Staying up: lift held level (as the pilot flies, `liftNow`) under `safe` times its weight, the short wing first,
 //    and the deck they stand on; and the short wing while holding level wastes over `evenAt` of its lift.
 // 5. Dart bays at least `bayAway` from the core, nearest first, in calm regions, and healed to full: they are its only
-//    way to kill. Under `fightBays` standing a lost one is a hard want, paid down to `bayReactors`, and healed from all
-//    it has. With none standing, a pod bay is for sale too. A Hive's darts come one per bay, so the side that keeps
+//    way to kill. Under `fightBays` standing a lost one is wanted from all it has, paid by reactors down to
+//    `bayReactors` (never batteries: the darts wait while the pool is low), and healed from all it has. With none
+//    standing it is a hard want, and a pod bay is for sale too. A Hive's darts come one per bay, so the side that keeps
 //    its bays digs the other's well first: on seeds 1 and 8 (rw on the left) the r cut its bays from 14 to 3 or 4 by
 //    80 s while it made one back (bays were paid only over the float), kept its keep whole, and lost the dart race
 //    with 3 bays to the r's 6 to 10. The r found it no more often than its twin (its radars saw the rw 474 ticks of
@@ -256,7 +257,9 @@ function wants(gone, l) {
     const path = route(p, gone);
     if (!path) continue;
     if (path.reduce((n, q) => n + q.create, 0) - p.create > routeMax) continue;
-    add(path[0], path.length > 1 ? 'way to bay' : 'bay', darting < fightBays ? 2 : 0);
+    // Paid from reactors, never batteries: v3 sold 26 for bays by 80 s, its pool fell under the 35 kJ the pilot keeps
+    // back, and its darts waited (seed 5, right).
+    add(path[0], path.length > 1 ? 'way to bay' : 'bay', darting === 0 ? 2 : darting < fightBays ? 1 : 0);
     break;
   }
   // 6: more lift, the turrets, reactors and the rest of the hull, in calm regions.
