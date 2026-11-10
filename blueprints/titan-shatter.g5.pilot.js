@@ -221,7 +221,7 @@ function lookAround() {
   let king = null;
   for (const c of contacts) {
     if (c.side === 'friend') {
-      if (c.distance < 320) friends.push({ x: c.pos.x, y: c.pos.y, m: c.mass });
+      if (c.distance < 320) friends.push({ x: c.pos.x, y: c.pos.y });
       // The king: the heaviest friend with a core (a gunship weighs about 58 kg, the king near three times that).
       if (c.core && c.mass >= kingMass && (!king || c.mass > king.mass)) king = c;
       continue;
@@ -490,7 +490,8 @@ function tick() {
   // overhead, under `overW` m to either side and 2.5 to `overH` m up, it holds where it is, so a column peels off from
   // the top. (From 0 m up, a gunship of the next column 1 m higher and leaning on it held it for good.) The king
   // counts too: with nothing seen and no arena it hangs still over the comb for 10 to 15 s, and gunships that climbed
-  // into it rolled over (left out, 32 of 420 gunships in 7 seeds stuck at 150 s; counted, 4 of 240 in 4).
+  // into it rolled over. Shatter-rw against Shatter-r, 10 duels: whole gunships still on the ground at 150 s, 28
+  // before, 0 now. The cost: the last of the comb is off at about 35 s (before: 6 s), half of it by 25 s.
   // Held `overWait` s, what is over it is not leaving (a heap of fallen friends): it slides out from under at its height.
   let over = null;
   for (const fr of state.friends) if (Math.abs(fr.x - self.pos.x) < overW && fr.y - self.pos.y > 2.5 && fr.y - self.pos.y < overH) over = fr;
