@@ -82,6 +82,12 @@ function setup() {
 /** Cells from the core toward the bow. */
 const fore = (x) => (x - state.c.x) * state.dir;
 const regionOf = (x) => Math.floor(fore(x) / region);
+/**
+ * A part's column, counted from its stern end (2026-11-09): an id names a part's left column whichever way the hull
+ * faces, the stern end of a 3-wide bay or reactor unflipped and its bow end flipped. Counted from the left, a flipped
+ * hull had its bays 2 cells further out, in other regions, and took other ways to them: the seat changed how it fought.
+ */
+const colOf = (type, x) => (state.dir < 0 && (type === 'fabbay' || type === 'reactor') ? x + 2 : x);
 const calm = (x) => time - (state.heat[regionOf(x)] ?? -1000) > quiet;
 
 function say(text) {
@@ -145,6 +151,7 @@ function hull() {
   for (const p of parts) {
     if (p.tags.length > 0 && /^g.\d/.test(p.tags[0])) continue;
     const c = cellOf(p.id);
+    c.x = colOf(p.type, c.x);
     at.add(key(c.x, c.y));
     if (fore(c.x) > end) end = fore(c.x);
     if (p.type === 'propeller') props.add(key(c.x, c.y));
@@ -164,9 +171,11 @@ function hull() {
       else n++;
     }
     n += lifts;
-    if (fore(x) <= 8) continue;
+    // The link between x and x + 1 is named by its column nearer the core, as unflipped.
+    const nx = state.dir > 0 ? x : x + 1;
+    if (fore(nx) <= 8) continue;
     if (n < worst) worst = n;
-    if (n <= neck) necks.push({ x, n });
+    if (n <= neck) necks.push({ x: nx, n });
   }
   necks.sort((a, b) => a.n - b.n || fore(a.x) - fore(b.x));
   return { at, props, dense, worst, necks, end };
@@ -323,13 +332,14 @@ function trim(need, h, hard) {
   const out = [];
   const gone = new Set();
   let got = 0;
-  const hullParts = parts.filter((p) => !(p.tags.length > 0 && /^g.\d/.test(p.tags[0])) && fore(cellOf(p.id).x) > trimMin);
+  const colFore = (p) => fore(colOf(p.type, cellOf(p.id).x));
+  const hullParts = parts.filter((p) => !(p.tags.length > 0 && /^g.\d/.test(p.tags[0])) && colFore(p) > trimMin);
   if (hullParts.some((p) => state.sold[p.id] && state.trimmed[p.id])) return out;
   for (let column = h.end; column > trimMin && got < need; column--) {
-    const here = hullParts.filter((p) => fore(cellOf(p.id).x) === column && !state.sold[p.id]);
+    const here = hullParts.filter((p) => colFore(p) === column && !state.sold[p.id]);
     if (here.length === 0) continue;
     const bays = parts.filter((p) => p.type === 'fabbay');
-    const bay = bays.find((p) => Math.abs(fore(cellOf(p.id).x) - column) <= 3);
+    const bay = bays.find((p) => Math.abs(colFore(p) - column) <= 3);
     if (bay) {
       gone.add(bay.id);
       if (hard && !state.bayMade[bay.id] && bays.length > minBays && liftNow(gone).times >= trimTo) {
@@ -355,7 +365,10 @@ function route(target, gone) {
   if (target.touching) return [target];
   const cells = new Map();
   for (const p of gone) if (p.type === 'frame' || p.type === 'densebattery') cells.set(key(p.x, p.y), p);
-  const start = target.type === 'fabbay' ? [[target.x - 1, target.y - 1], [target.x, target.y - 1], [target.x + 1, target.y - 1]] : [[target.x - 1, target.y], [target.x + 1, target.y], [target.x, target.y - 1], [target.x, target.y + 1]];
+  // Sternward first, by the way the hull faces, not by world left and right (a flipped hull went the other way round).
+  const d = state.dir;
+  const sx = colOf(target.type, target.x);
+  const start = target.type === 'fabbay' ? [[sx - d, target.y - 1], [sx, target.y - 1], [sx + d, target.y - 1]] : [[sx - d, target.y], [sx + d, target.y], [sx, target.y - 1], [sx, target.y + 1]];
   const from = new Map();
   const queue = [];
   for (const [x, y] of start) {
@@ -373,7 +386,7 @@ function route(target, gone) {
       path.push(target);
       return path;
     }
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    for (const [dx, dy] of [[d, 0], [-d, 0], [0, 1], [0, -1]]) {
       const n = cells.get(key(p.x + dx, p.y + dy));
       if (n && !from.has(n)) {
         from.set(n, p);
@@ -393,7 +406,7 @@ function wants(gone, h, l) {
     open.add(p.id);
     list.push({ id: p.id, cost: p.create, why, hard });
   };
-  const close = (p) => Math.max(Math.abs(p.x - state.c.x), Math.abs(p.y - state.c.y));
+  const close = (p) => Math.max(Math.abs(colOf(p.type, p.x) - state.c.x), Math.abs(p.y - state.c.y));
   const reach = gone.filter((p) => p.touching);
   // 1: the keep, nearest the core first, cheapest first, under fire or not.
   const keep = reach.filter((p) => close(p) <= keepR && p.type !== 'reactor').sort((a, b) => close(a) - close(b) || a.create - b.create);
@@ -411,7 +424,7 @@ function wants(gone, h, l) {
   // 3: the link: the columns with the fewest rows joined, what is nearest the core first: a cut there loses it the most.
   // Past where the hull ends now is no link at all, and with lift to spare it is not worth going back for.
   for (const n of h.necks.filter((q) => l.times < wanted || fore(q.x) < h.end).slice(0, 12)) {
-    const near = reach.filter((p) => Math.abs(p.x - n.x) <= 1 && p.y >= 1 && p.y <= 7 && p.type !== 'propeller');
+    const near = reach.filter((p) => Math.abs(colOf(p.type, p.x) - n.x) <= 1 && p.y >= 1 && p.y <= 7 && p.type !== 'propeller');
     for (const p of near.sort((a, b) => a.create - b.create)) add(p, 'link', true);
   }
   // 4: reactors, what stands round one first.
@@ -421,7 +434,7 @@ function wants(gone, h, l) {
     if (p.touching && round.length === 0) add(p, 'reactor', false);
   }
   // 5: bays, the nearest first, in calm regions, if the way there is worth it.
-  const bays = gone.filter((p) => p.type === 'fabbay' && time - (state.heat[regionOf(p.x)] ?? -1000) > bayQuiet).sort((a, b) => fore(a.x) - fore(b.x));
+  const bays = gone.filter((p) => p.type === 'fabbay' && time - (state.heat[regionOf(colOf(p.type, p.x))] ?? -1000) > bayQuiet).sort((a, b) => fore(a.x) - fore(b.x));
   // Once it has sold a bay, the only money for one is the next bay: it sold 80s to pay 50s, six in a row, and walked its
   // bays down the hull.
   for (const p of h.dense.length > bayDense && !state.baySold ? bays : []) {
@@ -460,7 +473,7 @@ function mend(free, spare, h, bays0) {
   }
   if (left > 0 && money > 2) {
     const bays = bays0 ?? own({ of: 'fabbay' }) ?? [];
-    for (const p of bays.filter((q) => q.health < bayHeal * q.maxHealth && calm(cellOf(q.id).x) && !h.busy.has(q.id))) {
+    for (const p of bays.filter((q) => q.health < bayHeal * q.maxHealth && calm(colOf(q.type, cellOf(q.id).x)) && !h.busy.has(q.id))) {
       if (left <= 0) break;
       if (heal(p.id, bayHeal).ok) left--;
     }
@@ -473,7 +486,7 @@ function think() {
   for (const p of gone) {
     seen[p.id] = true;
     if (state.seen[p.id]) continue;
-    state.heat[regionOf(p.x)] = time;
+    state.heat[regionOf(colOf(p.type, p.x))] = time;
   }
   state.seen = seen;
   const work = jobs();
