@@ -141,6 +141,8 @@ function liftNow() {
     mx += p.mass * cellOf(p.id).x;
   }
   const cx = mx / Math.max(m, 1e-9);
+  // Each wing by its tag, its side by where it is: deployed flipped (the right seat of a duel) the `lprop` wing is on
+  // the right. Read by tag alone, a flipped ship counted both wings as turning it wrong, so it never saw a short wing.
   let nl = 0;
   let nr = 0;
   let sl = 0;
@@ -156,6 +158,11 @@ function liftNow() {
       sr += a;
     }
   }
+  let lt = 'lprop';
+  let rt = 'rprop';
+  if (sl + sr < 0) {
+    [nl, nr, sl, sr, lt, rt] = [nr, nl, -sr, -sl, rt, lt];
+  }
   // Each wing's turn at full, both counted the way they lift the ship level (a wing past the middle turns it wrong).
   sl = Math.max(sl, 0);
   sr = Math.max(sr, 0);
@@ -163,10 +170,10 @@ function liftNow() {
   let short = '';
   if (sl > sr * 1.0001) {
     held = nr + (sl > 0 ? (nl * sr) / sl : 0);
-    short = 'rprop';
+    short = rt;
   } else if (sr > sl * 1.0001) {
     held = nl + (sr > 0 ? (nr * sl) / sr : 0);
-    short = 'lprop';
+    short = lt;
   }
   const whole = nl + nr;
   return { times: (held * LIFT) / (self.mass * G), waste: whole > 0 ? 1 - held / whole : 0, short, props: whole };
