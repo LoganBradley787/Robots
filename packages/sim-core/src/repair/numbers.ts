@@ -1,5 +1,6 @@
 import { partMass } from '../parts/footprint';
 import type { FootprintCell, PartDef } from '../parts/types';
+import type { PartInstance } from '../world/Robot';
 
 /**
  * Repair paid in parts: every number to play with, and the prices made from them. A robot's script scraps parts of its
@@ -30,6 +31,20 @@ export const SECONDS_PER_KG = 0.6;
 /** A part's worth: its def's `juice`, else its mass in kg. */
 export function worth(def: PartDef, cells?: readonly FootprintCell[]): number {
   return def.juice ?? partMass(def, cells ?? def.footprint);
+}
+
+/**
+ * What a part is worth as it is now: its worth, but a lit flare or jammer pod only for the share of its burn it has left.
+ * It is used up as it burns, and it was not before 2026-11-10: a pod sold the tick before it burned out gave back its
+ * whole worth, so a king could light every pod, sell each at the end and have jammed for free (Shatter-rw, Logan).
+ */
+export function worthNow(part: PartInstance, dt: number): number {
+  const juice = worth(part.def, part.footprint);
+  if (part.burn === undefined) return juice;
+  const seconds = part.def.decoy?.burn ?? part.def.jammer?.seconds;
+  if (seconds === undefined) return juice;
+  const ticks = Math.max(1, Math.round(seconds / dt));
+  return juice * Math.max(0, Math.min(1, part.burn / ticks));
 }
 
 /**

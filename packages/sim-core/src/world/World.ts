@@ -47,7 +47,7 @@ import type { Binding, Blueprint, CoreControls, PlacedPart, ScriptSpec } from '.
 import { scopedView } from '../control/target';
 import { Grapples, type GrappleHost } from './grapple';
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
-import { jobSeconds, scrapGives, healCost, worth } from '../repair/numbers';
+import { jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
 
 export interface SpawnRecord {
@@ -2822,7 +2822,7 @@ export class World {
   /** A robot's juice for the sandbox's readout (`juiceOf`): held, in builds, and its parts' worth. Reads only. */
   juice(robotId: number): RobotJuice | undefined {
     const robot = this.robotById(robotId);
-    return robot ? juiceOf(robot) : undefined;
+    return robot ? juiceOf(robot, this.dt) : undefined;
   }
 
   /** Every repair job under way, for drawing and sound. */
@@ -2847,7 +2847,7 @@ export class World {
         const p = robot.parts.get(e.id) as PartInstance;
         const juice = worth(p.def, p.footprint);
         const health = p.health / p.def.health;
-        return { ...e, juice, gives: scrapGives(juice, health), heal: healCost(juice, Math.max(0, 1 - health)), seconds: jobSeconds(p.def, p.footprint) };
+        return { ...e, juice, gives: scrapGives(worthNow(p, this.dt), health), heal: healCost(juice, Math.max(0, 1 - health)), seconds: jobSeconds(p.def, p.footprint) };
       }),
     );
   }

@@ -111,6 +111,20 @@ describe('scrap', () => {
     w.dispose();
   });
 
+  it('a lit jammer pod gives back only the burn it has left (2026-11-10: sold just before it burned out, it gave its whole worth)', async () => {
+    const jam = registry.get('jammer');
+    const burnTicks = Math.round((jam.jammer?.seconds ?? 0) * 60);
+    const scrapTicks = Math.max(1, Math.round(jobSeconds(jam) * 0.5 * 60));
+    // Lit on tick 1, scrapped so the job ends about halfway through the burn.
+    const at = Math.round(burnTicks / 2) - scrapTicks;
+    const { w, r } = await run({ grid: ['J  F  C'], legend: { J: { part: 'jammer', tags: ['jam'] } } }, { 1: "set('jam', 'ignite', 1)", [at]: "scrap('jammer@0,0')" }, at + scrapTicks + 5);
+    const gave = (kinds(w, 'partScrapped')[0] as { gave: number } | undefined)?.gave ?? NaN;
+    expect(r.parts.has('jammer@0,0')).toBe(false);
+    expect(gave).toBeGreaterThan(scrapGives(worth(jam), 1) * 0.4);
+    expect(gave).toBeLessThan(scrapGives(worth(jam), 1) * 0.6);
+    w.dispose();
+  });
+
   it('an armed warhead scrapped makes no blast', async () => {
     const { w, r } = await run({ grid: ['H  F  C'], legend: { H: { part: 'heavywarhead', armed: true } } }, { 1: "scrap('heavywarhead@0,0')" }, ticks(jobSeconds(registry.get('heavywarhead')) * 0.5));
     expect(r.parts.has('heavywarhead@0,0')).toBe(false);

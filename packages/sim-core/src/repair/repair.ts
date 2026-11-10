@@ -10,7 +10,7 @@ import type { StateHasher } from '../replay/StateHasher';
 import type { WorldEvent } from '../world/World';
 import type { PartInstance, Robot } from '../world/Robot';
 import { partLists } from '../world/partLists';
-import { createCost, healCost, jobsAtOnce, jobSeconds, LAND_EVERY, SCRAP_TIME, scrapGives, START_HEALTH, worth } from './numbers';
+import { createCost, healCost, jobsAtOnce, jobSeconds, LAND_EVERY, SCRAP_TIME, scrapGives, START_HEALTH, worth, worthNow } from './numbers';
 import { cos, sin } from '../math/fdlibm';
 
 /**
@@ -266,7 +266,7 @@ function runJob(host: RepairHost, robot: Robot, r: RepairState, job: RepairJob):
   const juice = worth(part.def, part.footprint);
   if (job.kind === 'scrap') {
     if (!due(host, robot, job)) return false;
-    const gave = scrapGives(juice, part.health / part.def.health);
+    const gave = scrapGives(worthNow(part, host.dt), part.health / part.def.health);
     r.tank += gave;
     const pose = host.pose(robot, part);
     robot.parts.delete(part.id);
@@ -316,13 +316,13 @@ export interface RobotJuice {
   repairing: boolean;
 }
 
-export function juiceOf(robot: Robot): RobotJuice {
+export function juiceOf(robot: Robot, dt: number): RobotJuice {
   const sealed = partLists(robot).sealed;
   let total = 0;
   let asIs = 0;
   for (const p of robot.parts.values()) {
     if (sealed.has(p.id)) continue;
-    const juice = worth(p.def, p.footprint);
+    const juice = worthNow(p, dt);
     total += juice;
     asIs += scrapGives(juice, Math.max(0, p.health) / p.def.health);
   }
