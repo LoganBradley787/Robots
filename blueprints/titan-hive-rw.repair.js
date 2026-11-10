@@ -13,6 +13,7 @@
 // for them.
 //
 // What it makes, most wanted first:
+// 0. The pod bays on the keep's roof, and the way to them: their jammer pods hide it, and seen it is tracked by every dart.
 // 1. The keep: anything lost within `keepR` of the core goes back at once, the nearest the core first, under fire or
 //    not. A blast is halved by every part in its way, whatever that part's health, and a dart bursts on the first part
 //    it meets, so a part made at 1 percent keeps the next burst a cell further out. Its plates are healed to full (a
@@ -73,6 +74,8 @@ const safe = param('safe', 1.2, { min: 1, max: 3 }); // times its weight in lift
 const evenAt = param('evenAt', 0.04, { min: 0, max: 1 }); // share of its lift that holding level may waste before the short side is a hard want
 const fightBays = param('fightBays', 10, { min: 0, max: 14 }); // dart bays under which a lost one is a hard want
 const bayReactors = param('bayReactors', 3, { min: 0, max: 5 }); // reactors it keeps when it sells for a dart bay
+// Reactors it keeps when it sells for a pod bay: 2 make 2.4 kW, over the hover's 2 kW of a ship worn to 2300 kg.
+const podReactors = param('podReactors', 2, { min: 0, max: 5 });
 const wanted = param('wanted', 1.35, { min: 1, max: 3 }); // times its weight: under this it makes propellers in calm regions
 const bayMend = param('bayMend', 0.5, { min: 0, max: 1 }); // share of health under which a bay in a calm region is healed
 const routeMax = param('routeMax', 12, { min: 0, max: 200 }); // juice it pays on a way to a bay or a radar
@@ -225,6 +228,13 @@ function wants(gone, l) {
     list.push({ id: p.id, cost: p.create, why, tier });
   };
   const reach = gone.filter((p) => p.touching);
+  // 0: the pod bays, and the way to them, before all else: they hide it. They stand on the keep's roof, 7 cells over the
+  // core, so as part of the keep they came last, and a ship that keeps its core long enough to lose them never made
+  // them again: seen every tick from then on, it was tracked by every dart (seed 10 right, 123 s to its death at 150).
+  for (const p of gone.filter((q) => q.type === 'fabbay' && q.tags[0]?.startsWith('jam'))) {
+    const path = route(p, gone);
+    if (path) add(path[0], 'pods', 3);
+  }
   // 1: the keep, nearest the core first (the bottom of the well), the cheapest first.
   const keep = reach.filter((p) => inKeep(p) && p.type !== 'laser').sort((a, b) => away(a) - away(b) || Math.hypot(a.x - state.c.x, a.y - state.c.y) - Math.hypot(b.x - state.c.x, b.y - state.c.y));
   for (const p of keep) add(p, 'keep', away(p) <= deepR ? 3 : 2);
@@ -236,7 +246,6 @@ function wants(gone, l) {
     const path = route(p, gone);
     if (path && path.reduce((n, q) => n + q.create, 0) - p.create <= routeMax) add(path[0], 'eyes', eyes < 2 ? 2 : 0);
   }
-  // 3: the pod bays (they sit in the keep: already wanted there when they touch).
   // 3b: somewhere to keep energy, or it never lets a dart go (`minStore`). The nearest the core first.
   const store = parts.filter((p) => p.type === 'densebattery').length;
   if (store < minStore) {
@@ -288,11 +297,12 @@ function wants(gone, l) {
  * Each scrap is a job, and a job made a part of the keep instead: a battery brings 3, a propeller 1, a reactor 150 (a
  * draft that sold batteries and propellers for the keep made 6 parts a look where it had 10 jobs, and starved).
  */
-function sell(tier, falling, l, calmNow, fight, forBays) {
+function sell(tier, falling, l, calmNow, fight, forBays, forPods) {
   const out = [];
   const reactors = parts.filter((p) => p.type === 'reactor' && mine(p) && !state.sold[p.id]);
   reactors.sort((a, b) => Math.abs(cellOf(b.id).x - state.c.x) - Math.abs(cellOf(a.id).x - state.c.x));
-  const kept = tier >= 3 ? deepReactors : forBays ? Math.min(minReactors, bayReactors) : minReactors;
+  let kept = tier >= 3 ? deepReactors : forBays ? Math.min(minReactors, bayReactors) : minReactors;
+  if (forPods) kept = Math.min(kept, podReactors);
   for (const p of reactors.slice(0, Math.max(0, reactors.length - kept))) out.push({ id: p.id, gives: WORTH.reactor, why: 'reactor' });
   // Batteries far from the core (those beside the keep are its cover, under the bays' hollows), and never for the float
   // alone: they hold the energy for its darts. Sold for the float, 25 of them by 90 s left a pool of 61 kJ, and the
@@ -347,13 +357,15 @@ function think() {
   let tier = 0; // the most it may sell for what it cannot pay
   let fight = false; // a dart bay is wanted and it has none: a pod bay is for sale
   let forBays = false; // a dart bay is wanted and unpaid: reactors down to `bayReactors` are for sale
+  let forPods = false; // a pod bay is wanted and unpaid: reactors down to `podReactors` are for sale
+  let save = 0; // juice kept for an unpaid pod bay
   const darting = parts.filter((p) => p.type === 'fabbay' && mine(p) && p.tags.length > 0 && p.tags[0].startsWith('bay')).length;
   let why = '';
   for (const w of wish) {
     // What can wait is paid only from what is over the float: a draft that sold for
     // bays spent 300 on six, made at 1 percent and shot away again, and had nothing for the keep when it was dug.
     // The rest of the hull (tier -1) only from twice the float: frames off the wings are little cover for the keep.
-    const keepBack = w.tier > 0 ? 0 : w.tier < 0 ? 2 * float : float;
+    const keepBack = Math.max(save, w.tier > 0 ? 0 : w.tier < 0 ? 2 * float : float);
     if (free > 0 && money - w.cost >= keepBack) {
       const done = build(w.id);
       if (done.ok) {
@@ -368,6 +380,12 @@ function think() {
       need += w.cost;
       tier = Math.max(tier, w.tier);
       if (why === '') why = w.why;
+      // A pod bay costs 50, and a tank of 45 spent each look on what is cheap never got there (seed 10 right): what
+      // comes after it leaves its price in the tank.
+      if (w.why === 'pods') {
+        forPods = true;
+        save = Math.max(save, w.cost);
+      }
       if (w.why === 'bay' || w.why === 'way to bay') {
         forBays = true;
         if (darting === 0) fight = true;
@@ -381,14 +399,14 @@ function think() {
   const mend = keep.filter((p) => p.health < (p.type === 'frame' ? (away(cellOf(p.id)) <= deepR + 1 ? frameAt : 0) : plateAt) * p.maxHealth).sort((a, b) => away(cellOf(a.id)) - away(cellOf(b.id)) || a.health / a.maxHealth - b.health / b.maxHealth);
   for (const p of mend) {
     if (free <= 0) break;
-    if (money < p.heal) {
+    if (money - save < p.heal) {
       need += p.heal;
       tier = Math.max(tier, 2);
       if (why === '') why = 'mending the keep';
       if (need > needMax) break;
-      if (money < 0.05) continue;
+      if (money - save < 0.05) continue;
     }
-    const pay = Math.min(p.heal, money);
+    const pay = Math.min(p.heal, money - save);
     const share = p.health / p.maxHealth;
     if (heal(p.id, share + ((1 - share) * pay) / Math.max(p.heal, 1e-6)).ok) {
       money -= pay;
@@ -399,11 +417,11 @@ function think() {
   // Radars healed to full with what it has, as the eyes are made: one made comes out at 0.4 health, and a draft remade
   // them 20 times in a fight (seed 4). Then dart bays and pod bays standing, healed to full with what is over the float
   // in calm regions: one made comes out at 1.5 health and dies to the splash of any dart.
-  if (free > 0 && money > 0.5) {
+  if (free > 0 && money - save > 0.5) {
     const kit = (own({ of: ['fabbay', 'radar'] }) ?? []).filter((q) => !busy.has(q.id) && q.health < (q.type === 'radar' ? 0.9 : bayMend) * q.maxHealth);
     const fewEyes = parts.filter((q) => q.type === 'radar').length <= 2;
     for (const p of kit.filter((q) => q.type === 'radar')) {
-      if (free <= 0 || money - p.heal < (fewEyes ? 0 : float)) break;
+      if (free <= 0 || money - p.heal < (fewEyes ? save : Math.max(save, float))) break;
       if (heal(p.id, 1).ok) {
         money -= p.heal;
         free--;
@@ -412,7 +430,7 @@ function think() {
     }
     const fewBays = darting < fightBays;
     for (const p of kit.filter((q) => q.type === 'fabbay' && calm(cellOf(q.id).x))) {
-      if (free <= 0 || money - p.heal < (fewBays ? 0 : float)) break;
+      if (free <= 0 || money - p.heal < (fewBays ? save : Math.max(save, float))) break;
       if (heal(p.id, 1).ok) {
         money -= p.heal;
         free--;
@@ -423,7 +441,7 @@ function think() {
   const short = need + float - money;
   const falling = l.times < 1;
   if (short > 0 && free > 0 && (need > 0 || gone.length > 0)) {
-    const offer = sell(Math.max(falling ? 2 : 1, tier), falling, l, time - (state.dug ?? -1000) >= siegeFor, fight, forBays).slice(0, 200);
+    const offer = sell(Math.max(falling ? 2 : 1, tier), falling, l, time - (state.dug ?? -1000) >= siegeFor, fight, forBays, forPods).slice(0, 200);
     const may = new Set(spare(offer.map((s) => s.id)) ?? []);
     let got = 0;
     let n = 0;
