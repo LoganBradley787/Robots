@@ -197,6 +197,7 @@ const dbg = param('dbg', 0, { min: 0, max: 100000 }); // debug: from this time o
 // too, as its mini shape is a third as wide. 0 changes nothing for the other Anvils.
 const nano = param('nano', 0, { min: 0, max: 1 });
 const blind = param('blind', 1, { min: 0, max: 1 }); // Nano: 1, every face fires while it is in a fight (see volleyFaces)
+const ownHold = param('ownHold', 1, { min: 0, max: 1 }); // Nano: 1, a gun whose line runs through a cannon or laser it made holds its fire (see runGuns)
 const stand = param('stand', 1, { min: 0, max: 1 }); // Nano: 1, stands off with its wall cannon and lasers on the enemy before it rams (see standOff)
 const standR = param('standR', 220, { min: 50, max: 600 }); // m off the main enemy it holds (cannon reach 250, laser 300)
 const beamOut = param('beamOut', 320, { min: 0, max: 1000 }); // m off the nearest laser of a ground base it holds at least (a laser reaches 300)
@@ -213,6 +214,7 @@ let zaps = []; // the pop-out lasers: { laser, rot, push } (see runZap)
 let pods = []; // jammer pods not yet used
 let reactors = []; // its reactors, listed once a second (see Overdrive)
 let gunParts = -1;
+let made = []; // Nano: the cannons and lasers it made (not its pop-out lasers), for its guns to hold fire through
 let pings = []; // one entry per tick a sight touched the enemy's main robot: its reach that tick
 const BURNS = [12, 45, 25, 65]; // spots it burns from: m from that end of the hull to its near end
 const RAKES = [[1, 0.5], [1.3, 1.2], [1.3, 0.2], [1.12, 1.6]]; // spots a rake moves through: times `gunTilt`, and the point it lands on (see rake)
@@ -391,6 +393,7 @@ function runGuns() {
     // Parts were lost (or this is the first tick): find the guns again and count the boosters still working.
     guns = [];
     pods = [];
+    made = [];
     gunParts = parts.length;
     let lifts = 0;
     let la = 0;
@@ -407,6 +410,7 @@ function runGuns() {
     for (const p of parts) {
       if (p.type === 'gun') guns.push(p);
       else if (p.type === 'laser') lasers.push(p);
+      if ((p.type === 'cannon' || (p.type === 'laser' && !p.tags.includes('zap'))) && nano > 0.5 && ownHold > 0.5) made.push(p);
       else if (p.type === 'rotator') rots.push(p);
       else if (p.type === 'piston') pushes.push(p);
       else if (p.type === 'decoupler') lids.push(p);
@@ -469,7 +473,7 @@ function runGuns() {
     const face = Math.abs(rel) < Math.PI / 4 ? 0 : Math.abs(rel) > (3 * Math.PI) / 4 ? 2 : rel > 0 ? 1 : 3; // right, up, left, down
     const side = p.out.sightSide;
     if (side === 3) seenFace[face] = true;
-    if (side !== 1 && (side === 3 || (volley > 0.5 && lit[face]))) {
+    if (side !== 1 && (side === 3 || (volley > 0.5 && lit[face])) && !throughMade(p)) {
       if (!(p.in.fire > 0.5)) set(p.id, 'fire', 1);
     } else if (p.in.fire > 0.5) set(p.id, 'fire', 0);
     if (side === 3) {
@@ -489,6 +493,26 @@ function runGuns() {
     pings.push({ lo, hi, ylo, t: time });
     if (pings.length > 300) pings.shift();
   }
+}
+
+/**
+ * Nano: whether a gun's line runs through a cannon or laser it made (round 6, seed 7 right against rw: 4 roof lasers each
+ * shot dead within a second of landing at 1 percent, every one by the roof gun 3 rows under it and a column over,
+ * firing on the volley with its sight reading nothing: the sight's line passed 0.3 m beside the turret and the shell
+ * did not). Within 1 m of the line (and its spread), out to 30 m, it holds its fire while that weapon is there.
+ */
+function throughMade(g) {
+  if (made.length === 0) return false;
+  const c = Math.cos(g.out.aim);
+  const s = Math.sin(g.out.aim);
+  for (const w of made) {
+    const dx = w.pos.x - g.pos.x;
+    const dy = w.pos.y - g.pos.y;
+    const along = dx * c + dy * s;
+    if (along <= 0 || along > 30) continue;
+    if (Math.abs(dy * c - dx * s) < 1 + 0.03 * along) return true;
+  }
+  return false;
 }
 
 // Hurt (anvil-rollover, 2026-11-01, Logan: a badly hurt Anvil rolls over and sticks). Every rule below `Level` is two
