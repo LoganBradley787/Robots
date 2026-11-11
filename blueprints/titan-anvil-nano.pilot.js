@@ -66,7 +66,7 @@ const breakOff = param('breakOff', 0.8, { min: 0.2, max: 10 }); // s pressed int
 const glued = param('glued', 3, { min: 0, max: 60 }); // Nano: s a peer keeps up with it close behind as it backs off before it turns and meets it (0: never)
 const gluedR = param('gluedR', 40, { min: 0, max: 300 }); // Nano: m past touching that counts as close behind
 const pressGap = param('pressGap', 10, { min: 0, max: 100 }); // Nano: m past where the two faces meet within which a ram going nowhere counts as pressed against it (0: only `halfWidth` + 30 from its core, as before)
-const hunt = param('hunt', 1, { min: 0, max: 1 }); // Nano: 1, with no arena it never rests while a main enemy it saw alive may still be alive (see the rest)
+const hunt = param('hunt', 1, { min: 0, max: 1 }); // Nano: 1, with no arena it never rests once it has had a main enemy (see the rest)
 const heavy = param('heavy', 1.3, { min: 0.1, max: 5 }); // an enemy over this share of its own mass is not rammed
 const roofGap = param('roofGap', 25, { min: 5, max: 200 }); // m the core keeps under the arena's ceiling
 const reserve = param('reserve', 0.05, { min: 0, max: 0.5 }); // share of energy kept for landing
@@ -2204,7 +2204,8 @@ function tick() {
   // Won, but losing parts: something it cannot see is at it, as when resting below. It searches instead of landing
   // (Logan, 2026-11-05: one of two Mirages killed, the other hidden in its jammer bubble, it landed and its bay copies
   // took 700 parts and the core off it on the ground).
-  if (state.won && !target && time - state.hurtAt > forget) {
+  // Nano: with no arena, not once it has had a main enemy (see the rest): it sweeps on.
+  if (state.won && !target && time - state.hurtAt > forget && !(hunt > 0.5 && !arena && state.hunted)) {
     plan('done: landing, watching for the next enemy');
     land = true;
   } else if (!onReactors && state.hot) {
@@ -2479,13 +2480,17 @@ function tick() {
       fromSide({ x: mid, y: Math.max(ylo, floor), vx: 0, vy: 0, ay: 0, m: mass }, mid >= 0 ? 1 : -1, Math.min(ceiling, 60 + state.bottom));
       }
     }
-  } else if (!arena && (state.won || ((state.mainId < 0 || time - state.lostAt > forget) && !(hunt > 0.5 && state.hunted))) && time - state.hurtAt > forget) {
+  } else if (!arena && (state.won || state.mainId < 0 || time - state.lostAt > forget) && !(hunt > 0.5 && state.hunted) && time - state.hurtAt > forget) {
     // The open sandbox with nothing to go after: rest on the ground, guns watching, until something shows up. Losing
     // parts while it rests means something it cannot see is at it (an enemy hiding in jammer bubbles): it takes off
     // and searches.
     // Nano: not while a main enemy it had may still be alive, never seen as a wreck (round 4, Logan's "never idle":
     // a hive-r in its jammer bubbles 1,170 m off and this one resting on the ground drew 1,650 s of a duel to the
     // death). It searches for it as for one hidden from the radar, out from where it was last seen.
+    // Nor once one it had is seen as a wreck (round 9, seed 1 right against Shatter-rw: it hunted the gunships one by
+    // one, the last counted as won, and it landed for 1,600 s while the king it had seen once, at 1 s, hid in its
+    // jammer bubbles and then hung 1,250 m off, past its radar's 1,000 m). Sweeping on, out from the wreck, it meets
+    // whatever is still there.
     plan('resting, watching for an enemy');
     land = true;
   } else if (stickyHidden && state.rakeId === state.mainId) {
