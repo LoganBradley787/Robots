@@ -94,6 +94,7 @@ const neckOn = param('neck', 1, { min: 0, max: 1 }); // Nano: 1, what holds its 
 const neckK = param('neckK', 8, { min: 1, max: 30 }); // Nano: paths sharing no part from the keep to the reactors it counts up to
 const neckMin = param('neckMin', 6, { min: 1, max: 30 }); // Nano: under this many it is thin
 const neckSpan = param('neckSpan', 6, { min: 1, max: 30 }); // Nano: lost cells a way it makes back may run through
+const popShare = param('popShare', 0.15, { min: 0, max: 1 }); // Nano: share of the most guns and lasers the main enemy had, under which its pop-out lasers are made back first (see wants)
 const starveSell = param('starveSell', 1, { min: 0, max: 1 }); // Nano: 1, starved for its keep or a hurt group, it sells batteries the usual rule keeps (see offers)
 
 const GROUPS = ['la', 'lb', 'pa', 'pb', 'ra', 'rb'];
@@ -324,6 +325,17 @@ function wants(gone, g, at, front, lean, grounded, liftShort, neck) {
   // lift half came first, and it took every last juice to 89 lift boosters and flew at a cannon tower with its core
   // all but bare.
   for (const p of reach.filter((q) => fromCore(q.x, q.y) <= keepR && q.type !== 'jammer').sort((a, b) => fromCore(a.x, a.y) - fromCore(b.x, b.y))) add(p, 'keep', true);
+  // Nano: then its pop-out lasers and what brings them out, once the main enemy has few guns and lasers left (under
+  // `popShare` of the most it had, or 2): they finish it (round 7, seed 9 left against rw: its last 3 were shot off
+  // under its floor at 921 s and made back only once a region was calm, which it never was; rw went 900 s with 0 to 4
+  // guns, and its pilot never could burn it). Its lids are not: a lid made back would close a bay it already opened.
+  const w = state.weapons;
+  if (w && w.arms !== undefined && state.main && w.armsId === w.id && time - w.at < 10 && w.arms <= Math.max(2, popShare * (w.most ?? 0))) {
+    const rank = { piston: 0, rotator: 1, laser: 2 };
+    const pop = reach.filter((q) => q.tags.some((t) => t === 'zap' || t === 'zpush' || t === 'zrot'));
+    pop.sort((a, b) => rank[a.type] - rank[b.type]);
+    for (const p of pop) add(p, 'pop-out', true);
+  }
   // Nano: then the guns on the face toward the enemy, under fire too, and what each mounts on if that is lost too
   // (round 4, seeds 4 and 5 against rw: chased 77 m behind for 80 s, rw's wall fired 10 guns into it and its own wall
   // had none left. The 17 it had lost there cost half a juice each, and its tank went to hurt boosters first, which the
@@ -1664,6 +1676,11 @@ function callsNow() {
       // out from below).
       w.up = list.filter((p) => p.acts !== undefined && Math.sin(p.acts) > (p.type === 'laser' ? -0.5 : 0.5)).reduce((n, p) => n + (p.type === 'laser' ? laserUp : 1), 0);
       w.lasers = list.filter((p) => p.type === 'laser').length;
+      // Nano: all it shoots with, and the most it was seen with (see wants: its pop-out lasers).
+      if (w.armsId !== main.id) w.most = 0;
+      w.armsId = main.id;
+      w.arms = list.length;
+      w.most = Math.max(w.most ?? 0, list.length);
     }
   }
   const slow = Math.hypot(main.vel.x ?? 0, main.vel.y ?? 0) < bombSlow;
