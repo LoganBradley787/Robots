@@ -440,6 +440,11 @@ function wants(gone, h, l) {
   for (const p of h.dense.length > bayDense && !state.baySold ? bays : []) {
     const path = route(p, gone);
     if (!path) continue;
+    // A bay whose cells were found blocked waits, and the next one is tried: the ghost a shot bay held lies on the deck
+    // where the bay was, a robot of its own, and it can lie there for minutes. Wanted first, it kept every other lost
+    // bay waiting (the left seat, 2026-11-11: three bays lost at 110 and 160 s, none made again until 245 s, and 13
+    // batteries sold at 117 s for one it could not make).
+    if (time - (state.blocked[path[0].id] ?? -1000) < blockWait) continue;
     const bill = path.reduce((n, q) => n + q.create, 0) - p.create;
     if (bill > routeMax) continue;
     add(path[0], path.length > 1 ? 'way to bay' : 'bay', false);
