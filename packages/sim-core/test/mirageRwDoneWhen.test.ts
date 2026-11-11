@@ -47,6 +47,20 @@ const steps = (w: World, seconds: number): void => {
   for (let i = 0; i < Math.round(seconds * 60); i++) w.step();
 };
 const count = (r: Robot, type: string): number => hull(r).filter((p) => p.def.id === type).length;
+/** Rows of the hull joined across columns x and x + 1, the three rows of propellers as one, as the script counts a link. */
+const joined = (r: Robot, x: number): number => {
+  const at = new Map(hull(r).map((p) => [`${p.x},${p.y}`, p.def.id]));
+  let n = 0;
+  let lifts = 0;
+  for (let y = 1; y <= 7; y++) {
+    const a = at.get(`${x},${y}`);
+    const b = at.get(`${x + 1},${y}`);
+    if (a === undefined || b === undefined) continue;
+    if (a === 'propeller' || b === 'propeller') lifts = 1;
+    else n++;
+  }
+  return n + lifts;
+};
 /** Down to the six bays nearest the core, the floor. */
 const sixBays = (r: Robot): void => {
   const core = r.parts.get(r.primaryCoreId as string) as PartInstance;
@@ -55,8 +69,16 @@ const sixBays = (r: Robot): void => {
 };
 
 describe('titan-mirage-rw: the repair script', () => {
-  it('sells what holds nothing up for a float, and leaves the keep alone', async () => {
+  it('with nothing lost it sells nothing: unhit, it is its r twin', async () => {
     const { w, r } = await flying();
+    expect(r.repair?.tank ?? 0).toBe(0);
+    expect(count(r, 'densebattery')).toBe(209);
+    expect(count(r, 'armorplate')).toBe(53);
+    w.dispose();
+  }, 240000);
+
+  it('asked for a float, it sells what holds nothing up for it, and leaves the keep alone', async () => {
+    const { w, r } = await flying(withRepair({ float: 30 }));
     expect(r.repair?.tank).toBeGreaterThanOrEqual(25);
     expect(count(r, 'densebattery')).toBeGreaterThan(190);
     expect(count(r, 'armorplate')).toBe(53);
@@ -77,8 +99,13 @@ describe('titan-mirage-rw: the repair script', () => {
   it('the link nearly cut: the hull comes back before anything else is asked for', async () => {
     const { w, r } = await flying();
     const gone = shoot(r, (p) => p.x >= 40 && p.x <= 42 && p.y >= 1 && p.y <= 7 && p.def.id !== 'propeller');
-    steps(w, 8);
-    for (const id of gone) expect(r.parts.has(id)).toBe(true);
+    steps(w, 1);
+    expect(joined(r, 40)).toBeLessThanOrEqual(2);
+    steps(w, 7);
+    // Joined again past the script's `neck` (2) at every column of the cut: a link is made back until it is no longer
+    // one in danger, not part for part (with nothing sold ahead of need, a spar battery of the cut stays lost).
+    for (let x = 39; x <= 42; x++) expect(joined(r, x)).toBeGreaterThanOrEqual(3);
+    expect(gone.filter((id) => r.parts.has(id)).length).toBeGreaterThanOrEqual(gone.length - 1);
     w.dispose();
   }, 240000);
 

@@ -8,12 +8,13 @@
 //    is one volley through the keep with the core at full health.
 // 2. Staying up: lift held level, not lift on paper. About to fall, propellers on the side that is short.
 // 3. The link: the columns of the hull with the fewest rows still joined. Cut near the keep, it loses all it would pay with.
-// 4. Reactors, the cells round them first.
+// 4. Reactors, the cells round them first, in a calm region: a made part comes at 1 percent, and a reactor at 3 health
+//    goes off at the first blast, in the keep.
 // 5. Bays: heals those standing, nearest the core first, and makes lost ones, with a route of parts to reach one that
 //    hangs in the air, if that route is worth it. Bays are what fires, and ghosts stop at them short of the keep.
 // 6. More lift, when it could do better.
 // 7. The eyes and the side boosters, and what the helm needs to hold its place.
-// What it cannot pay for it sells for, and it keeps a `float` in the tank ahead of need, from `sell()`: for a want, the
+// What it cannot pay for it sells for, from `sell()`, and only for a want (a `float` ahead of need is off): for a want, the
 // batteries in the stern block first, then batteries that hold nothing up, then bottom row propellers while it has lift
 // to spare, then plates and bays far from the core for a want it cannot do without, then the hull's far end a column
 // at a time while it stays up. It stops where `sell()` says, and never sells what would cut it in two (`spare`).
@@ -43,13 +44,20 @@ const routeMax = param('routeMax', 12, { min: 0, max: 200 }); // juice it pays o
 const minDense = param('minDense', 40, { min: 0, max: 300 }); // dense batteries it keeps
 const minBays = param('minBays', 6, { min: 0, max: 20 }); // bays it never sells under while it can hold itself up
 const bayHeal = param('bayHeal', 0.3, { min: 0.01, max: 1 }); // share of health it heals a made bay to in a calm region
-const float = param('float', 30, { min: 0, max: 300 }); // juice it keeps in the tank ahead of need, sold while calm: the first second of a hit is paid for
+// Juice it keeps in the tank ahead of need, sold while calm. Off (2026-11-11): at 30 it sold 13 batteries of the spar next
+// to the keep at 0 s, with nothing lost, and the twin it fought in the left seat at 400 m was a robot the r is not. It
+// lost there at 461 s, where the r wins at 315 s; with the float off it wins at 315 s too.
+const float = param('float', 0, { min: 0, max: 300 });
 const lift1 = param('lift1', 120, { min: 1, max: 1000 }); // N, a propeller
 const lift2 = param('lift2', 400, { min: 1, max: 4000 }); // N, a lift booster
 const trimTo = param('trimTo', 1.05, { min: 1, max: 3 }); // times its weight held level: it sells no far column that would leave it under this
 const trimMin = param('trimMin', 40, { min: 0, max: 170 }); // cells from the core it never trims under
 const lightenTo = param('lightenTo', 1.1, { min: 1, max: 3 }); // times its weight held level: under 1 it sells for weight up to this
 const blockWait = param('blockWait', 10, { min: 0, max: 120 }); // s before it tries again to make a part whose cell was blocked
+// s a part it made is not for sale, but for weight (2026-11-11): with an empty tank it sold the batteries of the stern
+// block it had just made for the next ones there, and a part it sold is never wanted back; a keep breach ended with 9 of
+// its 22 parts gone for good
+const keepMade = param('keepMade', 20, { min: 0, max: 600 });
 const bayWeight = param('bayWeight', 10, { min: 0, max: 600 }); // s under its own weight before its bays are sold for weight too
 
 const cellOf = (id) => {
@@ -77,6 +85,7 @@ function setup() {
   state.due = {}; // what a scrap under way will bring
   state.blocked = {}; // part: when its cell was last found blocked
   state.under = null; // since when it has been under its own weight (lift held level under 1)
+  state.made = {}; // part: when it last made it
 }
 
 /** Cells from the core toward the bow. */
@@ -200,7 +209,7 @@ function holdsNothing(p, h) {
  * with lift to spare: the row sits on the deck, so nothing hangs from one. Plates and bays only for the keep or the air (`hard`). If it cannot hold itself
  * up, every last bay, and then the batteries in the hull.
  */
-function sell(need, h, l, hard, real) {
+function sell(need, h, l, hard, real, mending) {
   const out = [];
   let got = 0;
   const take = (id, gives) => {
@@ -216,10 +225,17 @@ function sell(need, h, l, hard, real) {
   };
   let left = h.dense.length - minDense;
   // The stern block first, for a want, furthest from the core first. Not the rows level with the core: those are all
-  // that joins it to the hull.
+  // that joins it to the hull. Not what it has just made there (`keepMade`, in `think`), and not next to a part of the
+  // keep it lost (`mending`, cells), or a plate shot to nothing: that is what the part goes on, and a part it sold is
+  // never wanted back. A keep breach with an empty tank sold the cells round the hole and ended with 6 of its 22 parts
+  // gone for good (2026-11-11).
   if (real) {
     const fromCore = (p) => Math.max(Math.abs(cellOf(p.id).x - state.c.x), Math.abs(cellOf(p.id).y - state.c.y));
-    const stern = h.dense.filter((p) => fromCore(p) <= keepR - 3 && Math.abs(cellOf(p.id).y - state.c.y) > 1 && !state.sold[p.id]).sort((a, b) => fromCore(b) - fromCore(a));
+    const holds = (p) => {
+      const c = cellOf(p.id);
+      return mending.some((m) => Math.abs(m.x - c.x) <= 1 && Math.abs(m.y - c.y) <= 1);
+    };
+    const stern = h.dense.filter((p) => fromCore(p) <= keepR - 3 && Math.abs(cellOf(p.id).y - state.c.y) > 1 && !state.sold[p.id] && !holds(p)).sort((a, b) => fromCore(b) - fromCore(a));
     for (const p of stern) {
       if (got >= need || left <= 0) break;
       take(p.id, 2.4);
@@ -431,7 +447,9 @@ function wants(gone, h, l) {
   for (const p of gone.filter((q) => q.type === 'reactor')) {
     const round = reach.filter((q) => q.id !== p.id && q.x >= p.x - 2 && q.x <= p.x + 4 && q.y >= p.y - 2 && q.y <= p.y + 4);
     for (const q of round) add(q, 'round reactor', false);
-    if (p.touching && round.length === 0) add(p, 'reactor', false);
+    // Only in a calm region (2026-11-11): made under fire next to the core, three went off in the keep in one duel, with
+    // about 150 parts sold to pay for them.
+    if (p.touching && round.length === 0 && calm(colOf(p.type, p.x))) add(p, 'reactor', false);
   }
   // 5: bays, the nearest first, in calm regions, if the way there is worth it.
   const bays = gone.filter((p) => p.type === 'fabbay' && time - (state.heat[regionOf(colOf(p.type, p.x))] ?? -1000) > bayQuiet).sort((a, b) => fore(a.x) - fore(b.x));
@@ -500,6 +518,8 @@ function think() {
   for (const j of work.jobs) if (j.kind === 'scrap') hold += state.due[j.part] ?? 0;
   const h = hull();
   h.busy = new Set(work.jobs.map((j) => j.part));
+  // Where the keep has holes: what it lost there, and plates shot to nothing that are still on the books this tick.
+  const holes = gone.filter((p) => Math.max(Math.abs(p.x - state.c.x), Math.abs(p.y - state.c.y)) <= keepR).map((p) => ({ x: p.x, y: p.y }));
   const l = liftNow();
   let free = work.free;
   // Under `safe`, nothing heavy that holds no one up: on the ground after a chop (Logan's replay 2026-11-02-211337) it
@@ -510,7 +530,10 @@ function think() {
   // The plates of the keep, once what is lost there is back.
   const plates = [];
   if (!wish.some((w) => w.why === 'keep')) {
-    for (const p of own({ of: 'armorplate' }) ?? []) if (p.health < plateAt * p.maxHealth && !h.busy.has(p.id)) plates.push(p);
+    for (const p of own({ of: 'armorplate' }) ?? []) {
+      if (p.health <= 0) holes.push(cellOf(p.id));
+      else if (p.health < plateAt * p.maxHealth && !h.busy.has(p.id)) plates.push(p);
+    }
     plates.sort((a, b) => a.health - b.health);
   }
   // Bays still standing, nearest the core first: a bay kept is cheaper than a bay made, and it never stops firing.
@@ -533,6 +556,7 @@ function think() {
       if (done.ok) {
         money -= w.cost;
         free--;
+        state.made[w.id] = time;
         made[w.why] = (made[w.why] ?? 0) + 1;
         if (w.id.startsWith('fabbay')) state.bayMade[w.id] = true;
       } else if (done.why === 'blocked') state.blocked[w.id] = time;
@@ -545,14 +569,26 @@ function think() {
       if (need > 60) break;
     }
   }
+  // A plate it cannot pay to heal is a want it sells for, as a bay's mending is: with no float in the tank, the plates of
+  // a keep made again stayed at 1 percent.
+  let plateNeed = 0;
   for (const p of plates) {
-    if (free <= 0 || money < 0.05) break;
+    if (free <= 0) break;
+    if (money < 0.05) {
+      if (need + plateNeed > 60) break;
+      plateNeed += p.heal;
+      continue;
+    }
     const pay = Math.min(p.heal, money);
     const share = p.health / p.maxHealth;
     if (heal(p.id, share + ((1 - share) * pay) / Math.max(p.heal, 1e-6)).ok) {
       money -= pay;
       free--;
     }
+  }
+  if (plateNeed > 0) {
+    need += plateNeed;
+    if (why === '') why = 'keep plates';
   }
   for (const p of mend2) {
     const pay = Math.min(p.heal, 25);
@@ -581,12 +617,12 @@ function think() {
     // from column 80 in to 15, and the hull broke off twice with its propellers; then three plates of the keep's wall,
     // all that still joined the core to the hull, and the core was left with 9 parts. All it would give up, best first,
     // less what `spare` says would part it, and from the top of that as much as the want needs.
-    const offer = light.concat(short > 0 ? sell(Infinity, h, l, hard, need > 0) : []).slice(0, 200);
+    const offer = light.concat(short > 0 ? sell(Infinity, h, l, hard, need > 0, holes) : []).slice(0, 200);
     const may = new Set(spare(offer.map((s) => s.id)) ?? []);
     let got = 0;
     for (const s of offer) {
       if (free <= 0 || (got >= short && !s.light)) break;
-      if (!may.has(s.id) || state.sold[s.id]) continue;
+      if (!may.has(s.id) || state.sold[s.id] || (!s.light && time - (state.made[s.id] ?? -1000) < keepMade)) continue;
       const done = scrap(s.id);
       if (done.ok) {
         state.sold[s.id] = true;
