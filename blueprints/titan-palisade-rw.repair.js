@@ -9,7 +9,8 @@
 // off and woke may make only what was placed as its own scope (a panel its `pN` parts, not its small reactor), and the
 // keep never what it let go. The tanks are apart: what a panel sells, that panel spends.
 //
-// How Palisade-r fights with no arena (r against r, seeds 1 to 3): the keep climbs to about 140 m, rolls over and comes
+// (Until 2026-11-10; the keep now sets down whole, and the guard panels hunt once no armed enemy is near the keep.)
+// How Palisade-r fought with no arena (r against r, seeds 1 to 3): the keep climbed to about 140 m, rolls over and comes
 // down at 38 m/s 19 s in, and the crash takes 150 of its 187 parts: what is left is its core in a shell of plates on the
 // ground. The panels meet in the middle and shoot each other's guns and propellers off; a panel short on one side rolls
 // over and lies on the ground, guns and all. By 60 s each side has its two guard panels (which never leave the keep) and a
@@ -21,15 +22,16 @@
 // 1. The cover: what is lost within `keepR` cells of the core, the nearest first, under fire too, and healed every tick
 //    while it is hit. On the keep nothing else may take the tank under `reserve`.
 // 2. Lift: a panel below `liftSafe` times its weight makes propellers under fire too, the side with the smaller share
-//    first, and heals those standing (15 health, three shells). Not on a keep wrecked on the ground.
+//    first, and heals those standing (15 health, three shells). Not on a keep wrecked on the ground, nor under fire on
+//    a keep set down on it.
 // 3. Power: a keep with no small reactor makes one back.
 // 4. The radar, then the turrets: a rotator and what carries its guns, then the guns; a bare turret under fire too.
 // 5. The rest when calm.
 // What it sells, and when:
 // - A keep coming down hard sells its small reactors and batteries just before the ground (`crashSale`): their worth is
 //   kept, and a reactor that is gone does not blow up in the crash.
-// - A keep wrecked on the ground is its cover and nothing else: it sells what drags it about whatever it needs, and the
-//   rest from the outside in to keep its reserve.
+// - A keep wrecked on the ground is its cover and what shoots back: it sells what drags it about whatever it needs, and
+//   the rest from the outside in to keep its reserve, its guns, turrets and radar last; over its reserve it makes those.
 // - A panel sells for what it wants: its link, batteries past `minDense`, propellers past `liftSell`; for the cover, lift
 //   it is short of or a bare turret, its frames (`spare` keeps those that hold something on), and, once it cannot hold
 //   itself up, its small reactor.
@@ -191,11 +193,22 @@ function wants(gone, now) {
   // 1: the cover round the core, the nearest first. A keep wrecked on the ground makes nothing else: it sells all it
   //    has outside the cover to keep it whole (`offers`), and what it made out there would be sold again.
   for (const p of reach.filter((q) => fromCore(q.x, q.y) <= keepR).sort((a, b) => fromCore(a.x, a.y) - fromCore(b.x, b.y))) add(p, 'cover', true);
-  if (now.wreck) return list;
+  if (now.wreck) {
+    // Then what sees and shoots, from what it holds over its reserve (2026-11-10: the keep no longer falls, it sets
+    // down whole, and the panels that came for it shot its propellers away; counted a wreck, it sold its guns and
+    // radar, made only its cover, and lost its core to panels it could no longer shoot back at, rw against r seed 3).
+    for (const p of all.filter((q) => q.type === 'radar')) add(wayTo(p, gone), 'eyes', false);
+    for (const p of all.filter((q) => q.type === 'rotator')) add(wayTo(p, gone), 'turret', false);
+    for (const p of all.filter((q) => q.type === 'gun')) {
+      const t = BP.get(p.id)?.turret;
+      if (!t || now.rot[t]) add(wayTo(p, gone), 'gun', false);
+    }
+    return list;
+  }
   // 2: lift, short of `liftSafe` under fire too, the side with less first: a panel lopsided past what its pilot can
   //    right rolled over, fell, and lay on its back for the rest of the match with 11 guns (rw against r, seed 2). Not
   //    on a keep wrecked on the ground: a few propellers on a wreck only drag it along.
-  const short = now.lift < liftSafe * now.weight;
+  const short = now.lift < liftSafe * now.weight && !now.down;
   if (!now.wreck) {
     const props = reach.filter((q) => q.type === 'propeller' && (short || calm(q.x, q.y)));
     const weak = now.pa / Math.max(1, state.had.pa) <= now.pb / Math.max(1, state.had.pb) ? 'pa' : 'pb';
@@ -241,9 +254,9 @@ function offers(short, hard, live, now, busy) {
   }
   for (const b of mine) if (b.type === 'decoupler') out.push({ id: b.id, gives: 1 });
   if (now.wreck) {
-    // A keep wrecked on the ground is its cover and nothing else: what drags it about first, then what shoots and sees
-    // (a turret there lives a few shells), then the rest from the outside in.
-    const rank = { propeller: 0, thruster: 0, gun: 1, rotator: 1, radar: 1 };
+    // A keep wrecked on the ground is its cover and what shoots back: what drags it about first, then the rest from the
+    // outside in, what shoots and sees last (2026-11-10: sold early, the keep set down whole had nothing to shoot back with).
+    const rank = { propeller: 0, thruster: 0, gun: 3, rotator: 3, radar: 3 };
     const outside = mine.filter((q) => q.type !== 'core').sort((a, b) => (rank[a.type] ?? 2) - (rank[b.type] ?? 2) || byFar(a, b));
     for (const b of outside) {
       if (out.length >= most) break;
@@ -312,7 +325,7 @@ function medic() {
 
 function think(ordered) {
   const live = new Set();
-  const now = { at: new Set(), radar: 0, rot: {}, guns: {}, lift: 0, pa: 0, pb: 0, weight: self.mass * 9.81, dense: 0, reactors: 0, core: null, wreck: false };
+  const now = { at: new Set(), radar: 0, rot: {}, guns: {}, lift: 0, pa: 0, pb: 0, weight: self.mass * 9.81, dense: 0, reactors: 0, core: null, wreck: false, down: false };
   for (const p of parts) {
     live.add(p.id);
     const c = cellOf(p.id);
@@ -335,6 +348,9 @@ function think(ordered) {
   // with 6 propellers left dragged itself along the ground at 24 m/s for 1700 s, off the end of the 80 km world (r
   // against r, seed 3).
   now.wreck = state.keep && now.lift < now.weight && self.pos.y - (ground ? ground.y : 0) < 8;
+  // A keep resting on the ground, set down on purpose: lift is for taking off, not short under fire (2026-11-10: it
+  // sold its batteries for propellers the panels shot away as fast as it made them).
+  now.down = state.keep && self.pos.y - (ground ? ground.y : 0) < 8 && Math.abs(self.vel.x) + Math.abs(self.vel.y) < 2;
   // What went since the last look that it did not sell: fire, by region. What it made and lost before it was healed
   // is not made again for `burnFor` s: at 1 percent it lives one shell.
   if (state.live) {
@@ -401,7 +417,7 @@ function think(ordered) {
       }
     }
   };
-  const short = now.lift < liftSafe * now.weight;
+  const short = now.lift < liftSafe * now.weight && !now.down;
   // The keep holds `reserve` for its cover: only the cover may take the tank under it.
   const hold = state.keep ? reserve : float;
   // Power too while it still flies with its batteries all but empty: down to 4 percent with 41 held for its cover, it

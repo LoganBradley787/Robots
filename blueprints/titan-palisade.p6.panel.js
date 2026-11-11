@@ -62,18 +62,30 @@ const pace = param('pace', 25, { min: 1, max: 40 }); // m/s of a search
 const debug = param('debug', 0, { min: 0, max: 1 });
 const mainMass = param('mainMass', 30, { min: 0, max: 100000 }); // kg: the main robot is never lighter (darts, pods)
 const guards = param('guards', 2, { min: 0, max: 100 }); // panels that stay by the keep while no ram is about
-const guard = role < 0.5 && slot >= count - guards;
+const calm = param('calm', 10, { min: 1, max: 600 }); // s with no armed enemy seen before the guard panels hunt
+// m from the keep: an armed enemy farther off does not hold the guards (0: anywhere). With the keep no longer falling,
+// two Palisades in the open each keep their armed keep `standoff` (650 m) from the other's: counted, it held the
+// guards home all match.
+const threat = param('threat', 500, { min: 0, max: 100000 });
+const openTop = param('openTop', 215, { min: 30, max: 2000 }); // m over the ground the keep flies at most in the open
+const settle = param('settle', 20, { min: 2, max: 100 }); // m over the ground under which the keep may count itself set down
+const guard0 = role < 0.5 && slot >= count - guards; // one of the last `guards` panels
+let guard = guard0; // and staying by the keep now (not out hunting)
 const HALF = Math.PI / 2;
 const SHELL = 300;
 const G = 9.81;
 // The ground (titans v2, 2026-10): the edge and the ceiling of a match's arena, none in the open sandbox.
-const EDGE = arena ? arena.x : Infinity;
+// In the open (2026-11-10): no arena, but the world's ground (`ground`, { x, y }) still ends in a cliff, and the keep
+// must not run off it.
+const GY = ground ? ground.y : 0;
+const EDGE = arena ? arena.x : ground ? ground.x - 100 : Infinity;
 const CEIL = arena ? arena.y : Infinity;
 const SHOOTERS = ['gun', 'laser', 'cannon', 'lance'];
 // What else hurts (titans v2, 2026-10): warheads and charges (a rack of darts not yet let go) and the bays that make
 // more. Woodpecker carries no gun at all: its weapon is the 96 darts on its roof.
 const HURTS = ['warhead', 'heavywarhead', 'charge', 'fabbay'];
 const WEAPONS = SHOOTERS.concat(HURTS, ['core']);
+const ARMS = SHOOTERS.concat(HURTS);
 
 function wrap(a) {
   while (a > Math.PI) a -= 2 * Math.PI;
@@ -200,6 +212,10 @@ function setup() {
   state.threatAt = -100; // when a light enemy (a dart) last came at the keep
   state.sprint = 0; // which way it sprints from darts: 1 or -1
   state.tilt = 0; // the lean it holds now, radians
+  state.armedAt = 0; // when an enemy with a weapon was last seen (a guard panel's check)
+  state.unarmedAt = -100; // when an enemy with none was last seen
+  state.armIdx = 0; // which enemy the check looks at next
+  state.hunt = false; // a guard panel out hunting: no armed enemy seen for `calm` s
   index();
   if (state.facing === undefined) state.facing = self.pos.x < 0 ? 1 : -1;
 }
@@ -602,7 +618,10 @@ function keepFlight(main) {
       // The open: back from the main robot (or where it was last), behind the panels, high over it.
       const at = main ? main.pos : state.last;
       wx = at.x - state.facing * standoff;
-      wy = Math.max(at.y + waitUp, state.home.y * 0.5);
+      // Never higher than `openTop` over the ground (2026-11-10: two keeps, each the other's main robot and each
+      // waiting `waitUp` over the other, climbed against each other with nothing to stop them).
+      wy = Math.min(GY + openTop, Math.max(at.y + waitUp, state.home.y * 0.5));
+      wx = clamp(wx, -(EDGE - room), EDGE - room);
     } else {
       wx = state.home.x;
       wy = state.home.y;
@@ -637,6 +656,8 @@ function keepFlight(main) {
     wx = safe(main, wx, wy, 14);
     // At its spot it sets down and waits on the ground with its propellers off (titans v2, 2026-10: hovering the
     // whole match ran its batteries dry before the end). It takes off again for a ram, or a spot moved far off.
+    // Set down but falling (pushed off what it sat on): it flies again.
+    if (state.lift === 1 && self.pos.y - GY > settle && self.vel.y < -3) state.lift = 0;
     if (state.lift === 1 && Math.abs(wx - state.landX) < 200) {
       idle();
       return;
@@ -645,7 +666,11 @@ function keepFlight(main) {
       // Down briskly (about 12 m/s, which its armor belly takes): a dart volley caught the keep on its way down at
       // 5 m/s. On the ground its decks are a roof over the core; in the air its sides and belly are open.
       fly(wx, self.pos.y - 15, 5, true, 0.1);
-      state.down = self.vel.y > -0.5 ? state.down + dt : 0;
+      // Set down: not sinking, and near the ground or still (on something). Not sinking alone was not enough
+      // (2026-11-10): a keep still climbing when it came over its spot counted itself down 135 m up, cut its
+      // propellers and fell.
+      const still = Math.abs(self.vel.x) + Math.abs(self.vel.y) < 0.5;
+      state.down = self.vel.y > -0.5 && (self.pos.y - GY < settle || still) ? state.down + dt : 0;
       if (state.down > 1.5) {
         state.lift = 1;
         state.landX = self.pos.x;
@@ -738,6 +763,7 @@ function tick() {
   let heaviest = null;
   let kept = null;
   let fresh1 = null; // a light enemy (a dart, a drone) seen for the first time this tick
+  let scanned = false; // a study ran this tick (scans are few a tick)
   const list = [];
   for (const c of contacts) {
     if (c.side === 'friend' && c.core && (!mine || c.mass > mine.mass)) mine = c;
@@ -794,8 +820,31 @@ function tick() {
     state.seen = time;
     state.stale = 0;
     state.sx = undefined;
-    if (state.step === 1 || (time - state.scanAt > rescan + 0.13 * slot && (role > 0.5 ? state.ram : main.distance < reach + 150))) study(main);
+    if (state.step === 1 || (time - state.scanAt > rescan + 0.13 * slot && (role > 0.5 ? state.ram : main.distance < reach + 150))) {
+      study(main);
+      scanned = true;
+    }
   } else state.step = 0;
+  // A guard panel looks at one enemy every third tick for a weapon (2026-11-10: guards that never left the keep ended
+  // many matches in a draw, with nothing left on the other side that could hurt anyone). With none seen on any enemy
+  // for `calm` s within `threat` m of the keep, while some enemy is seen, it hunts as the other panels do; one armed
+  // enemy seen near the keep brings it back.
+  if (guard0 && !scanned && state.ticks % 3 === 0) {
+    const foes = [];
+    for (const c of contacts) if (c.side === 'enemy' && c.core) foes.push(c);
+    if (foes.length > 0) {
+      const c = foes[state.armIdx++ % foes.length];
+      const k = mine || self;
+      if (threat > 0 && Math.hypot(c.pos.x - k.pos.x, c.pos.y - k.pos.y) > threat) state.unarmedAt = time;
+      else {
+        const s = scan(c.id, { of: ARMS, near: { x: c.pos.x, y: c.pos.y }, most: 1 });
+        if (!s || s.length > 0) state.armedAt = time;
+        else state.unarmedAt = time;
+      }
+    }
+  }
+  state.hunt = guard0 && time - state.armedAt > calm && time - state.unarmedAt < 3;
+  guard = guard0 && !state.hunt;
   if (!main && fresh1 && time > 2) {
     // Darts and drones come from somewhere (titans v2, 2026-10): one just seen is near what let it go, a little back
     // along its way. With the main robot hidden in a jammer's bubble, that is where to look (Hive hid all match).
@@ -865,5 +914,5 @@ function tick() {
   }
 
   for (const e of state.turrets) runTurret(e, main, list, spot);
-  if (debug > 0.5 && state.ticks % 120 === 0 && (role > 0.5 || slot === 3)) log(role > 0.5 ? 'keep' : 'panel', time.toFixed(0), 'at', self.pos.x.toFixed(0), self.pos.y.toFixed(0), 'main', main ? main.pos.x.toFixed(0) + ',' + main.pos.y.toFixed(0) : 'hidden', 'run', state.run, 'pass', state.pass, 'guns', state.guns.length, 'mov', state.movers.length, 'fixed', state.fixed.length, 'ext', state.ext ? [state.ext.hx, state.ext.top, state.ext.bot].map((v) => v.toFixed(0)).join('/') : '-', 'shift', state.shift, 'e', self.energy.stored.toFixed(0));
+  if (debug > 0.5 && state.ticks % 120 === 0 && (role > 0.5 || slot === 3)) log(role > 0.5 ? 'keep' : 'panel', time.toFixed(0), 'at', self.pos.x.toFixed(0), self.pos.y.toFixed(0), 'main', main ? main.pos.x.toFixed(0) + ',' + main.pos.y.toFixed(0) : 'hidden', 'run', state.run, 'pass', state.pass, 'guns', state.guns.length, 'mov', state.movers.length, 'fixed', state.fixed.length, 'ext', state.ext ? [state.ext.hx, state.ext.top, state.ext.bot].map((v) => v.toFixed(0)).join('/') : '-', 'shift', state.shift, 'hunt', state.hunt, 'e', self.energy.stored.toFixed(0));
 }
