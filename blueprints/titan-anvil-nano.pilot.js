@@ -140,7 +140,7 @@ const zapIdle = param('zapIdle', 15, { min: 3, max: 120 }); // s at a perch with
 const zapAway = param('zapAway', 45, { min: 5, max: 600 }); // s of what else it has (passes, rams) before it tries finishing again
 const roamUp = param('roamUp', 800, { min: 100, max: 100000 }); // m it never climbs past with no arena
 const roam = param('roam', 1800, { min: 100, max: 100000 }); // m from x 0 it keeps to with no arena: the stock worlds' ground ends at 2000, and searching on past it, it came down beyond the end and fell under the world (Logan, 2026-11-05)
-const roamOut = param('roamOut', 1950, { min: 0, max: 100000 }); // Nano: m from x 0 its core may go with no arena while the main enemy is near `roam` (0 or under `roam`: never, and backing off with the target ahead stays backing off, see fromSide)
+const roamOut = param('roamOut', 1950, { min: 0, max: 100000 }); // Nano: m from x 0 its core may go with no arena and no `ground` while the main enemy is near `roam` (0 or under `roam`: never, and backing off with the target ahead stays backing off, see fromSide)
 const roamNear = param('roamNear', 150, { min: 0, max: 1000 }); // Nano: m inside `roam` within which the main enemy counts as near it
 const zapEdge = param('zapEdge', 80, { min: 0, max: 500 }); // m: a flier closer than this to where its side would meet the edge is rammed, not finished
 const lidFall = param('lidFall', 0.6, { min: 0, max: 5 }); // s after a bay's lid is dropped before its laser is pushed out
@@ -205,8 +205,14 @@ const blindKeep = param('blindKeep', 20, { min: 0, max: 120 }); // s since the m
 const blindR = param('blindR', 700, { min: 0, max: 3000 }); // m from where it was last seen
 
 // Limits from the arena (titans v2, 2026-10): none in the open sandbox.
-const edge = arena ? arena.x - edgeGap : roam; // the core stays within this of the middle, m (`roam` with no arena: past the ground's end any dip below its level is a fall)
-const pushEdge = arena ? arena.x - pushGap : roam; // how far out its core may go while shoving
+// Nano: with no arena, where the ground ends (the `ground` global, 2026-11-06) in place of `roam`'s guess, when the
+// world says, as the other Anvils do (round 9: a duel with no bounds is 80 km wide there, Juggernaut-rw drove out to x
+// 1960 and it hung over its roof guns at its own 1950 for 130 s until it fell apart). An engine without that global
+// keeps the guess.
+const groundAt = !arena && typeof ground !== 'undefined' && ground ? ground : null;
+const roamTo = groundAt ? groundAt.x - edgeGap : roam; // with no arena, how far from x 0 its core goes
+const edge = arena ? arena.x - edgeGap : roamTo; // the core stays within this of the middle, m (`roam` with no arena: past the ground's end any dip below its level is a fall)
+const pushEdge = arena ? arena.x - pushGap : roamTo; // how far out its core may go while shoving
 const ceiling = arena ? arena.y - roofGap : roamUp; // the core never goes above this (`roamUp` with no arena: after a gutted Mirage rising 12 m/s it went up 12 km)
 
 let guns = null;
@@ -1457,7 +1463,7 @@ function tick() {
   // rw: rw sat at x -1858 and every ram on it came in at 0, braked to stop at -1800 where the two met; shoved out to
   // 1870 itself with rw at 1798, it had no room to back off for a run-up, and going round to the inside was ruled out as
   // past the edge, so the two sat for 400 s). The ground ends at 2000.
-  const wideRoam = roamOut > roam && !arena && target !== null && Math.abs(target.x) > roam - roamNear;
+  const wideRoam = roamOut > roam && !arena && !groundAt && target !== null && Math.abs(target.x) > roam - roamNear;
   if (wideRoam) limit = roamOut;
   // In a fight: the enemy near, its gun sights on it, or a hit (a jolt of its own speed). Only then does it overdrive.
   if ((target && Math.hypot(target.x - x, target.y - y) < fightNear) || (pings.length > 0 && pings[pings.length - 1].t > time - 1) || jolt > 4) state.fightAt = time;
@@ -2384,7 +2390,7 @@ function tick() {
     const mid = arena ? 0 : state.last ? state.last.x : state.home.x;
     const reach = arena ? edge - 10 : lapEnd + 300 * Math.floor(state.leg / 2); // with no arena each sweep reaches further
     const legs = [mid + far * reach, mid, mid + far * reach, mid - far * reach];
-    const to = arena ? legs[state.leg % legs.length] : clamp(legs[state.leg % legs.length], -roam, roam);
+    const to = arena ? legs[state.leg % legs.length] : clamp(legs[state.leg % legs.length], -roamTo, roamTo);
     if (Math.abs(to - x) < 10) state.leg++;
     const hurry = arena && state.leg === 0 && (x + state.home.x * 0.5) * far < 0; // not yet halfway to the enemy's start
     wantVx = clamp(0.5 * (to - x), -(hurry ? lineUp : sweepSpeed), hurry ? lineUp : sweepSpeed);
@@ -2509,8 +2515,8 @@ function tick() {
 
   // Height: a wanted climb rate toward the height, never sinking faster than the lift rows can stop before the
   // ground. Ramming may sink at up to that (a free fall while far up: the lift is cut).
-  // With no arena, past `roam` it may be over no ground at all: it comes back in before it lands.
-  const offGround = !arena && Math.abs(x) > roam;
+  // With no arena, past `roam` (or where the ground ends) it may be over no ground at all: it comes back in before it lands.
+  const offGround = !arena && Math.abs(x) > roamTo;
   if (land && offGround) {
     wantVx = clamp(-x, -sweepSpeed, sweepSpeed);
     wantH = Math.max(wantH, floor + 40);
