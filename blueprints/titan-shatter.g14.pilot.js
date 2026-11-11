@@ -55,6 +55,11 @@ const gunReach = param('gunReach', 300, { min: 10, max: 1000 }); // m a gun's sh
 const coreFirst = param('coreFirst', 700, { min: 0, max: 100000 }); // points: a core with less than this in front of it is burned before any weapon (Palisade's: 300)
 const say = param('say', 0, { min: 0, max: 1 }); // 1: the gunship in slot 4 logs its looks for a line in
 const probeGuns = param('probeGuns', 30, { min: 0, max: 100000 }); // guns: only a main enemy with this many is worth the looks (against a fortress of 6 guns the beams gathered on one line and got in each other's way: 2 wins of 6, 4 without)
+const stuckFor = param('stuckFor', 0.5, { min: 0.05, max: 10 }); // s still there before it counts as stuck
+const unstickFor = param('unstickFor', 1.5, { min: 0.1, max: 10 }); // s of all its lift to get off
+const overW = param('overW', 12, { min: 0, max: 100 }); // m to either side: a friend over it this close, and under `overH` up, keeps it from climbing
+const overWait = param('overWait', 30, { min: 0, max: 120 }); // s it holds under a friend before it slides out from under
+const overH = param('overH', 6, { min: 0, max: 100 }); // m up (and over 2.5 m: one that high is over it, not beside it)
 const G = 9.81;
 const LIFT = 120;
 const SWING = Math.PI / 2;
@@ -102,7 +107,7 @@ function measure() {
 // Flies the piece toward (tx, ty) on its propellers: a wanted speed from how far off it is, a lean for the push
 // sideways, and the two propeller groups solved together for the lift and the turning it needs. The heavy gyro
 // gives what it can first.
-function fly(tx, ty, vmax, maxLean, vclimb, brake) {
+function fly(tx, ty, vmax, maxLean, vclimb, brake, holding) {
   if (!state.body || state.body.n !== parts.length) measure();
   const th = wrap(self.angle);
   const c = Math.cos(th);
@@ -128,7 +133,19 @@ function fly(tx, ty, vmax, maxLean, vclimb, brake) {
   const vdy = clamp(ey > 0 ? Math.min(0.8 * ey, Math.sqrt(6 * ey)) : -Math.min(0.8 * -ey, down), -Math.max(10, vc), vc);
   const ax = clamp(1.2 * (vdx - self.vel.x), brake ? -14 : -7, brake ? 14 : 7);
   const ay = clamp(2 * (vdy - self.vel.y), -5, 6);
-  const want = clamp(Math.atan2(-ax, G + ay), -maxLean, maxLean);
+  // Stuck (2026-11-10): a gunship that lands (knocked down in the crowd it wakes in) sits on the ground or leans on a
+  // friend, still. What it rests on stops it turning, so the lean it wants never comes, and the turn it asks for takes
+  // the lift: one group at full, the other near 0, 4.3 propellers of 7 against its weight, for good (r against rw,
+  // seed 4: 16 of 60 gunships whole and charged where they woke at 150 s). Still with its groups that far apart for
+  // `stuckFor` s, it gives both all they have for `unstickFor` s, held level only by its gyro. Never while it holds
+  // under a friend (`holding`): that pushed it up into the column it waited under and rolled it.
+  const still = Math.hypot(self.vel.x, self.vel.y) < 1.5 && Math.abs(self.angVel) < 0.5;
+  if (still && state.lopsided && !holding) {
+    if (state.stillSince === undefined) state.stillSince = time;
+    if (time - state.stillSince >= stuckFor && !(state.unstickUntil > time)) state.unstickUntil = time + unstickFor;
+  } else state.stillSince = undefined;
+  const unstick = state.unstickUntil > time;
+  const want = unstick ? 0 : clamp(Math.atan2(-ax, G + ay), -maxLean, maxLean);
   const lift = (na + nb) * LIFT;
   const push = clamp(c > 0.2 ? (m * (G + ay)) / c : 0.3 * lift, 0, lift);
   const w = 3.5;
@@ -154,6 +171,11 @@ function fly(tx, ty, vmax, maxLean, vclimb, brake) {
     if (b1 > 1e-9 && b0 + b1 * q > 1) q = Math.max(0, (1 - b0) / b1);
     ta = a0 + a1 * q;
     tb = b0 + b1 * q;
+  }
+  state.lopsided = Math.max(ta, tb) > 0.95 && Math.min(ta, tb) < 0.2;
+  if (unstick && c > 0.3) {
+    ta = 1;
+    tb = 1;
   }
   set('lp', 'throttle', clamp(ta, 0, 1));
   set('rp', 'throttle', clamp(tb, 0, 1));
@@ -462,7 +484,22 @@ function tick() {
   const spare = (state.body.m * G * 1.04) / Math.max(1, (state.body.na + state.body.nb) * LIFT);
   // Low, or far under where it should be, height comes first: barely leaning, it climbs on all it has.
   const climb = self.pos.y < 25 || (py - self.pos.y > 40 && spare > 0.8); // round 5: with lift to spare it leans while it climbs
-  fly(px, Math.max(py, 20), speed, Math.min(climb ? 0.12 : lean, Math.acos(clamp(spare, 0, 1))));
+  // Never up into a friend (2026-11-10): the comb wakes as columns of gunships each resting on the one under it, and a
+  // column that climbs all at once climbs as one stack, pressed together, and the touching rolls some of them over onto
+  // the rest (r against rw, seed 4: 13 of 60 past 0.6 rad of lean in the first 12 s, 16 left in a heap). With a friend
+  // overhead, under `overW` m to either side and 2.5 to `overH` m up, it holds where it is, so a column peels off from
+  // the top. (From 0 m up, a gunship of the next column 1 m higher and leaning on it held it for good.) The king
+  // counts too: with nothing seen and no arena it hangs still over the comb for 10 to 15 s, and gunships that climbed
+  // into it rolled over. Shatter-rw against Shatter-r, 10 duels: whole gunships still on the ground at 150 s, 28
+  // before, 0 now. The cost: the last of the comb is off at about 35 s (before: 6 s), half of it by 25 s.
+  // Held `overWait` s, what is over it is not leaving (a heap of fallen friends): it slides out from under at its height.
+  let over = null;
+  for (const fr of state.friends) if (Math.abs(fr.x - self.pos.x) < overW && fr.y - self.pos.y > 2.5 && fr.y - self.pos.y < overH) over = fr;
+  if (!over) state.underSince = undefined;
+  else if (state.underSince === undefined) state.underSince = time;
+  if (over && time - state.underSince < overWait) fly(self.pos.x, self.pos.y, speed, 0.12, 0, 0, true);
+  else if (over) fly(self.pos.x + (self.pos.x >= over.x ? 20 : -20), self.pos.y, speed, 0.12);
+  else fly(px, Math.max(py, 20), speed, Math.min(climb ? 0.12 : lean, Math.acos(clamp(spare, 0, 1))));
 
   // What the guns blast at: something small and close first, then the main robot's core, then whatever is nearest.
   let target = null;
