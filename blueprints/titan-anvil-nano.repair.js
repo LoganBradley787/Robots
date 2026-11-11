@@ -63,6 +63,12 @@ const region = param('region', 10, { min: 1, max: 80 }); // cells to a side of a
 const hurtAt = param('hurtAt', 0.7, { min: 0, max: 1 }); // share of a booster group under which its boosters come back even under fire
 const minDense = param('minDense', 400, { min: 0, max: 1000 }); // dense batteries it keeps (it has 803): its energy for the rams (600 left it nothing to sell for its last 999 parts lost)
 const minDenseHard = param('minDenseHard', 250, { min: 0, max: 1000 }); // and for the keep or a hurt group
+const fullOn = param('full', 1, { min: 0, max: 1 }); // Nano: 1, on full reactors its batteries go under their floor (see fullNow)
+const fullAt = param('fullAt', 0.95, { min: 0, max: 1 }); // Nano: share of its energy it holds for `fullFor` s to count as full
+const fullFor = param('fullFor', 30, { min: 0, max: 600 }); // Nano: s
+const fullOff = param('fullOff', 0.6, { min: 0, max: 1 }); // Nano: share of its energy under which it no longer counts as full
+const fullDense = param('fullDense', 250, { min: 0, max: 1000 }); // Nano: batteries it keeps while full
+const fullDenseHard = param('fullDenseHard', 150, { min: 0, max: 1000 }); // Nano: and for the keep or a hurt group
 const pushKeep = param('pushKeep', 0.8, { min: 0, max: 1 }); // share of each push side (154) it keeps when the batteries are down to their floor
 const float = param('float', 15, { min: 0, max: 300 }); // juice it keeps in the tank ahead of need
 const plateAt = param('plateAt', 0.5, { min: 0, max: 1 }); // share of health under which a plate is healed with what is over the float
@@ -179,6 +185,7 @@ function setup() {
   state.refill = {}; // batteries sold for juice: a frame goes in each one's cell (see refill)
   state.dense = minDense; // the batteries it keeps: its mini shape keeps a share of what it has then
   state.denseHard = minDenseHard;
+  state.denseBase = [minDense, minDenseHard]; // Nano: the floors when not full (see fullNow)
   for (const p of parts) MASS[p.type] = p.mass;
   see();
   // What each type is worth to repair (its `juice`, else its mass): one of each, from `own()`.
@@ -460,7 +467,8 @@ function offers(short, hard, keepNeed) {
   // seed 5 against rw: 385 batteries and not one with the sides that rule asks for, so its tank sat empty for 34 s
   // while shells cut the hull round its keep away; for its hurt groups too, it sold 330 in 300 s for boosters that were
   // shot off again).
-  if (sold === 0 && keepNeed > 0 && starveSell >= 1 && dense > 0) {
+  // Full on its reactors (see fullNow), the same for whatever it is short of: the sieve had none left there either.
+  if (sold === 0 && (keepNeed > 0 || state.full) && starveSell >= 1 && dense > 0) {
     const front = state.front;
     const list = [];
     for (const p of parts) {
@@ -469,7 +477,7 @@ function offers(short, hard, keepNeed) {
       if (fromCore(c.x, c.y) > keepR + 2) list.push({ id: p.id, c, away: front ? facing(c.x, c.y, front) : -fromCore(c.x, c.y) });
     }
     list.sort((a, b) => a.away - b.away);
-    let n = Math.ceil(keepNeed / 3);
+    let n = Math.ceil((keepNeed > 0 ? keepNeed : short) / 3);
     for (const { id, c } of list) {
       if (dense <= 0 || n <= 0) break;
       if (sides(c.x, c.y) < 2) continue;
@@ -930,10 +938,33 @@ function lastResort(want, free, busy) {
   return free;
 }
 
+/**
+ * Nano: whether it runs on its reactors (round 7, seeds 6 and 9 left against rw: from 900 s on, 19 reactors held its
+ * energy at 100 percent while its 400 batteries sat on their floor, its tank at nothing; its cannon waited for 3 juice
+ * for 500 s and rw, with 0 to 4 guns, healed 300 plates against its rams). Held over `fullAt` of its energy for
+ * `fullFor` s, once it was drained under `fullOff`, it is full until under `fullOff` again, and while it is, its
+ * battery floors are `fullDense` and `fullDenseHard`.
+ */
+function fullNow() {
+  const cap = self.energy.capacity;
+  const share = cap > 0 ? self.energy.stored / cap : 0;
+  // Only once its energy has been under `fullOff` and its reactors filled it again: full at the start is its batteries.
+  if (share < fullOff) state.drained = true;
+  if (fullOn < 1 || share < fullAt || !state.drained) state.fullSince = -1;
+  else if (!(state.fullSince >= 0)) state.fullSince = time;
+  const was = !!state.full;
+  state.full = fullOn >= 1 && ((state.fullSince >= 0 && time - state.fullSince >= fullFor) || (was && share >= fullOff));
+  const [d, h] = state.denseBase;
+  state.dense = state.full ? Math.min(d, fullDense) : d;
+  state.denseHard = state.full ? Math.min(h, fullDenseHard) : h;
+  if (state.full !== was) log(state.full ? `full on its reactors: it keeps ${state.dense} batteries` : `not full (${(100 * share).toFixed(0)}%): it keeps ${state.dense} batteries`);
+}
+
 function think() {
   // Nanotech: becoming its mini shape takes every look, and comes once it is too damaged to fight as itself.
   if (state.mini && !state.mini.done) return transform();
   if (miniNow() && startMini()) return transform();
+  fullNow();
   const gone = (lost() ?? []).filter((p) => !state.sold[p.id] && !isLoadout(p));
   const seen = {};
   for (const p of gone) {
@@ -2849,6 +2880,7 @@ function finishMini() {
   const dense = parts.filter((p) => p.type === 'densebattery').length;
   state.dense = Math.floor(0.6 * dense);
   state.denseHard = Math.floor(0.4 * dense);
+  state.denseBase = [state.dense, state.denseHard];
   state.shed = {};
   state.shedding = false;
   state.shedSince = -1;
