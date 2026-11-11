@@ -10,8 +10,12 @@
 // - The keep (round 2): a solid block of armor plates in the middle, taller than the rack. The MAIN core sits deep in
 //   it with a radar and a radio beside it: crash damage is local now, so depth is what keeps a core whole. Nothing
 //   flies off to hide any more.
-// - Anchors: grapples in the battery row, pointing down through a gap in the floor. The brain casts them at the ground once the base rests, so a
-//   robot that pushes the base toward the arena's edge pulls on ropes instead.
+// - Anchors: grapples in the floor, pointing down. The brain casts them at the ground once the base rests, so a
+//   robot that pushes the base toward the arena's edge pulls on ropes instead. A grapple holds on by its top face
+//   only, so the floor has no sideways link through it: the battery row over it and beside it is three plates, and
+//   the two batteries they replace stand in the roof beside the anchor. (Until 2026-11 the grapple sat in the battery
+//   row over a gap in the floor, and the wing hung by one frame of the roof there: one dart landing on the deck cut
+//   off a wing of some 200 parts. A plate under the roof takes about 125 from a dart right over it, of 250.)
 // - The rack: darts stand nose up on the roof in pairs around a shared gap, each held by a grip (a decoupler) beside
 //   its booster: `D> K . K D<`, five columns a pair. Grip `g<n>` holds dart `d<n>`.
 // - The bays: fabricator bays (hollow 1 by 8) at both ends, each making the same dart. Tags `b<n>x`. (Titans v2: moved
@@ -76,6 +80,7 @@ const guide = { id: 'guide', source: fs.readFileSync(bp(`${NAME}.dart.guide.js`)
 
 // The base, and the keep in its middle.
 let anchors = 0;
+const isAnchor = (x) => x > 2 && x < W - 3 && Math.abs(x - CX) > MID_HALF && Math.abs(x - CX) % ANCHOR_EVERY === ANCHOR_EVERY - 2;
 for (let x = 0; x < W; x++) {
   if (Math.abs(x - CX) <= MID_HALF) {
     for (let y = 0; y < KEEP_H; y++) {
@@ -87,17 +92,24 @@ for (let x = 0; x < W; x++) {
     }
     continue;
   }
-  if (x > 2 && x < W - 3 && Math.abs(x - CX) % ANCHOR_EVERY === ANCHOR_EVERY - 2) {
+  if (isAnchor(x)) {
     anchors++;
     legend[`a${anchors}`] = { part: 'grapple', rot: 180, tags: ['anchor', `an${anchors}`], auto: false };
-    // One row up, over a gap in the floor: its barrel must start above the ground to find it.
-    put(x, 1, `a${anchors}`);
+    // In the floor: its barrel starts at the ground's face and still finds it (the rope is 1 m, as from one row up).
+    put(x, 0, `a${anchors}`);
+    put(x, 1, 'A');
+    put(x, ROOF, 'F');
+  } else if (isAnchor(x - 1) || isAnchor(x + 1)) {
+    // Beside an anchor: a plate in the battery row (the floor's link round the grapple), its battery in the roof.
+    put(x, 0, 'A');
+    put(x, 1, 'A');
+    put(x, ROOF, 'Z');
   } else {
     put(x, 0, 'A');
     if (x === 0 || x === W - 1) put(x, 1, 'A');
     else put(x, 1, 'Z');
+    put(x, ROOF, 'F');
   }
-  put(x, ROOF, 'F');
 }
 
 // The bays, at both ends.

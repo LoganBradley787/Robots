@@ -3,16 +3,18 @@
 // anchors by tag every tick, so a bay made again builds and lets go like the first). It looks twice a second and ends
 // each look with `sleep`; while its plates are being hurt, every `siegeEvery` ticks. Param `repair` 0 turns it all off.
 //
-// A roped base 181 cells long and three rows thick (plates on the ground, batteries and small reactors, frames on top),
+// A roped base 181 cells long and three rows thick (plates on the ground, batteries and small reactors, frames on top;
+// at each of its 20 anchors the grapple in the floor, three plates over and beside it, and two batteries in the roof),
 // a keep of 241 plates 19 wide and 13 tall over the core, which sits on the ground in the bottom row with the radar and
 // the radio beside it. The rack's darts and burners go in the first 20 s; then what fights is twelve bays at the two
 // ends (six of darts, six of burners) and the reactors that feed them.
 // How Woodpecker-r dies against itself (seeds 1 to 5, its core gone at 47 to 195 s): not by the darts' well (seed 1:
 // its keep at 95 percent when the core went), but by its wings and by beams.
-// - The wings: under each of its 20 anchors the bottom row has a gap (the hook casts down through it) and the anchor
-//   holds on by its top face only, so every 8 cells a wing hangs by one frame of the deck (60 health). A dart that
-//   lands on the deck, or a beam along it, cuts a wing off with its bays, reactors and batteries (seed 1: 208 parts at
-//   24.9 s). Nothing made back stops that: the frame is gone in one blast.
+// - The wings (until 2026-11): under each of its 20 anchors the bottom row had a gap (the hook cast down through it)
+//   and the anchor holds on by its top face only, so every 8 cells a wing hung by one frame of the deck (60 health). A
+//   dart that landed on the deck cut a wing off with its bays, reactors and batteries (seed 1: 208 parts at 24.9 s).
+//   Now the grapple is in the floor and the battery row over and beside it is plates, under the deck: a dart right
+//   over it does about 125 of their 250, so a wing hangs by plates all along.
 // - Beams: the enemy's burners burn along the thinnest line to the core, low along the bottom rows: six plates, two
 //   batteries and the radio on its right (seed 1, 187 to 195 s: one burner). A plate takes a quarter of a beam (150 a
 //   second, 1.7 s for a whole one), and healing it costs a hundredth of a juice a point: a plate kept healed under a
@@ -27,7 +29,7 @@
 //    lost nothing for `hot` s: a part made under a beam comes out at 1 percent and dies on the tick it lands.
 // The rest only with what is over the `float`, and never sold for past what guards nothing:
 // 3. Lost bays it touches, then the deck out to the furthest lost bay a frame at a time (0.5 to make, where a plate is
-//    2.5): a cut wing grows back to its bays, within `bayBudget` a minute. Bays are not healed: a beam burns one in a
+//    2.5; beside an anchor the deck is two batteries): a cut wing grows back to its bays, within `bayBudget` a minute. Bays are not healed: a beam burns one in a
 //    quarter of a second whatever its health, and the darts come down on the keep, not the wings.
 // 4. Small reactors while the pool is under `lowPower`, then the link's plates and frames, then anchors.
 // What it sells, a job each, never what `spare` says would cut it in two, by how badly it needs it:
@@ -208,7 +210,8 @@ function wants(rim, live, energy) {
   for (const b of lostBays.filter((q) => calm(q.x, q.y)).sort((x, y) => near(x) - near(y))) add(b.id, 'bay', false, true);
   // 3: the deck out to the furthest lost bay on each side, a frame at a time from the keep out. A cut wing is debris,
   // swept away once it has lain still 10 s, and then its cells are free: frames are the cheapest way back to its bays
-  // (0.5 to make, where a plate is 2.5), and a bay stands on the deck.
+  // (0.5 to make, where a plate is 2.5), and a bay stands on the deck. Beside each anchor the deck is two batteries:
+  // made too, or the deck stops there.
   let outL = Infinity;
   let outR = -Infinity;
   for (const b of lostBays) {
@@ -216,13 +219,13 @@ function wants(rim, live, energy) {
     else outR = Math.max(outR, b.x + 2);
   }
   const deck = state.c.y + 2;
-  for (const p of reach.filter((q) => q.type === 'frame' && q.y === deck && !inKeep(q.x, q.y) && (q.x < state.c.x ? q.x >= outL : q.x <= outR) && calm(q.x, q.y)).sort((x, y) => near(x) - near(y))) add(p.id, 'deck', false);
+  for (const p of reach.filter((q) => (q.type === 'frame' || q.type === 'densebattery') && q.y === deck && !inKeep(q.x, q.y) && (q.x < state.c.x ? q.x >= outL : q.x <= outR) && calm(q.x, q.y)).sort((x, y) => near(x) - near(y))) add(p.id, 'deck', false);
   // 4: power it touches, the nearest the core first, while the pool is under `lowPower`: full, its bays draw less than
   // its reactors make, and one made was sold again as spare a look later.
   if (energy < lowPower) for (const b of lostKit(POWER).filter((q) => calm(q.x, q.y)).sort((x, y) => near(x) - near(y))) add(b.id, 'reactor', false);
   // 5: the link, the nearest the keep first. Not sold for (v1 sold its batteries and reactors for it under fire, sat with
-  // an empty tank and no bays, and lost its core at 261 s, r against rw, seed 1): the wing's link is one frame over each
-  // anchor, and a dart that lands on the deck cuts it whatever is made back.
+  // an empty tank and no bays, and lost its core at 261 s, r against rw, seed 1): the wing's link is the floor, and three
+  // plates of the battery row round each anchor.
   for (const p of reach.filter((q) => CHEAP.has(q.type) && !inKeep(q.x, q.y) && inLink(q.x) && q.y <= deck && calm(q.x, q.y)).sort((x, y) => near(x) - near(y))) add(p.id, 'link', false);
   // 6: anchors.
   for (const p of reach.filter((q) => q.type === 'grapple' && calm(q.x, q.y))) add(p.id, 'anchor', false);
