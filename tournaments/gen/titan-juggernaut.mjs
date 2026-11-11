@@ -37,6 +37,13 @@ const BIN = 4; // guns per fire group
 // laser with a plate over and under both, so they turn with it and only its muzzle is bare. It stands on a pedestal
 // with an empty cell above and below its arm (anything touching the turret's plates would weld it to the hull).
 const FRONT_TURRET = { x: W - 4, y: H + 3 }; // the front rotator's cell
+// Its rotator lost, the laser and the four plates have nothing to hold them and fall off as loose pieces. On the flat
+// roof they landed under the barrel, in the cells repair makes the turret again in, and a turret made again swung into
+// them and stopped there (asked -0.2 rad, it stopped near -0.06). So the roof under the turret's swing is cut away to
+// the nose, NOTCH rows deep: the pieces fall below anything the turret sweeps, or out over the nose. Deep enough for
+// all three pieces stacked (two of them on end). The plates cut out stand behind the pedestal instead (the berm),
+// so the sled keeps its weight and plate count, and the turret gains a wall at its back.
+const NOTCH = { x0: FRONT_TURRET.x - 1, x1: W - 1, depth: Number(process.env.JUG_NOTCH ?? 3) };
 
 const legend = {
   k: { part: 'booster', rot: 270, tags: ['fwd'], auto: false },
@@ -101,6 +108,10 @@ put(FRONT_TURRET.x - 1, FRONT_TURRET.y, 'A'); // its arm
 put(FRONT_TURRET.x, FRONT_TURRET.y, 'rf');
 put(FRONT_TURRET.x + 1, FRONT_TURRET.y, 'lf');
 for (const dx of [0, 1]) for (const dy of [-1, 1]) put(FRONT_TURRET.x + dx, FRONT_TURRET.y + dy, 'A'); // its plates
+const notchW = NOTCH.x1 - NOTCH.x0 + 1;
+for (let x = NOTCH.x0; x <= NOTCH.x1; x++) for (let y = H - NOTCH.depth + 1; y <= H; y++) put(x, y, '.'); // the notch
+// the berm: as many plates as the notch took, notchW tall, against the pedestal's back
+for (let x = FRONT_TURRET.x - 2 - NOTCH.depth; x < FRONT_TURRET.x - 2; x++) for (let y = H + 1; y <= H + notchW; y++) put(x, y, 'A');
 put(-SHELF - 1, H, 'rb');
 put(-SHELF - 2, H, 'lb');
 
@@ -127,6 +138,7 @@ const blueprint = {
         mast: mid(MAST_X) - CORE.x, // core to the mast, along the hull
         bins,
       },
+      parts: ['booster', 'rotator', 'heavyrotator', 'laser', 'gun'], // what the pilot reads: the rest never reaches it
       source: { file: 'titan-juggernaut.pilot.js' },
     },
   ],
