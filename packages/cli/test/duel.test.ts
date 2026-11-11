@@ -34,7 +34,7 @@ describe('duel', () => {
   it('puts a on the left on team 0 and b on the right on team 1, both resting on the ground; time running out is a draw', async () => {
     const r = await duel(car, car, { seed: 1, seconds: 2 });
     expect(r.world).toBe('arena');
-    expect(r.a).toMatchObject({ name: 'car', team: 0, at: { x: -400, y: 1.45 }, startParts: 8, startCores: 1, parts: 8, cores: 1, share: 1, robots: 1, copies: 0 });
+    expect(r.a).toMatchObject({ name: 'car', team: 0, at: { x: -400, y: 1.45 }, startParts: 8, startCores: 1, parts: 8, cores: 1, share: 1, robots: 1, copies: 0, now: 8 });
     expect(r.b).toMatchObject({ team: 1, at: { x: 400, y: 1.45 }, share: 1 });
     expect(r.ticks).toBe(120);
     expect(r).toMatchObject({ winner: 'draw', length: 2, why: 'time ran out with both main cores alive (a has 100.0% of its parts left, b 100.0%)', bounds: DEFAULT_BOUNDS, scriptCrashes: [] });
@@ -42,7 +42,7 @@ describe('duel', () => {
     expect(r.finalHash).toMatch(/^[0-9a-f]{8}$/);
     const text = formatDuel(r);
     expect(text).toContain('winner: draw');
-    expect(text).toContain('a car: 8 of 8 starting parts alive (100.0% left), 1 of 1 starting cores');
+    expect(text).toContain('a car: 8 of 8 starting parts alive (100.0% left), 8 parts now counting those it made, 1 of 1 starting cores');
     expect(text).toContain('scripts stopped: none');
     expect(text).toContain('bounds x 1000, y 250');
     expect(text).toContain('time per tick on this machine:');
@@ -56,7 +56,7 @@ describe('duel', () => {
   it('a robot destroyed whole has lost (no coreLost is logged for it), and the match stops 2 s later', async () => {
     const r = await duel(popper(10), car, { seed: 1, seconds: 30 });
     expect(r.winner).toBe('b');
-    expect(r.a).toMatchObject({ cores: 0, parts: 0, share: 0, robots: 0, lostBy: 'core', spent: 1 });
+    expect(r.a).toMatchObject({ cores: 0, parts: 0, share: 0, robots: 0, lostBy: 'core', spent: 1, now: 0 });
     expect(r.a.lostAt).toBeGreaterThan(1);
     expect(r.a.lostAt).toBeLessThan(3);
     expect(r.b.lostAt).toBeUndefined();
@@ -110,7 +110,7 @@ describe('duel', () => {
     // The flare burnt out: 2 of 3 starting parts are alive, and that is all of the 2 that did not end themselves.
     const r = await duel(car, faulty, { seed: 1, seconds: 3 });
     expect(r.b).toMatchObject({ startParts: 3, parts: 2, spent: 1, share: 1 });
-    expect(formatDuel(r)).toContain('b faulty: 2 of 3 starting parts alive, 1 more ended themselves (100.0% left)');
+    expect(formatDuel(r)).toContain('b faulty: 2 of 3 starting parts alive, 1 more ended themselves (100.0% left), 2 parts now counting those it made');
   });
 
   it('a fab drone beats a parked car from 800 m; the copies it lets go are counted, but not as its parts or cores', async () => {
@@ -227,6 +227,31 @@ describe('SideWatch: the starting robot followed through splits', () => {
       world.step();
       w.check(world, DEFAULT_BOUNDS);
       expect(w.lostBy).toBe('core');
+    } finally {
+      world.dispose();
+    }
+  });
+
+  it('counts every part on the robot with its main core now, made ones too, apart from its starting parts', async () => {
+    // A frame made on the end of a core between two frames (nanotech's make()): 4 parts now, 3 of them starting parts.
+    const maker = { format: 1, name: 'maker', grid: ['F  C  F'], scripts: [{ id: 'make', source: "function tick() { if (frame === 3) make({ part: 'frame', x: 3, y: 0 }); }" }] };
+    const world = await World.create({ seed: 1, scripts: await scriptHost() }, arena);
+    try {
+      const robot = world.spawnBlueprint(maker, { x: -300, y: 0.6 }, { team: 0 });
+      const w = new SideWatch(robot);
+      world.step();
+      robot.repair = { tank: 20, jobs: [] };
+      for (let i = 0; i < 120; i++) world.step();
+      expect(robot.parts.size).toBe(4);
+      expect(w.count(world)).toMatchObject({ parts: 3, share: 1 });
+      expect(w.now(world)).toBe(4);
+      // A dead part is not counted, and with the main core gone nothing is.
+      const made = [...robot.parts.values()].find((p) => p.id.startsWith('n'));
+      if (made) made.health = 0;
+      expect(w.now(world)).toBe(3);
+      const core = robot.parts.get(robot.primaryCoreId ?? '');
+      if (core) core.health = 0;
+      expect(w.now(world)).toBe(0);
     } finally {
       world.dispose();
     }

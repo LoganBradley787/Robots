@@ -145,6 +145,12 @@ export interface SideReport extends SideCount {
   spent: number;
   /** Copies its fabricator bays let go. */
   copies: number;
+  /**
+   * Every part alive now on the robot that holds the main core, parts it made or rebuilt included (0 once that core is
+   * gone). `parts` counts only starting parts, so it understates a robot that rebuilds: a nanotech Anvil at "27% left"
+   * had 1,591 parts to its enemy's 169. Absent from reports made before it was kept.
+   */
+  now?: number;
 }
 
 /** A script that stopped (a crash, or a tick over its budget): it stays stopped for the rest of the match. */
@@ -269,6 +275,14 @@ export class SideWatch {
     }
     const of = this.startParts - this.spent;
     return { cores, parts, share: of > 0 ? parts / of : 0, robots };
+  }
+
+  /** Every part alive on the robot that holds the main core now, made ones included; 0 once the main core is gone. */
+  now(world: World): number {
+    if (!this.findMain(world) || !this.holder) return 0;
+    let n = 0;
+    for (const p of this.holder.parts.values()) if (p.health > 0) n++;
+    return n;
   }
 
   holds(robot: number): boolean {
@@ -438,6 +452,7 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
       ...(w.lostWhere ? { lostWhere: w.lostWhere } : {}),
       spent: w.spent,
       copies: w.copies,
+      now: w.now(world),
     });
     const ra = side(wa, a, spots[0] as { x: number; y: number });
     const rb = side(wb, b, spots[1] as { x: number; y: number });
@@ -527,7 +542,8 @@ export function formatDuel(r: DuelReport): string {
   for (const k of ['a', 'b'] as const) {
     const s = r[k];
     const spent = s.spent > 0 ? `, ${s.spent} more ended themselves` : '';
-    lines.push(`${k} ${s.name}: ${s.parts} of ${s.startParts} starting parts alive${spent} (${pct(s.share)} left), ${s.cores} of ${s.startCores} starting cores, ${s.robots} robot${s.robots === 1 ? '' : 's'} with a core now, ${s.copies} cop${s.copies === 1 ? 'y' : 'ies'} released`);
+    const now = s.now !== undefined ? `, ${s.now} part${s.now === 1 ? '' : 's'} now counting those it made` : '';
+    lines.push(`${k} ${s.name}: ${s.parts} of ${s.startParts} starting parts alive${spent} (${pct(s.share)} left)${now}, ${s.cores} of ${s.startCores} starting cores, ${s.robots} robot${s.robots === 1 ? '' : 's'} with a core now, ${s.copies} cop${s.copies === 1 ? 'y' : 'ies'} released`);
   }
   for (const d of r.added ?? []) {
     const when = d.at > 0 ? ` at t=${f(d.at)} s` : '';
