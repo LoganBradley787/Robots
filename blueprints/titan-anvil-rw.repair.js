@@ -364,6 +364,10 @@ function offers(short, hard, peace) {
     if (state.sold[p.id]) continue;
     for (const c0 of cellsOfPart(p)) at.add(key(c0.x, c0.y));
     if (p.type === 'jammer') {
+      // Never a lit one: since 2026-11-10 a lit pod gives back only the burn it has left (a pod sold as it burned out
+      // gave its whole worth), so counted at 2 it came short of what it sold for, and its bubble went early. Selling
+      // lit pods lost it seed 1 on the left to Anvil-r at 802 s, a draw before.
+      if (p.out && p.out.jamming > 0.5) continue;
       const c = cellOf(p.id);
       if (fromCore(c.x, c.y) > keepR && out.length < 200) out.push({ id: p.id, gives: 2 });
     } else if (p.type === 'densebattery') {
