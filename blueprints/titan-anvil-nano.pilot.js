@@ -147,6 +147,7 @@ const lidFall = param('lidFall', 0.6, { min: 0, max: 5 }); // s after a bay's li
 const zapKeep = param('zapKeep', 1.15, { min: 1, max: 3 }); // the lasers burn only while the energy left covers this many times hovering to the match's end
 const gunnery = param('gunnery', 1, { min: 0, max: 1 }); // 1: a heavy ground gun titan is raked from high and to the side, never rammed (see Gunnery)
 const gunMass = param('gunMass', 3, { min: 1, max: 100 }); // times its own mass from which a ground enemy with more than `bombGuns` guns up is raked
+const gunStay = param('gunStay', 1, { min: 0, max: 1 }); // Nano: 1, a target it rakes stays raked while it has more than `bombGuns` guns up, whatever it weighs
 const gunRange = param('gunRange', 170, { min: 30, max: 290 }); // m from its near end to the brick's near face while raking (its turrets fire within 150 m, our shells fly 300)
 const gunTilt = param('gunTilt', 25, { min: 0, max: 35 }); // degrees it tilts its near face down at it while raking
 const gunCross = param('gunCross', 1, { min: 0, max: 1 }); // 1: crosses over to rake the other side, over what stands there (see rake)
@@ -198,6 +199,10 @@ const dbg = param('dbg', 0, { min: 0, max: 100000 }); // debug: from this time o
 const nano = param('nano', 0, { min: 0, max: 1 });
 const blind = param('blind', 1, { min: 0, max: 1 }); // Nano: 1, every face fires while it is in a fight (see volleyFaces)
 const ownHold = param('ownHold', 1, { min: 0, max: 1 }); // Nano: 1, a gun whose line runs through a cannon or laser it made holds its fire (see runGuns)
+const ownLine = param('ownLine', 1, { min: 0, max: 1 }); // Nano: 1, a gun with a part of its own it just made back by its line holds its fire too (see ownBlocked)
+const ownBand = param('ownBand', 1.2, { min: 0, max: 5 }); // Nano: m either side of a gun's line a part of its own blocks it within
+const ownFresh = param('ownFresh', 15, { min: 0, max: 120 }); // Nano: s a part it made back counts as fresh (it comes back at 1 percent)
+const ownReach = param('ownReach', 10, { min: 1, max: 50 }); // Nano: m out along a gun's line it looks for parts of its own
 const stand = param('stand', 1, { min: 0, max: 1 }); // Nano: 1, stands off with its wall cannon and lasers on the enemy before it rams (see standOff)
 const standR = param('standR', 220, { min: 50, max: 600 }); // m off the main enemy it holds (cannon reach 250, laser 300)
 const beamOut = param('beamOut', 320, { min: 0, max: 1000 }); // m off the nearest laser of a ground base it holds at least (a laser reaches 300)
@@ -225,6 +230,9 @@ let pods = []; // jammer pods not yet used
 let reactors = []; // its reactors, listed once a second (see Overdrive)
 let gunParts = -1;
 let made = []; // Nano: the cannons and lasers it made (not its pop-out lasers), for its guns to hold fire through
+let blocked = null; // Nano: ids of its guns with a part it just made back by their line (see ownBlocked)
+let blockedParts = -1;
+let blockedAt = -1000;
 let pings = []; // one entry per tick a sight touched the enemy's main robot: its reach that tick
 const BURNS = [12, 45, 25, 65]; // spots it burns from: m from that end of the hull to its near end
 const RAKES = [[1, 0.5], [1.3, 1.2], [1.3, 0.2], [1.12, 1.6]]; // spots a rake moves through: times `gunTilt`, and the point it lands on (see rake)
@@ -483,7 +491,7 @@ function runGuns() {
     const face = Math.abs(rel) < Math.PI / 4 ? 0 : Math.abs(rel) > (3 * Math.PI) / 4 ? 2 : rel > 0 ? 1 : 3; // right, up, left, down
     const side = p.out.sightSide;
     if (side === 3) seenFace[face] = true;
-    if (side !== 1 && (side === 3 || (volley > 0.5 && lit[face])) && !throughMade(p)) {
+    if (side !== 1 && (side === 3 || (volley > 0.5 && lit[face])) && !throughMade(p) && !(ownLine > 0.5 && nano > 0.5 && ownBlocked().has(p.id))) {
       if (!(p.in.fire > 0.5)) set(p.id, 'fire', 1);
     } else if (p.in.fire > 0.5) set(p.id, 'fire', 0);
     if (side === 3) {
@@ -523,6 +531,55 @@ function throughMade(g) {
     if (Math.abs(dy * c - dx * s) < 1 + 0.03 * along) return true;
   }
   return false;
+}
+
+/**
+ * Nano: the guns with a part of its own it made back in the last `ownFresh` s within `ownBand` of their line, 0.9 to
+ * `ownReach` m out (round 10, Juggernaut-rw seed 3 left: a gun two cells off its core, bared by beams early on, fired
+ * the volley down through the hole with its sight reading nothing, and its shells took the plates its repair made back
+ * there at 1 percent, a part a second for 20 minutes: flying at 57 m/s, a shell's hit test reaches about a meter beside
+ * the sight's line. Its tank went to that keep and it held off every weapon from 532 s to the end). A part counts as
+ * made back when its id comes back, or a new one shows; a whole part takes a shell's 1 damage and is left out (held for
+ * every part by its line, its floor guns went quiet on that seed). Again when a part comes or goes (at most every 6
+ * ticks) and twice a second.
+ */
+function ownBlocked() {
+  if (blocked !== null && (blockedParts === parts.length || frame - blockedAt < 6) && frame - blockedAt < 30) return blocked;
+  blocked = new Set();
+  blockedParts = parts.length;
+  blockedAt = frame;
+  const first = state.ownIds === undefined;
+  const was = state.ownIds || new Set();
+  const now = new Set();
+  const fresh = state.ownFresh || (state.ownFresh = {});
+  const near = [];
+  for (const p of parts) {
+    now.add(p.id);
+    if (!first && !was.has(p.id)) fresh[p.id] = time;
+    const t = fresh[p.id];
+    if (t === undefined) continue;
+    if (time - t > ownFresh) delete fresh[p.id];
+    else near.push(p);
+  }
+  state.ownIds = now;
+  for (const id in fresh) if (!now.has(id)) delete fresh[id];
+  if (near.length === 0) return blocked;
+  for (const g of guns || []) {
+    const ux = Math.cos(g.out.aim);
+    const uy = Math.sin(g.out.aim);
+    for (const q of near) {
+      if (q.id === g.id) continue;
+      const dx = q.pos.x - g.pos.x;
+      const dy = q.pos.y - g.pos.y;
+      const along = dx * ux + dy * uy;
+      if (along <= 0.9 || along > ownReach) continue;
+      if (Math.abs(dy * ux - dx * uy) < ownBand) {
+        blocked.add(g.id);
+        break;
+      }
+    }
+  }
+  return blocked;
 }
 
 // Hurt (anvil-rollover, 2026-11-01, Logan: a badly hurt Anvil rolls over and sticks). Every rule below `Level` is two
@@ -2329,7 +2386,11 @@ function tick() {
     // Gunnery: see rake.
     // Without a fresh scan (lost from the radar a moment), it goes on raking with the last one.
     const rakeSh = shape || (state.rakeId === state.mainId ? state.shape : null);
-    const raking = gunnery > 0.5 && !finishing && rakeSh && rakeSh.ground && target.m > gunMass * m && rakeSh.upWeight > bombGuns;
+    // Nano: once raked, it stays raked while it still has its guns up, however light it gets (round 10, Juggernaut-rw seed
+    // 3 left: sold down to 39 t at 1658 s, under 3 times its weight, with 104 guns still up; it came down to 110 m to
+    // take it on, took 4000 shells every 10 s and lost its core at 1789 s).
+    const heavy = target.m > gunMass * m || (gunStay > 0.5 && nano > 0.5 && state.rakeId === state.mainId);
+    const raking = gunnery > 0.5 && !finishing && rakeSh && rakeSh.ground && heavy && rakeSh.upWeight > bombGuns;
     if (shape || !raking) state.rakeId = raking ? state.mainId : -1;
     if (raking) {
       // How long since it last moved, and what it broke in that time: under `rakeParts` in `rakeDry` s is dry.
