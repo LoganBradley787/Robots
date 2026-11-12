@@ -2523,9 +2523,14 @@ function tick() {
     plan('searching');
     state.up = false;
     state.down = false;
-    const far = state.home.x < 0 ? 1 : -1;
+    // Nano: on a world that says where its ground ends (80 km with the bounds off), each pair of legs reaches twice as far
+    // as the last, and the first goes the way the enemy was last heading (round 9, seed 5 right against rw on that world:
+    // what was left of rw ran from x 3,000 to 14,273 and rebuilt there, while sweeps 300 m longer every second leg had
+    // reached only 7,800 to 12,200 by 1,800 s).
+    const wide = groundAt !== null;
+    const far = wide && state.last && Math.abs(state.last.vx) > 10 ? Math.sign(state.last.vx) : state.home.x < 0 ? 1 : -1;
     const mid = arena ? 0 : state.last ? state.last.x : state.home.x;
-    const reach = arena ? edge - 10 : lapEnd + 300 * Math.floor(state.leg / 2); // with no arena each sweep reaches further
+    const reach = arena ? edge - 10 : wide ? lapEnd * Math.pow(2, Math.floor(state.leg / 2)) : lapEnd + 300 * Math.floor(state.leg / 2); // with no arena each sweep reaches further
     const legs = [mid + far * reach, mid, mid + far * reach, mid - far * reach];
     const to = arena ? legs[state.leg % legs.length] : clamp(legs[state.leg % legs.length], -roamTo, roamTo);
     if (Math.abs(to - x) < 10) state.leg++;
