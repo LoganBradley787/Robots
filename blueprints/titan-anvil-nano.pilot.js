@@ -209,9 +209,13 @@ const beamOut = param('beamOut', 320, { min: 0, max: 1000 }); // m off the neare
 const blindKeep = param('blindKeep', 20, { min: 0, max: 120 }); // s since the main enemy was last seen that still counts as a fight
 const blindR = param('blindR', 700, { min: 0, max: 3000 }); // m from where it was last seen
 const dodge = param('dodge', 1, { min: 0, max: 1 }); // Nano: 1, its core keeps out of reach of the enemy lasers it has seen, where it can (see readBeams)
-// Nano: 345 (round 10, Juggernaut-rw seed 2 right: crossing over it at 330 m, its hull tilted 19 degrees, the nose beam
-// reached the plates under its core and burnt through to it at 412 s; at 345 it won at 1663 s).
-const beamReach = param('beamReach', 345, { min: 0, max: 2000 }); // m: an enemy laser burns 300 m, and a little more for its own size
+const beamReach = param('beamReach', 330, { min: 0, max: 2000 }); // m: an enemy laser burns 300 m, and a little more for its own size
+// Nano: hung over a ground titan, more (round 10, Juggernaut-rw seed 2 right: crossing over it with its core 329 m from
+// the nose laser, its hull tilted 19 degrees, the beam reached the plates under its core and burnt through to it at 412
+// s; at 345 it won at 1663 s. Level with one, 345 kept it 13 m off the ground under Bastion-rw's roof beams, where it
+// ran aground and came apart).
+const beamReachOver = param('beamReachOver', 345, { min: 0, max: 2000 }); // m: the same for a laser more than `beamOverBy` under its core
+const beamOverBy = param('beamOverBy', 150, { min: 0, max: 2000 }); // m
 const beamPad = param('beamPad', 6, { min: 0, max: 50 }); // m its core keeps off the edge of where an enemy laser can point
 const beamOpen = param('beamOpen', 20, { min: 3, max: 100 }); // m out from an enemy laser within which its own robot's parts block the beam
 
@@ -1296,7 +1300,7 @@ function beamsOn(qx, qy, tx, ty) {
     const dx = qx - tx - b.rx;
     const dy = qy - ty - b.ry;
     const d = Math.hypot(dx, dy);
-    if (d > beamReach) continue;
+    if (d > (nano > 0.5 && dy > beamOverBy ? beamReachOver : beamReach)) continue;
     const a = Math.atan2(dy, dx);
     const pad = BEAM_STEP + Math.atan2(beamPad, Math.max(d, 1));
     for (const o of b.open) {
