@@ -1298,6 +1298,7 @@ const powerSafe = param('powerSafe', 10, { min: 0, max: 120 }); // s from contac
 const powerCalm = param('powerCalm', 300, { min: 0, max: 2000 }); // m: no enemy this near for 5 s
 const powerMax = param('powerMax', 10, { min: 0, max: 40 }); // reactors more than it started with, at most
 const powerFloor = param('powerFloor', 150, { min: 0, max: 1000 }); // batteries it may sell down to for a reactor, under `powerFight` of its energy
+const powerPlates = param('powerPlates', 1, { min: 0, max: 1 }); // 1: low, plates off the face away from its front pay for a reactor when its batteries cannot (see power)
 const powerWait = param('powerWait', 30, { min: 1, max: 300 }); // s it waits for the juice it sold for a reactor before it gives it up
 const deepOn = param('deep', 1, { min: 0, max: 1 }); // 1: boosters of a hurt group made deep in its hull (see deep)
 const deepAt = param('deepAt', 0.7, { min: 0, max: 1 }); // share of what a group had under which it does
@@ -2042,7 +2043,8 @@ function power(orders) {
       orders--;
       if (done.ok) {
         state.sold[id] = true;
-        state.refill[id] = cellOf(id);
+        // A frame goes back where a battery was, not where a plate was (see the plates that pay for one, below).
+        if (!/^armorplate@/.test(id)) state.refill[id] = cellOf(id);
         free--;
       } else if (done.why === 'too many orders this tick') {
         plan.more.unshift(id);
@@ -2188,7 +2190,31 @@ function power(orders) {
       const want = pick.slice(0, Math.min(200 - b.ids.length, 2 * more + 10)).map((o) => o.id);
       const ok = new Set(spare([...b.ids, ...want]) ?? []);
       extra = want.filter((id) => ok.has(id)).slice(0, more).map((id) => ({ id }));
-      if (extra.length < more) {
+      // Low, plates off the face away from its front pay for the rest (round 10, Juggernaut-rw seed 1 right: hung 350 m
+      // over it on 19 reactors, its batteries all tied in, "0 of the 21 batteries past the block it can sell" from 383 s;
+      // its energy ran down to 7 percent, it sank into its beams' reach and they burnt its core at 529 s). A plate gives
+      // about 4, a battery 3.
+      if (extra.length < more && low && powerPlates > 0 && state.front) {
+        const f = state.front;
+        const plates = [];
+        for (const p of parts) {
+          if (p.type !== 'armorplate' || state.sold[p.id] || busy.has(p.id) || p.tags[0] === 'shield' || isLoadout(p)) continue;
+          const c = cellOf(p.id);
+          if (fromCore(c.x, c.y) <= keepR) continue;
+          const away = facing(c.x, c.y, f);
+          if (away < backAt) plates.push({ id: p.id, away });
+        }
+        plates.sort((p, q) => p.away - q.away);
+        const need = Math.ceil(((more - extra.length) * 3) / 4);
+        const wantP = plates.slice(0, Math.min(200 - b.ids.length - extra.length, 2 * need + 10)).map((o) => o.id);
+        const okP = new Set(spare([...b.ids, ...extra.map((e) => e.id), ...wantP]) ?? []);
+        const got = wantP.filter((id) => okP.has(id)).slice(0, need);
+        if (got.length >= need) {
+          for (const id of got) extra.push({ id, plate: true });
+          say(`power: ${got.length} plates off its ${faceName({ x: -f.x, y: -f.y })} face pay for a reactor`);
+        }
+      }
+      if (extra.length < more && !extra.some((e) => e.plate)) {
         why = `${extra.length} of the ${more} batteries past the block it can sell`;
         continue;
       }
