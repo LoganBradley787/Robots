@@ -2064,8 +2064,10 @@ function tick() {
     const realVy = tvy;
     // A target lodged on it moves as it does (anvil r9: under today's crash rule a hive stuck to its face after a hit,
     // and following the hive's speed, its own, it ran away with it to 83 m/s and out at the edge). Close and moving as
-    // it does, the target is not led.
-    if (Math.hypot(tx - x, ty - y) < state.halfWidth + 25 && Math.hypot(tvx - vx, tvy - vy) < 6 && Math.hypot(vx, vy) > 8) {
+    // it does, the target is not led. Nano: not one on the ground, which it hangs over (round 11, Juggernaut-rw seed 2
+    // right: a gunless remnant fleeing at 30 m/s was let go each time it caught up, never under its lasers' 50 degree
+    // swing, and finishing gave up after 15 s).
+    if (Math.hypot(tx - x, ty - y) < state.halfWidth + 25 && Math.hypot(tvx - vx, tvy - vy) < 6 && Math.hypot(vx, vy) > 8 && !(nano > 0.5 && sh && sh.ground)) {
       tvx = 0;
       tvy = 0;
     }
