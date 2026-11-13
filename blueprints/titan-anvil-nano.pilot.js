@@ -214,8 +214,10 @@ const beamReach = param('beamReach', 330, { min: 0, max: 2000 }); // m: an enemy
 // Nano: hung over a ground titan, more (round 10, Juggernaut-rw seed 2 right: crossing over it with its core 329 m from
 // the nose laser, its hull tilted 19 degrees, the beam reached the plates under its core and burnt through to it at 412
 // s; at 345 it won at 1663 s. Level with one, 345 kept it 13 m off the ground under Bastion-rw's roof beams, where it
-// ran aground and came apart).
-const beamReachOver = param('beamReachOver', 345, { min: 0, max: 2000 }); // m: the same for a laser more than `beamOverBy` under its core
+// ran aground and came apart). Only over an enemy seen to heal (round 11): one that does not is burnt down in minutes
+// from 330, and from 345 its beams were out of reach (Juggernaut-r seed 1 left, a draw; 330 won it at 375 s).
+const beamReachOver = param('beamReachOver', 345, { min: 0, max: 2000 }); // m: the same for a laser more than `beamOverBy` under its core, if it heals
+const healSeen = param('healSeen', 5, { min: 1, max: 1000 }); // parts seen with more health than at the scan before: it heals
 const beamOverBy = param('beamOverBy', 150, { min: 0, max: 2000 }); // m
 const beamPad = param('beamPad', 6, { min: 0, max: 50 }); // m its core keeps off the edge of where an enemy laser can point
 // Nano: its hull too, not only its core (round 11, Juggernaut-rw seed 3 right: sinking 9 m/s onto a rake spot, its core
@@ -1142,7 +1144,13 @@ function measure(main) {
   let hullHi = -1e9;
   let topX = cx;
   let armor = 0;
+  // Nano: whether it heals, by a part seen with more health than at the last scan (see beamReachOver).
+  const hpWas = state.hpId === main.id ? state.hp : null;
+  const hp = {};
+  let healed = 0;
   for (const p of seen) {
+    hp[p.id] = p.health;
+    if (hpWas && hpWas[p.id] !== undefined && p.health > hpWas[p.id] + 0.5) healed++;
     if (p.type === 'armorplate') armor++;
     const x = p.pos.x;
     const y = p.pos.y;
@@ -1213,6 +1221,16 @@ function measure(main) {
   upY = upArms > 0 ? upY / upArms : 0; // how high its guns pointing up stand over its core, on average (see Gunnery)
   if (ws) readBeams(main, seen, ws);
   else state.foeBeams = { id: main.id, list: [], at: time, x: cx, y: cy };
+  state.hp = hp;
+  state.hpId = main.id;
+  if (healed > 0) {
+    state.heals = (state.healsId === main.id ? state.heals : 0) + healed;
+    state.healsId = main.id;
+    if (state.heals >= healSeen && state.healerId !== main.id) {
+      state.healerId = main.id;
+      if (say > 0.5) log('it heals:', state.heals, 'parts seen with more health than before');
+    }
+  }
   const f = faces(seen, cx, cy);
   state.shape = { L: cx - L, R: R - cx, B: cy - B, T: T - cy, low: low - cy, high: high - cy, hullLo: hullLo - cx, hullHi: hullHi - cx, topX: topX - cx, ground: low < 3, armored: armor > 0.08 * seen.length, faceL: f.L, faceR: f.R, base: baseTop - cy, keepTop: keepTop - cy, prof, profX: x0 - cx, arms, upArms, upWeight, upBeams, upY, beams };
   state.shapeAt = time;
@@ -1343,7 +1361,7 @@ function beamsOn(qx, qy, tx, ty) {
     const dx = qx - hx;
     const dy = qy - hy;
     const d = Math.hypot(dx, dy);
-    if (d <= (nano > 0.5 && dy > beamOverBy ? beamReachOver : beamReach) && beamOpenTo(b, hx, hy, qx, qy, BEAM_STEP + Math.atan2(beamPad, Math.max(d, 1)))) {
+    if (d <= (nano > 0.5 && dy > beamOverBy && state.healerId === state.foeBeams.id ? beamReachOver : beamReach) && beamOpenTo(b, hx, hy, qx, qy, BEAM_STEP + Math.atan2(beamPad, Math.max(d, 1)))) {
       n++;
       continue;
     }
