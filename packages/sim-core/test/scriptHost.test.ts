@@ -65,6 +65,18 @@ describe('QuickJS script host', () => {
     expect(a).toMatchObject({ ok: true });
   });
 
+  it('parts stays a plain array after a script changes Array[Symbol.species] or Array.prototype.constructor', () => {
+    const species = compile(`class X extends Array {}; var n = 0; function tick() { if (++n === 2) Object.defineProperty(Array, Symbol.species, { get: function () { return X; } }); set('a', 'x', parts instanceof X ? 1 : Array.isArray(parts) ? 2 : 3); }`);
+    expect(species.tick(input())).toMatchObject({ writes: [{ value: 2 }] });
+    expect(species.tick(input())).toMatchObject({ writes: [{ value: 2 }] });
+    expect(species.tick(input())).toMatchObject({ writes: [{ value: 2 }] });
+    species.dispose();
+    const ctor = compile(`function Y() {} function tick() { Array.prototype.constructor = Y; set('a', 'x', parts instanceof Y ? 1 : Array.isArray(parts) ? 2 : 3); }`);
+    expect(ctor.tick(input())).toMatchObject({ writes: [{ value: 2 }] });
+    expect(ctor.tick(input())).toMatchObject({ writes: [{ value: 2 }] });
+    ctor.dispose();
+  });
+
   it('keeps the most budget units one call used, for reports', () => {
     const s = compile(`var n = 0; function tick() { for (var i = 0; i < n; i++) {} n = 2e5; }`);
     expect(s.peakBudget?.()).toBe(0);

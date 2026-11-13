@@ -46,6 +46,20 @@ function sameOnBoth(src: string): number {
 }
 
 describe('V8 script host', () => {
+  it('parts stays a plain array after a script changes Array[Symbol.species], as on QuickJS', () => {
+    const src = `class X extends Array {}; var n = 0; function tick() { if (++n === 2) Object.defineProperty(Array, Symbol.species, { get: function () { return X; } }); set('a', 'x' + n, parts instanceof X ? 1 : Array.isArray(parts) ? 2 : 3); }`;
+    for (const host of [quick, v8]) {
+      const r = host.compile(src, { name: 'species.js', seed: 1 });
+      if (!r.ok) throw new Error(r.error.message);
+      const values = [1, 2, 3].map(() => {
+        const out = r.instance.tick(inputToFrame(input(), ++layouts));
+        return out.ok ? out.writes[0]?.value : undefined;
+      });
+      r.instance.dispose();
+      expect(values).toEqual([2, 2, 2]);
+    }
+  });
+
   it('every Math function gives QuickJS bits, where V8 alone would not', () => {
     const fns = ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'exp', 'log', 'sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh', 'expm1', 'log1p', 'log2', 'log10', 'cbrt', 'sqrt', 'round', 'floor', 'ceil', 'trunc', 'sign', 'fround'];
     // Inputs known to part V8 from QuickJS (sin, cos, exp, log, pow, hypot, log10 differ there), and some spread.

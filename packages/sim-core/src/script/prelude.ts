@@ -319,7 +319,7 @@ export const PRELUDE = String.raw`
       }
       at += w;
     }
-    defineProperty(objs, 'constructor', { value: undefined });
+    plainObjs = false;
   }
   // One shape per different list of names: its rows while the layout stands, and the refill of their values, made once
   // for each shape: the names are written into the code, so QuickJS sets each value by its name directly instead of
@@ -368,6 +368,28 @@ export const PRELUDE = String.raw`
   // The tick's contacts as numbers and their by lists (frame.ts, contactFrame), and the list made from them once the
   // script reads contacts (or what it wrote there).
   var describe = Object.getOwnPropertyDescriptor;
+  // Each tick's parts is a copy of objs, a plain array whatever a script does to Array (slice makes its copy with
+  // objs.constructor[Symbol.species]). While Array.prototype.constructor and Array[Symbol.species] are as they were,
+  // slice makes a plain array anyway; only once a script has changed either does objs get a constructor of its own,
+  // undefined, so the copy stays plain. It used to get one always, but on V8 (headless runs) an array with its own
+  // constructor turns off the engine's fast slice, map and filter for the whole process: Anvil-nano spent 5% of a duel
+  // in this one slice.
+  var ArrayProto = Array.prototype;
+  var ArrayCtor = Array;
+  var speciesKey = Symbol.species;
+  var speciesGet = describe(Array, Symbol.species).get;
+  var plainObjs = false;
+  function partsCopy() {
+    if (!plainObjs) {
+      var c = describe(ArrayProto, 'constructor');
+      var sp = describe(ArrayCtor, speciesKey);
+      if (c === undefined || c.value !== ArrayCtor || sp === undefined || sp.get !== speciesGet) {
+        defineProperty(objs, 'constructor', { value: undefined });
+        plainObjs = true;
+      }
+    }
+    return slice(objs);
+  }
   var contactNums = null;
   var contactBy = null;
   var contactList = [];
@@ -599,7 +621,7 @@ export const PRELUDE = String.raw`
     v = f[k++]; var age = ok || v - v === 0 ? v : null;
     globalThis.self = { pos: { x: px, y: py }, vel: { x: vx, y: vy }, angle: angle, angVel: angVel, mass: mass, energy: { stored: stored, capacity: capacity }, age: age };
     if (objs === null) refillLists();
-    var list = slice(objs);
+    var list = partsCopy();
     if (ok) {
       // Every part's place and angle, then the values of the parts that have any. Only the numbers are written, into
       // objects nothing outside this closure holds a setter on, so the order they are written in cannot be seen.
