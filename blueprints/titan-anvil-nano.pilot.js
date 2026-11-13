@@ -138,6 +138,8 @@ const zapStall = param('zapStall', 15, { min: 3, max: 120 }); // s of burning th
 const zapCone = param('zapCone', 45, { min: 10, max: 50 }); // degrees off straight down it burns at when the edge keeps it from getting over the target
 const zapIdle = param('zapIdle', 15, { min: 3, max: 120 }); // s at a perch with no beam landing and nothing breaking before it leaves off finishing
 const zapAway = param('zapAway', 45, { min: 5, max: 600 }); // s of what else it has (passes, rams) before it tries finishing again
+const zapDryHeal = param('zapDryHeal', 8, { min: 1, max: 100 }); // Nano: spots in a row that broke nothing before it leaves off finishing one seen to heal (3 otherwise)
+const zapHurt = param('zapHurt', 40, { min: 0, max: 10000 }); // Nano: parts it may lose finishing before it leaves off
 const roamUp = param('roamUp', 800, { min: 100, max: 100000 }); // m it never climbs past with no arena
 const roam = param('roam', 1800, { min: 100, max: 100000 }); // m from x 0 it keeps to with no arena: the stock worlds' ground ends at 2000, and searching on past it, it came down beyond the end and fell under the world (Logan, 2026-11-05)
 const roamOut = param('roamOut', 1950, { min: 0, max: 100000 }); // Nano: m from x 0 its core may go with no arena and no `ground` while the main enemy is near `roam` (0 or under `roam`: never, and backing off with the target ahead stays backing off, see fromSide)
@@ -370,6 +372,7 @@ function setup() {
   state.zapSlant = false; // burning from off to the side, the edge in its way
   state.zapLive = 0; // last time a beam landed, a part broke or it was on its way
   state.zapDry = 0; // spots burnt from in a row that broke nothing
+  state.zapOwn = 0; // its own parts when it began finishing
   state.zapBack = -1; // finishing is left off until then
   state.inLine = 0; // last time its target's core was inside the arena
   state.zapMoved = 0; // last time the target it finishes was seen moving
@@ -2101,11 +2104,18 @@ function tick() {
     // one that moves as it does, its own climb read as on its way, and it followed a gutted Mirage rising 12 m/s with
     // its lasers 45 m under it, up 12 km (Logan, 2026-11-05).
     if (state.zapFiring > 0 || Math.hypot(vx - realVx, vy - realVy) > 5) state.zapLive = time;
-    if (time - state.zapLive > zapIdle || state.zapDry >= 3) {
+    // Nano: one seen to heal pays for each part a beam is on, so burning from more spots is not getting nowhere (round
+    // 11, Juggernaut-rw seed 3 right: its 4 beams broke nothing for 45 s while it healed, it went back to rams and lost 3
+    // of its lasers to the remnant's guns, then one laser took 25 parts each 10 s once its tank was empty). And hurt
+    // there (`zapHurt` parts since it began) it leaves off whatever the target (seed 1 left: the remnant made its guns
+    // back, 23 firing up at it 43 m off, and it hung there losing 250 parts in a minute, then a third of its hull).
+    const hurt = nano > 0.5 && parts.length < state.zapOwn - zapHurt;
+    const longer = nano > 0.5 && state.healerId === state.mainId && !hurt;
+    if (time - state.zapLive > zapIdle || state.zapDry >= (longer ? zapDryHeal : 3) || hurt) {
       state.zapBack = time + zapAway;
       state.zapping = false;
       state.zapDry = 0;
-      if (say > 0.5) log('finishing: getting nowhere, on to something else for', zapAway, 's');
+      if (say > 0.5) log(`finishing: ${hurt ? 'hurt there' : 'getting nowhere'}, on to something else for`, zapAway, 's');
     }
     // One laser straight over the core: a slanted beam crosses up to half as many cells again (the one 16 m off the
     // core's column, 25 m up, cut a slot 21 cells long through 12 rows of plates).
@@ -2456,6 +2466,7 @@ function tick() {
     if (finishing && !state.zapping) {
       state.zapLive = time;
       state.zapMoved = time;
+      state.zapOwn = parts.length;
     }
     state.zapping = finishing;
     if (finishing) {
