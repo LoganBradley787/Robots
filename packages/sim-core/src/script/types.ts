@@ -170,6 +170,11 @@ export interface ScriptInstance {
   tick(frame: ScriptFrame, services?: ScriptServices): ScriptResult;
   /** What the script saw on its last call, before it ran, as `ScriptInput` JSON (compiled with `inspect`; tests only). */
   inspect?(): string;
+  /**
+   * The most budget units (`ScriptLimits.budgetPerTick`) one `setup` or `tick` call has used so far, for reports that
+   * warn when a script runs near its limit. Only a backend that counts units has it (QuickJS); never read by the sim.
+   */
+  peakBudget?(): number;
   dispose(): void;
 }
 

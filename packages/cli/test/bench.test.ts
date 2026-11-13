@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ScriptHost, ScriptResult } from '@robots/sim-core';
+import type { ScriptHost, ScriptInstance, ScriptResult } from '@robots/sim-core';
 import { bench, formatBench } from '../src/commands/bench';
 import { timedHost } from '../src/timedHost';
 
@@ -19,6 +19,36 @@ describe('timedHost', () => {
     r.instance.tick(frame);
     expect(clock.take()).toEqual({ ms: 6, calls: 3 });
     expect(clock.take()).toEqual({ ms: 0, calls: 0 });
+  });
+
+  it('keeps each script file\'s busiest call: units from the backend, time from the clock, copies together', () => {
+    const ok: ScriptResult = { ok: true, writes: [], logs: [], marks: [] };
+    let units = 0;
+    const inner: ScriptHost = {
+      compile: () => {
+        let peak = 0;
+        return { ok: true, instance: { params: {}, setup: () => ok, tick: () => ((peak = Math.max(peak, ++units)), ok), dispose: () => undefined, peakBudget: () => peak } };
+      },
+    };
+    let t = 0;
+    const { host, clock } = timedHost(inner, () => (t += 1), (source) => (source === 'p' ? 'robot.pilot.js' : 'dart.js'));
+    const frame = {} as Parameters<ScriptInstance['tick']>[0];
+    const one = (src: string): ScriptInstance => {
+      const r = host.compile(src, { name: 'pilot.js', seed: 1 });
+      if (!r.ok) throw new Error('compile failed');
+      return r.instance;
+    };
+    const pilot = one('p');
+    const dart1 = one('d');
+    const dart2 = one('d');
+    pilot.tick(frame);
+    dart1.tick(frame);
+    dart2.tick(frame);
+    dart1.dispose();
+    expect(clock.peaks()).toEqual([
+      { name: 'dart.js', units: 3, ms: 1 },
+      { name: 'robot.pilot.js', units: 1, ms: 1 },
+    ]);
   });
 
   it('passes compile errors through untouched', () => {

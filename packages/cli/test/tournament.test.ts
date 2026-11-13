@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import carJson from '../../../blueprints/car.json';
 import { duel, verdict, type DuelReport, type SideReport } from '../src/commands/duel';
 import { cachedDuels, engineStamp } from '../src/commands/duelCache';
-import { childDuel, formatResults, parseRoster, runTournament, schedule, speedVerdict, standings, stoppedScripts, whatBeat, type MatchResult, type MatchRunner, type MatchSpec } from '../src/commands/tournament';
+import { childDuel, formatResults, parseRoster, runTournament, schedule, nearBudget, speedVerdict, standings, stoppedScripts, whatBeat, type MatchResult, type MatchRunner, type MatchSpec } from '../src/commands/tournament';
 
 const titans = [{ name: 'ant', y: 40 }, { name: 'bee' }, { name: 'cat' }];
 
@@ -241,5 +241,21 @@ describe('cachedDuels', () => {
     expect(engineStamp(root)).toBe(before);
     writeFileSync(join(root, 'packages/sim-core/src/a.ts'), 'two');
     expect(engineStamp(root)).not.toBe(before);
+  });
+});
+
+describe('nearBudget', () => {
+  it('lists scripts past half their budget in one call, the most and in how many duels; V8 peaks without units never', () => {
+    const r = (peaks: DuelReport['scriptPeaks']): DuelReport => ({ ...report({ share: 1 }, { share: 1 }), scriptPeaks: peaks });
+    const result = {
+      speed: [match('ant', 'ant', 1, r([{ name: 'ant.pilot.js', units: 120, ms: 9 }]))],
+      matches: [
+        match('ant', 'bee', 1, r([{ name: 'ant.pilot.js', units: 150, ms: 9 }, { name: 'bee.repair.js', units: 100, ms: 3 }])),
+        match('bee', 'cat', 1, r([{ name: 'cat.pilot.js', ms: 80 }])),
+        match('ant', 'cat', 1, 'crashed'),
+      ],
+    };
+    expect(nearBudget(result)).toEqual(['ant.pilot.js: up to 150 of 200 units in one call, in 2 duels']);
+    expect(formatResults({ ...result, titans: [{ name: 'ant' }, { name: 'bee' }, { name: 'cat' }], seeds: [1], seconds: 240, jobs: 1, wallSeconds: 1 } as Parameters<typeof formatResults>[0])).toContain('## Scripts near their budget');
   });
 });

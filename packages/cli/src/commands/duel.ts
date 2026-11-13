@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
-import { inArena, MATCH_ARENA, orientRaw, parseWorldFile, partCells, partWorldPose, rootPartId, validateBlueprint, World, type Arena, type PartInstance, type Robot, type WorldFile, type WorldOptions } from '@robots/sim-core';
+import { DEFAULT_LIMITS, inArena, MATCH_ARENA, orientRaw, parseWorldFile, partCells, partWorldPose, rootPartId, validateBlueprint, World, type Arena, type PartInstance, type Robot, type WorldFile, type WorldOptions } from '@robots/sim-core';
 import { readJson, REPO_ROOT } from '../blueprintFiles';
 import { scriptHost } from '../scriptHost';
-import { timedHost } from '../timedHost';
+import { timedHost, type ScriptPeak } from '../timedHost';
 import { InvalidBlueprint } from './run';
 
 /** The rules of a match (docs/plans/titans-tournament.md). */
@@ -207,6 +207,8 @@ export interface DuelReport {
   scriptCrashes: ScriptStop[];
   /** Wall-clock milliseconds per tick on this machine, as `bench` measures them. */
   timing: { avgMs: number; p95Ms: number; worstMs: number; scriptMs: number; restMs: number; callsPerTick: number };
+  /** Per script file, the most one call used (`timedHost`), busiest first. Absent from reports kept before it. */
+  scriptPeaks?: ScriptPeak[];
   finalHash: string;
 }
 
@@ -372,7 +374,7 @@ const pct = (share: number): string => `${(share * 100).toFixed(1)}%`;
 export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promise<DuelReport> {
   const bounds = opts.bounds ?? DEFAULT_BOUNDS;
   const file = opts.file ?? parseWorldFile(defaultDuelWorld(bounds));
-  const { host, clock } = timedHost(opts.world?.scripts ?? (await scriptHost()));
+  const { host, clock } = timedHost(opts.world?.scripts ?? (await scriptHost()), undefined, scriptLabels([a, ...(opts.add ?? []).map((d) => ({ name: d.name, raw: d.raw })), b]));
   // The world knows the bounds only so its scripts can read them (`arena`); they are judged here.
   const world = await World.create({ seed: opts.seed, ...opts.world, scripts: host, arena: bounds === false ? null : bounds }, file);
   try {
@@ -510,6 +512,7 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
         restMs: avg - scriptMs,
         callsPerTick: scripts.calls / run,
       },
+      scriptPeaks: clock.peaks(),
       finalHash: world.hash(),
     };
   } finally {
@@ -554,6 +557,42 @@ export function formatStops(stops: readonly ScriptStop[], names: Record<Side, st
   return lines;
 }
 
+/** Names a script by its file (or robot and id) from its source text, for `timedHost`'s peaks; the host's own name otherwise. */
+function scriptLabels(robots: readonly { name: string; raw: unknown }[]): (source: string, name: string) => string {
+  const bySource = new Map<string, string>();
+  for (const r of robots) {
+    const scripts = (r.raw as { scripts?: unknown } | null)?.scripts;
+    if (!Array.isArray(scripts)) continue;
+    for (const s of scripts as { id?: unknown; source?: unknown; file?: unknown }[]) {
+      if (typeof s.source !== 'string' || bySource.has(s.source)) continue;
+      bySource.set(s.source, typeof s.file === 'string' ? s.file : `${r.name} ${String(s.id)}.js`);
+    }
+  }
+  return (source, name) => bySource.get(source) ?? name;
+}
+
+/** A script past this share of its budget in one call gets a warning: nothing should run that close (Logan, 2026-11-13). */
+export const BUDGET_WARN_SHARE = 0.5;
+
+/**
+ * The busiest script's peak, and a warning for every script past `BUDGET_WARN_SHARE` of `budget` in one call: a script
+ * that close to its limit is a bug to look into (QuickJS stops it past the limit; V8 counts no units and would not).
+ */
+export function formatPeaks(peaks: readonly ScriptPeak[] | undefined, budget: number = DEFAULT_LIMITS.budgetPerTick): string[] {
+  if (!peaks || peaks.length === 0) return [];
+  const top = peaks[0] as ScriptPeak;
+  const slow = peaks.reduce((p, q) => (q.ms > p.ms ? q : p), top);
+  const lines = [
+    top.units !== undefined
+      ? `script budget: busiest ${top.name} at ${top.units} of ${budget} units in one call (slowest call ${slow.name}, ${slow.ms.toFixed(1)} ms)`
+      : `script budget: not counted on this engine (slowest call ${slow.name}, ${slow.ms.toFixed(1)} ms)`,
+  ];
+  for (const p of peaks) {
+    if (p.units !== undefined && p.units > budget * BUDGET_WARN_SHARE) lines.push(`warning: script ${p.name} used ${p.units} of ${budget} budget units in one call, past half its limit (find out why: QuickJS stops a script past ${budget})`);
+  }
+  return lines;
+}
+
 /** The match as text: a row every 10 s, then who won, each side, stopped scripts, and how long a tick took. */
 export function formatDuel(r: DuelReport): string {
   const f = (v: number): string => v.toFixed(2);
@@ -579,6 +618,7 @@ export function formatDuel(r: DuelReport): string {
     lines.push(`added for ${d.side} (team ${d.team}): ${d.name}, ${what}${d.scriptStops > 0 ? `, ${d.scriptStops} script stop${d.scriptStops === 1 ? '' : 's'}` : ''}`);
   }
   lines.push(...formatStops(r.scriptCrashes, { a: r.a.name, b: r.b.name }));
+  lines.push(...formatPeaks(r.scriptPeaks));
   lines.push(`length: ${f(r.length)} s (${r.ticks} ticks)${r.length < r.seconds ? `, stopped ${GRACE_SECONDS} s after the first loss` : ''}`);
   const t = r.timing;
   lines.push(`time per tick on this machine: ${f(t.avgMs)} ms average, ${f(t.p95Ms)} ms 95th percentile, ${f(t.worstMs)} ms worst (scripts ${f(t.scriptMs)}, the rest ${f(t.restMs)}, ${t.callsPerTick.toFixed(1)} script calls per tick)`);

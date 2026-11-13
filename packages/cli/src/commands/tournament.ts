@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import type { Bounds, DuelReport, Side } from './duel';
+import { DEFAULT_LIMITS } from '@robots/sim-core';
+import { BUDGET_WARN_SHARE, type Bounds, type DuelReport, type Side } from './duel';
 import { checkNote, mismatchLines, spotCheckSummary, type SpotCheck } from '../spotCheck';
 
 /**
@@ -170,7 +171,9 @@ function progress(done: number, of: number, r: MatchResult): string {
   const head = `${r.kind === 'speed' ? 'speed' : 'match'} ${done}/${of}`;
   const stops = r.report?.scriptCrashes ?? [];
   const stopped = stops.length > 0 ? `  scripts stopped: ${(['a', 'b'] as const).map((k) => `${k} ${stops.filter((c) => c.side === k).length}`).join(', ')}` : '';
-  const took = `${stopped}${checkNote(r)}  [${r.cached ? 'kept result' : `${r.wallSeconds.toFixed(0)} s`}]`;
+  const near = (r.report?.scriptPeaks ?? []).filter((p) => p.units !== undefined && p.units > DEFAULT_LIMITS.budgetPerTick * BUDGET_WARN_SHARE);
+  const budget = near.length > 0 ? `  warning, near the script budget: ${near.map((p) => `${p.name} ${p.units ?? 0} of ${DEFAULT_LIMITS.budgetPerTick}`).join(', ')}` : '';
+  const took = `${stopped}${budget}${checkNote(r)}  [${r.cached ? 'kept result' : `${r.wallSeconds.toFixed(0)} s`}]`;
   if (!r.report) return `${head}  ${r.a} against ${r.kind === 'speed' ? 'itself' : r.b}: did not run: ${(r.error ?? '').split('\n')[0] ?? ''}${took}`;
   const t = r.report.timing;
   if (r.kind === 'speed') return `${head}  ${r.a} against itself: ${t.avgMs.toFixed(2)} ms average, ${t.p95Ms.toFixed(2)} ms 95th percentile: ${speedVerdict(r.report)}${took}`;
@@ -309,6 +312,23 @@ export function stoppedScripts(name: string, result: Pick<TournamentResult, 'spe
   return [...duels].map(([key, set]) => `${key}, in ${set.size} duel${set.size === 1 ? '' : 's'}`);
 }
 
+/**
+ * Scripts that used more than half their budget in one call in any duel (QuickJS counts it; a V8 duel only in its
+ * spot checks): the most, and in how many duels. Nothing should run that close (Logan, 2026-11-13), so each is a bug
+ * to find.
+ */
+export function nearBudget(result: Pick<TournamentResult, 'speed' | 'matches'>): string[] {
+  const seen = new Map<string, { units: number; duels: number }>();
+  for (const m of [...result.speed, ...result.matches]) {
+    for (const p of m.report?.scriptPeaks ?? []) {
+      if (p.units === undefined || p.units <= DEFAULT_LIMITS.budgetPerTick * BUDGET_WARN_SHARE) continue;
+      const o = seen.get(p.name) ?? { units: 0, duels: 0 };
+      seen.set(p.name, { units: Math.max(o.units, p.units), duels: o.duels + 1 });
+    }
+  }
+  return [...seen].sort((a, b) => b[1].units - a[1].units).map(([name, o]) => `${name}: up to ${o.units} of ${DEFAULT_LIMITS.budgetPerTick} units in one call, in ${o.duels} duel${o.duels === 1 ? '' : 's'}`);
+}
+
 /** The ranking table alone, for the end of the run's output. */
 export function rankingTable(result: Pick<TournamentResult, 'titans' | 'matches'>): string[] {
   return table(
@@ -380,6 +400,8 @@ export function formatResults(result: TournamentResult): string {
     if (drawn.length > 0) lines.push(`- drew with: ${drawn.join(', ')}`);
     lines.push(...stoppedScripts(name, result).map((c) => `- script stopped: ${c}`));
   }
+  const near = nearBudget(result);
+  if (near.length > 0) lines.push('', '## Scripts near their budget', '', `More than half of the ${DEFAULT_LIMITS.budgetPerTick} units one call may use. Find out why: QuickJS stops a script past its budget.`, '', ...near.map((l) => `- ${l}`));
   if (result.engine === 'v8') lines.push('', '## V8 spot check', '', ...spotCheckSummary([...result.speed, ...result.matches], result.checkEvery ?? 0).map((l) => (l.startsWith('  ') ? `- ${l.trim()}` : l)));
   const failed = [...result.speed, ...result.matches].filter((m) => m.error !== undefined);
   if (failed.length > 0) {

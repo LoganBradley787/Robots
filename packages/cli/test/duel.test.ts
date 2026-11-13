@@ -3,7 +3,7 @@ import { parseWorldFile, World, type Robot } from '@robots/sim-core';
 import arenaJson from '../../../worlds/arena.json';
 import flatJson from '../../../worlds/flat.json';
 import carJson from '../../../blueprints/car.json';
-import { BOUNDS_OFF_GROUND, DEFAULT_BOUNDS, defaultDuelWorld, duel, formatDuel, formatStops, GRACE_SECONDS, parseAdd, SideWatch, SpawnRefused, verdict, type ScriptStop, type SideReport } from '../src/commands/duel';
+import { BOUNDS_OFF_GROUND, DEFAULT_BOUNDS, defaultDuelWorld, duel, formatDuel, formatPeaks, formatStops, GRACE_SECONDS, parseAdd, SideWatch, SpawnRefused, verdict, type ScriptStop, type SideReport } from '../src/commands/duel';
 import { InvalidBlueprint } from '../src/commands/run';
 import { readBlueprint, resolveBlueprint } from '../src/blueprintFiles';
 import { scriptHost } from '../src/scriptHost';
@@ -376,5 +376,22 @@ describe('verdict', () => {
 
   it('time running out is a draw, whatever is left of either', () => {
     expect(verdict(side(0.9), side(0.1))).toEqual({ winner: 'draw', why: 'time ran out with both main cores alive (a has 90.0% of its parts left, b 10.0%)' });
+  });
+});
+
+describe('formatPeaks', () => {
+  it('names the busiest script, and warns for each one past half its budget in one call', () => {
+    const lines = formatPeaks([
+      { name: 'a.repair.js', units: 140, ms: 30 },
+      { name: 'b.pilot.js', units: 100, ms: 50 },
+      { name: 'dart.js', units: 3, ms: 1 },
+    ]);
+    expect(lines[0]).toBe('script budget: busiest a.repair.js at 140 of 200 units in one call (slowest call b.pilot.js, 50.0 ms)');
+    expect(lines.slice(1)).toEqual(['warning: script a.repair.js used 140 of 200 budget units in one call, past half its limit (find out why: QuickJS stops a script past 200)']);
+  });
+
+  it('says when the engine counts no units, and nothing for a report without peaks', () => {
+    expect(formatPeaks([{ name: 'x.js', ms: 4 }])).toEqual(['script budget: not counted on this engine (slowest call x.js, 4.0 ms)']);
+    expect(formatPeaks(undefined)).toEqual([]);
   });
 });

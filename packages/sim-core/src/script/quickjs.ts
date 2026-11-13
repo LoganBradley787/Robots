@@ -196,6 +196,11 @@ class Meter {
     });
   }
 
+  /** Budget units used since the last `arm`. */
+  get used(): number {
+    return this.calls;
+  }
+
   arm(budget: number): void {
     this.calls = 0;
     this.budget = budget;
@@ -377,6 +382,8 @@ class QuickJsInstance implements ScriptInstance {
   private layoutId: number | undefined;
   /** The part specs this script was last sent (M16, `ScriptLayout.specs`): the world's is one text, so this is sent once. */
   private specsSeen: string | undefined;
+  /** The most budget units one `setup` or `tick` call has used (reports only; never read by the sim). */
+  private peak = 0;
 
   constructor(
     runtime: QuickJSRuntime,
@@ -404,6 +411,10 @@ class QuickJsInstance implements ScriptInstance {
 
   tick(frame: ScriptFrame, services?: ScriptServices): ScriptResult {
     return this.call(this.entries.tick, frame, services);
+  }
+
+  peakBudget(): number {
+    return this.peak;
   }
 
   /** What the script saw on its last call, as JSON in the order `ScriptInput` has (the parity test). */
@@ -457,6 +468,7 @@ class QuickJsInstance implements ScriptInstance {
       const c = frame.contacts;
       const contacts = c === undefined ? undefined : ctx.newArrayBuffer(c.byteOffset === 0 && c.byteLength === c.buffer.byteLength ? c.buffer : c.slice().buffer);
       const r = run(ctx, this.meter, () => ctx.callFunction(entry, ctx.undefined, buf, extras, contacts ?? ctx.undefined));
+      if (this.meter.used > this.peak) this.peak = this.meter.used;
       buf.dispose();
       extras.dispose();
       contacts?.dispose();

@@ -65,6 +65,20 @@ describe('QuickJS script host', () => {
     expect(a).toMatchObject({ ok: true });
   });
 
+  it('keeps the most budget units one call used, for reports', () => {
+    const s = compile(`var n = 0; function tick() { for (var i = 0; i < n; i++) {} n = 2e5; }`);
+    expect(s.peakBudget?.()).toBe(0);
+    s.tick(input());
+    const light = s.peakBudget?.() ?? -1;
+    s.tick(input());
+    const heavy = s.peakBudget?.() ?? -1;
+    expect(heavy).toBeGreaterThan(light);
+    expect(heavy).toBeLessThanOrEqual(200);
+    s.tick(input());
+    expect(s.peakBudget?.()).toBe(heavy);
+    s.dispose();
+  });
+
   it('try/catch cannot swallow the budget', () => {
     const s = compile(`function tick() { try { while (true) {} } catch (e) { set('x', 'y', 1); } }`);
     expect(s.tick(input())).toMatchObject({ ok: false, error: { kind: 'budget' } });

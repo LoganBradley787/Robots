@@ -5,13 +5,36 @@ export interface ScriptClock {
   ms: number;
   calls: number;
   take(): { ms: number; calls: number };
+  /**
+   * Per script file (all its copies together), the most one `setup` or `tick` call took: in budget units when the
+   * backend counts them (QuickJS), and in this machine's milliseconds always. Busiest first by units, then by time.
+   */
+  peaks(): ScriptPeak[];
+}
+
+export interface ScriptPeak {
+  name: string;
+  /** Budget units, exact. Absent on a backend that does not count them (V8). */
+  units?: number;
+  /** The slowest call on this machine, in ms. Not deterministic. */
+  ms: number;
 }
 
 /**
  * Wraps a script host so every `setup` and `tick` call is timed with the machine's clock (M9, for `bench` and
- * reports only). Lives outside sim-core on purpose: the sim never reads a clock, and nothing here feeds back into it.
+ * reports only). `label` names a script in `peaks()` from its source (a robot's scripts all reach the host as
+ * `<id>.js`). Lives outside sim-core on purpose: the sim never reads a clock, and nothing here feeds back into it.
  */
-export function timedHost(host: ScriptHost, now: () => number = () => performance.now()): { host: ScriptHost; clock: ScriptClock } {
+export function timedHost(host: ScriptHost, now: () => number = () => performance.now(), label?: (source: string, name: string) => string): { host: ScriptHost; clock: ScriptClock } {
+  /** Peaks of scripts already disposed, by name; live ones are read when asked. */
+  const done = new Map<string, ScriptPeak>();
+  const live = new Set<{ name: string; inner: ScriptInstance; ms: number }>();
+  const fold = (name: string, units: number | undefined, ms: number): void => {
+    const p = done.get(name) ?? { name, ms: 0 };
+    if (units !== undefined) p.units = Math.max(p.units ?? 0, units);
+    p.ms = Math.max(p.ms, ms);
+    done.set(name, p);
+  };
   const clock: ScriptClock = {
     ms: 0,
     calls: 0,
@@ -21,15 +44,10 @@ export function timedHost(host: ScriptHost, now: () => number = () => performanc
       this.calls = 0;
       return out;
     },
-  };
-  const timed = <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A): R => {
-    const t = now();
-    try {
-      return fn(...args);
-    } finally {
-      clock.ms += now() - t;
-      clock.calls++;
-    }
+    peaks() {
+      for (const l of live) fold(l.name, l.inner.peakBudget?.(), l.ms);
+      return [...done.values()].sort((a, b) => (b.units ?? -1) - (a.units ?? -1) || b.ms - a.ms || (a.name < b.name ? -1 : 1)).map((p) => ({ ...p }));
+    },
   };
   return {
     clock,
@@ -38,11 +56,27 @@ export function timedHost(host: ScriptHost, now: () => number = () => performanc
         const r = host.compile(source, opts);
         if (!r.ok) return r;
         const inner = r.instance;
+        const entry = { name: label ? label(source, opts.name) : opts.name, inner, ms: 0 };
+        live.add(entry);
+        const timed = <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A): R => {
+          const t = now();
+          try {
+            return fn(...args);
+          } finally {
+            const ms = now() - t;
+            clock.ms += ms;
+            clock.calls++;
+            if (ms > entry.ms) entry.ms = ms;
+          }
+        };
         const instance: ScriptInstance = {
           params: inner.params,
           setup: timed(inner.setup.bind(inner)),
           tick: timed(inner.tick.bind(inner)),
-          dispose: () => inner.dispose(),
+          dispose: () => {
+            if (live.delete(entry)) fold(entry.name, inner.peakBudget?.(), entry.ms);
+            inner.dispose();
+          },
         };
         return { ok: true, instance };
       },
