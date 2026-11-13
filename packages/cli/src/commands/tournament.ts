@@ -64,7 +64,7 @@ export interface TournamentOptions {
   bounds?: Bounds | false;
   /** `--add` texts, passed as they are to every duel (speed checks too). */
   add?: readonly string[];
-  /** The script engine: QuickJS (the default, the browser's) or V8 (experimental, `v8Host.ts`). */
+  /** The script engine: V8 (the CLI's default since 2026-11-13, `v8Host.ts`) or QuickJS (the browser's). Absent: QuickJS. */
   engine?: Engine;
   /** With V8: 1 duel in this many run fresh is run again on QuickJS to check it (`spotCheck.ts`); 0 for none. */
   checkEvery?: number;

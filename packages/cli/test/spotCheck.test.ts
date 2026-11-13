@@ -121,10 +121,10 @@ describe('the spot check on real duels', () => {
     }
   }, 60_000);
 
-  it('pnpm sim tournament refuses --check-every without --engine v8, or one that is not a whole number', () => {
-    const quick = sim('tournament', '../../tournaments/titans.json', '--check-every', '5');
+  it('pnpm sim tournament refuses --check-every with --engine quickjs, or one that is not a whole number', () => {
+    const quick = sim('tournament', '../../tournaments/titans.json', '--engine', 'quickjs', '--check-every', '5');
     expect(quick.code).toBe(2);
-    expect(quick.stderr).toContain('--check-every checks V8 against QuickJS: it needs --engine v8');
+    expect(quick.stderr).toContain('--check-every checks V8 against QuickJS: it does nothing with --engine quickjs');
     const bad = sim('tournament', '../../tournaments/titans.json', '--engine', 'v8', '--check-every', '-1');
     expect(bad.code).toBe(2);
     expect(bad.stderr).toContain('--check-every must be a whole number, 0 for no check');

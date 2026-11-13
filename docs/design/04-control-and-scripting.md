@@ -233,6 +233,8 @@ A shared behavior is an ordinary script kept on a shelf: one `.js` file per beha
 ## ScriptHost interface
 The runtime backend is swappable. Backends are compared in `docs/research/script-sandbox.md`; the choice (QuickJS via `quickjs-emscripten`) is recorded in `08-tech-stack.md`.
 
+Headless `duel` and `tournament` run scripts on Node's own V8 by default since 2026-11-13 (`packages/cli/src/v8Host.ts`; `--engine quickjs` for the browser's engine). V8 is handed QuickJS's libm and sort, so a run ends in the same state: five long titan duels to the death (nano, juggernaut, hive, bastion, shatter against their rivals) matched QuickJS hash for hash at 1.61x less CPU. A duel V8 cannot vouch for (a script that throws, hangs, or uses what only QuickJS has) is run again on QuickJS, and a tournament reruns 1 duel in 20 there and compares. V8 counts no budget, memory or stack: a script near its limits could end differently there. So every QuickJS run reports each script's busiest call in budget units and warns past half (100 of 200): nothing should run that close, and each warning is a bug to find (Logan). The browser, `run` and `validate` stay on QuickJS.
+
 ```ts
 interface ScriptHost {
   init(): Promise<void>;                                  // loads the WASM once per thread

@@ -88,10 +88,12 @@ commands
                      main robots, so they are not robots 1 and 2. Repeat it for more. Added robots never
                      decide the match and are left out of the sides' counts; the report lists each:
                      --add enemy-gun-drone@-700,30,team=b,at=60
-                     --engine v8 (experimental, also for tournament) runs the scripts on Node's V8 instead of
-                     QuickJS, with QuickJS's own libm; a duel where a script throws or hangs is run again on
-                     QuickJS. Not proven to match QuickJS: a script near its budget, memory or stack limit can
-                     end differently (packages/cli/src/v8Host.ts)
+                     --engine v8 (the default, also for tournament) runs the scripts on Node's V8 with
+                     QuickJS's own libm, about 1.6x faster on titans; a duel where a script throws or hangs is
+                     run again on QuickJS. --engine quickjs runs them as the browser does. Not proven to match
+                     QuickJS: a script near its budget, memory or stack limit can end differently
+                     (packages/cli/src/v8Host.ts). V8 counts no budget; a QuickJS duel prints each script's
+                     busiest call and warns past half its budget
   tournament <roster.json> [--seeds 1,2,3] [--seconds 240] [--workers <n>] [--out <dir>] [--only <name>]
                      [--world <path>] [--bounds <x>,<y>] [--speed-seconds <n>] [--add <as for duel>] [--fresh]
                      [--engine quickjs|v8] [--check-every <n>]
@@ -106,7 +108,7 @@ commands
                      just that titan's pairings. --add (repeatable) is passed to every duel, speed checks too.
                      A duel already run with the same code, robots, scripts and settings is not run again: its
                      result is kept in ~/.cache/robots-sim/duels (shared by worktrees). --fresh runs them all.
-                     --engine v8 runs the scripts on V8 (as for duel) with a spot check: 1 duel in --check-every
+                     --engine v8 (the default) runs the scripts on V8 (as for duel) with a spot check: 1 duel in --check-every
                      (default 20, 0 for none) of those run fresh is run again on QuickJS and compared tick by
                      tick. One that ends differently is printed (SPOT CHECK FAILED: both hashes, the tick they
                      part), keeps the QuickJS result, and the run exits 1: the unchecked V8 results are not
@@ -377,7 +379,7 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
   const bounds = boundsFlag(flags);
   if (bounds === null) return 2;
   const add = addFlags(adds);
-  const engine = engineFlag(flags);
+  const engine = engineFlag(flags, 'v8');
   if (engine === null) return 2;
   try {
     const opts = { seed: seedFlag(flags), seconds, ...(flags.has('world') ? { file: loadWorld(flags) } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(add.length > 0 ? { add } : {}) };
@@ -408,10 +410,14 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
   }
 }
 
-/** `--engine quickjs|v8`: QuickJS when absent, null (after saying why) when it is neither. */
-function engineFlag(flags: Map<string, string>): Engine | undefined | null {
+/**
+ * `--engine quickjs|v8`: `fallback` when absent (duel and tournament: V8 since 2026-11-13, measured 1.61x over five
+ * long titan duels with every hash the same; others QuickJS), null (after saying why) when it is neither.
+ */
+function engineFlag(flags: Map<string, string>, fallback?: Engine): Engine | undefined | null {
   const raw = flags.get('engine');
-  if (raw === undefined || raw === 'quickjs' || raw === 'v8') return raw;
+  if (raw === undefined) return fallback;
+  if (raw === 'quickjs' || raw === 'v8') return raw;
   console.error(`--engine must be quickjs or v8, got ${raw}`);
   return null;
 }
@@ -467,10 +473,10 @@ async function tournamentCommand(positional: string[], flags: Map<string, string
   // Checked here so a bad one stops the run before any duel; every duel gets the same text.
   addFlags(adds);
   const out = flags.has('out') ? resolveUserPath(flags.get('out') ?? '') : resolve(REPO_ROOT, 'tournaments/out');
-  const engine = engineFlag(flags);
+  const engine = engineFlag(flags, 'v8');
   if (engine === null) return 2;
   if (flags.has('check-every') && engine !== 'v8') {
-    console.error('--check-every checks V8 against QuickJS: it needs --engine v8');
+    console.error('--check-every checks V8 against QuickJS: it does nothing with --engine quickjs');
     return 2;
   }
   const checkEvery = numberFlag(flags, 'check-every', DEFAULT_CHECK_EVERY);
