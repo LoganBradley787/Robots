@@ -218,6 +218,10 @@ const beamReach = param('beamReach', 330, { min: 0, max: 2000 }); // m: an enemy
 const beamReachOver = param('beamReachOver', 345, { min: 0, max: 2000 }); // m: the same for a laser more than `beamOverBy` under its core
 const beamOverBy = param('beamOverBy', 150, { min: 0, max: 2000 }); // m
 const beamPad = param('beamPad', 6, { min: 0, max: 50 }); // m its core keeps off the edge of where an enemy laser can point
+// Nano: its hull too, not only its core (round 11, Juggernaut-rw seed 3 right: sinking 9 m/s onto a rake spot, its core
+// was called clear until it was 300 m from the nose laser, too late to climb back, and the beam burnt up through the
+// floor under it at 347 s; its hull's end, up to 46 m nearer, is in reach seconds before).
+const hullReach = param('hullReach', 308, { min: 0, max: 2000 }); // m: an enemy laser burns 300 m, and a little for the tick and a cell
 const beamOpen = param('beamOpen', 20, { min: 3, max: 100 }); // m out from an enemy laser within which its own robot's parts block the beam
 
 // Limits from the arena (titans v2, 2026-10): none in the open sandbox.
@@ -326,6 +330,7 @@ function setup() {
   state.finish = false; // the target is down and being bumped out (see pushOut)
   state.climbOver = false; // backing off with lost push boosters: over the target first
   state.mine = null; // its own faces (faces), remade each second
+  state.hullOff = null; // its hull's furthest parts from its core, `HULL_DIRS` ways round (see beamsOn), remade each second
   state.mineAt = -100;
   state.jamAt = -100;
   state.leg = 0;
@@ -1295,18 +1300,62 @@ function readBeams(main, seen, ws) {
   state.foeBeams = { id: main.id, list, at: time, x: cx, y: cy };
 }
 
-// How many known enemy lasers could burn a core at (qx, qy), with the enemy's core at (tx, ty).
+// Nano: the part of its hull furthest out each of `HULL_DIRS` ways from its core, as it is turned now (from the core).
+const HULL_DIRS = 16;
+function hullOffsets() {
+  const out = [];
+  for (let k = 0; k < HULL_DIRS; k++) {
+    const ux = Math.cos((2 * Math.PI * k) / HULL_DIRS);
+    const uy = Math.sin((2 * Math.PI * k) / HULL_DIRS);
+    let best = -1e9;
+    let bx = 0;
+    let by = 0;
+    for (const p of parts) {
+      const dx = p.pos.x - self.pos.x;
+      const dy = p.pos.y - self.pos.y;
+      const v = dx * ux + dy * uy;
+      if (v > best) {
+        best = v;
+        bx = dx;
+        by = dy;
+      }
+    }
+    out.push({ x: bx, y: by });
+  }
+  return out;
+}
+
+// Whether a beam from a laser's hinge at (hx, hy) can point at (px, py) (in one of its open ranges, `pad` rad over).
+function beamOpenTo(b, hx, hy, px, py, pad) {
+  const a = Math.atan2(py - hy, px - hx);
+  for (const o of b.open) if (Math.abs(wrapA(a - (o[0] + o[1]) / 2)) < (o[1] - o[0]) / 2 + pad) return true;
+  return false;
+}
+
+// How many known enemy lasers could burn a core at (qx, qy), with the enemy's core at (tx, ty). Nano: or the parts of
+// its hull that face that laser (see hullOffsets), out to `hullReach`.
 function beamsOn(qx, qy, tx, ty) {
   let n = 0;
+  const hull = nano > 0.5 ? state.hullOff : null;
   for (const b of state.foeBeams.list) {
-    const dx = qx - tx - b.rx;
-    const dy = qy - ty - b.ry;
+    const hx = tx + b.rx;
+    const hy = ty + b.ry;
+    const dx = qx - hx;
+    const dy = qy - hy;
     const d = Math.hypot(dx, dy);
-    if (d > (nano > 0.5 && dy > beamOverBy ? beamReachOver : beamReach)) continue;
-    const a = Math.atan2(dy, dx);
-    const pad = BEAM_STEP + Math.atan2(beamPad, Math.max(d, 1));
-    for (const o of b.open) {
-      if (Math.abs(wrapA(a - (o[0] + o[1]) / 2)) < (o[1] - o[0]) / 2 + pad) {
+    if (d <= (nano > 0.5 && dy > beamOverBy ? beamReachOver : beamReach) && beamOpenTo(b, hx, hy, qx, qy, BEAM_STEP + Math.atan2(beamPad, Math.max(d, 1)))) {
+      n++;
+      continue;
+    }
+    if (!hull || d > hullReach + 70) continue;
+    // The hull's far parts toward the laser: the one straight at it and those either side.
+    const k = Math.round((Math.atan2(-dy, -dx) * HULL_DIRS) / (2 * Math.PI));
+    for (let j = k - 1; j <= k + 1; j++) {
+      const o = hull[((j % HULL_DIRS) + HULL_DIRS) % HULL_DIRS];
+      const px = qx + o.x;
+      const py = qy + o.y;
+      const e = Math.hypot(px - hx, py - hy);
+      if (e <= hullReach && beamOpenTo(b, hx, hy, px, py, BEAM_STEP)) {
         n++;
         break;
       }
@@ -1584,6 +1633,7 @@ function tick() {
   if (main && time - state.shapeAt > 2) measure(main);
   if (time - state.mineAt > 1) {
     state.mine = faces(parts, self.pos.x, self.pos.y);
+    if (nano > 0.5) state.hullOff = hullOffsets();
     state.mineAt = time;
   }
   while (pings.length > 0 && time - pings[0].t > pingKeep) pings.shift();
