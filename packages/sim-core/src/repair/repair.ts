@@ -612,6 +612,47 @@ export interface LostPart {
   touching: boolean;
 }
 
+/** Which of a robot's own parts attach to which, as `spare` walks it. */
+interface AttachGraph {
+  version: number;
+  parts: Robot['parts'];
+  size: number;
+  core: string | undefined;
+  live: PartInstance[];
+  index: Map<string, number>;
+  root: number;
+  next: number[][];
+}
+const attachGraphs = new WeakMap<Robot, AttachGraph>();
+
+/**
+ * The robot's own parts (not those its bays hold) and what each attaches to, kept until the robot changes: assembling a
+ * titan's 3000 parts on every `spare()` call was a few percent of a whole duel. Anything that changes how parts attach
+ * (a part lost, made, scrapped, a face cut, a bay holding or letting go) changes the parts map or marks the robot for a
+ * rebuild, which bumps its version before scripts run again.
+ */
+function attachGraph(robot: Robot): AttachGraph {
+  const had = attachGraphs.get(robot);
+  if (had && had.version === robot.version && had.parts === robot.parts && had.size === robot.parts.size && had.core === robot.primaryCoreId) return had;
+  const sealed = partLists(robot).sealed;
+  const live = [...robot.parts.values()].filter((p) => !sealed.has(p.id));
+  const index = new Map(live.map((p, i) => [p.id, i]));
+  const root = index.get(robot.primaryCoreId ?? '') ?? 0;
+  const next: number[][] = live.map(() => []);
+  if (live.length > 0) {
+    const a = assembleParts(live, live[root]?.id);
+    for (let i = 0; i < a.pairs.length; i += 2) {
+      const x = a.pairs[i] as number;
+      const y = a.pairs[i + 1] as number;
+      (next[x] as number[]).push(y);
+      (next[y] as number[]).push(x);
+    }
+  }
+  const graph: AttachGraph = { version: robot.version, parts: robot.parts, size: robot.parts.size, core: robot.primaryCoreId, live, index, root, next };
+  attachGraphs.set(robot, graph);
+  return graph;
+}
+
 /** Most parts `spare` looks at in one call: each costs a walk over the whole robot. */
 const SPARE_MOST = 200;
 
@@ -624,19 +665,8 @@ const SPARE_MOST = 200;
 function spareParts(robot: Robot, arg: unknown): string[] | string {
   if (!Array.isArray(arg) || !arg.every((id) => typeof id === 'string')) return 'spare(): give it a list of part ids';
   if (arg.length > SPARE_MOST) return `spare(): at most ${SPARE_MOST} parts a call`;
-  const sealed = partLists(robot).sealed;
-  const live = [...robot.parts.values()].filter((p) => !sealed.has(p.id));
-  const index = new Map(live.map((p, i) => [p.id, i]));
-  const root = index.get(robot.primaryCoreId ?? '') ?? 0;
+  const { live, index, root, next } = attachGraph(robot);
   if (live.length === 0) return [];
-  const a = assembleParts(live, live[root]?.id);
-  const next: number[][] = live.map(() => []);
-  for (let i = 0; i < a.pairs.length; i += 2) {
-    const x = a.pairs[i] as number;
-    const y = a.pairs[i + 1] as number;
-    (next[x] as number[]).push(y);
-    (next[y] as number[]).push(x);
-  }
   // What holds to the root now: a part already cut off does not count against a sale. A part being scrapped is as good
   // as gone: else two sales a look apart, each fine alone, cut it in two together (Anvil-rw lost 4 reactors so).
   const gone = new Uint8Array(live.length);
