@@ -203,6 +203,7 @@ const ownLine = param('ownLine', 1, { min: 0, max: 1 }); // Nano: 1, a gun with 
 const ownBand = param('ownBand', 1.2, { min: 0, max: 5 }); // Nano: m either side of a gun's line a part of its own blocks it within
 const ownFresh = param('ownFresh', 15, { min: 0, max: 120 }); // Nano: s a part it made back counts as fresh (it comes back at 1 percent)
 const ownReach = param('ownReach', 10, { min: 1, max: 50 }); // Nano: m out along a gun's line it looks for parts of its own
+const ownNear = param('ownNear', 8, { min: 0, max: 100 }); // Nano: m from its core a part it made back must be within to count (its keep)
 const stand = param('stand', 1, { min: 0, max: 1 }); // Nano: 1, stands off with its wall cannon and lasers on the enemy before it rams (see standOff)
 const standR = param('standR', 220, { min: 50, max: 600 }); // m off the main enemy it holds (cannon reach 250, laser 300)
 const beamOut = param('beamOut', 320, { min: 0, max: 1000 }); // m off the nearest laser of a ground base it holds at least (a laser reaches 300)
@@ -546,8 +547,9 @@ function throughMade(g) {
  * there at 1 percent, a part a second for 20 minutes: flying at 57 m/s, a shell's hit test reaches about a meter beside
  * the sight's line. Its tank went to that keep and it held off every weapon from 532 s to the end). A part counts as
  * made back when its id comes back, or a new one shows; a whole part takes a shell's 1 damage and is left out (held for
- * every part by its line, its floor guns went quiet on that seed). Again when a part comes or goes (at most every 6
- * ticks) and twice a second.
+ * every part by its line, its floor guns went quiet on that seed), and so is one outside its keep (`ownNear`: held by
+ * every plate made back on its front, it lost a gun duel to Anvil-rw it won without, seed 2 left). Again when a part
+ * comes or goes (at most every 6 ticks) and twice a second.
  */
 function ownBlocked() {
   if (blocked !== null && (blockedParts === parts.length || frame - blockedAt < 6) && frame - blockedAt < 30) return blocked;
@@ -565,7 +567,7 @@ function ownBlocked() {
     const t = fresh[p.id];
     if (t === undefined) continue;
     if (time - t > ownFresh) delete fresh[p.id];
-    else near.push(p);
+    else if (Math.hypot(p.pos.x - self.pos.x, p.pos.y - self.pos.y) <= ownNear) near.push(p);
   }
   state.ownIds = now;
   for (const id in fresh) if (!now.has(id)) delete fresh[id];
