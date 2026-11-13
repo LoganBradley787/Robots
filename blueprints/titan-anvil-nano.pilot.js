@@ -505,7 +505,7 @@ function runGuns() {
     const face = Math.abs(rel) < Math.PI / 4 ? 0 : Math.abs(rel) > (3 * Math.PI) / 4 ? 2 : rel > 0 ? 1 : 3; // right, up, left, down
     const side = p.out.sightSide;
     if (side === 3) seenFace[face] = true;
-    if (side !== 1 && (side === 3 || (volley > 0.5 && lit[face])) && !throughMade(p) && !(ownLine > 0.5 && nano > 0.5 && ownBlocked().has(p.id))) {
+    if (side !== 1 && (side === 3 || (volley > 0.5 && lit[face])) && !throughMade(p) && !(ownLine > 0.5 && nano > 0.5 && side !== 3 && ownBlocked().has(p.id))) {
       if (!(p.in.fire > 0.5)) set(p.id, 'fire', 1);
     } else if (p.in.fire > 0.5) set(p.id, 'fire', 0);
     if (side === 3) {
@@ -555,7 +555,9 @@ function throughMade(g) {
  * the sight's line. Its tank went to that keep and it held off every weapon from 532 s to the end). A part counts as
  * made back when its id comes back, or a new one shows; a whole part takes a shell's 1 damage and is left out (held for
  * every part by its line, its floor guns went quiet on that seed), and so is one outside its keep (`ownNear`: held by
- * every plate made back on its front, it lost a gun duel to Anvil-rw it won without, seed 2 left). Again when a part
+ * every plate made back on its front, it lost a gun duel to Anvil-rw it won without, seed 2 left). Only a gun whose
+ * sight is not on an enemy holds (round 11): the loop is a blind volley, and holding guns with the enemy in sight turned
+ * two long Anvil-rw duels to draws (seed 5 left on the 80 km ground, seed 8 left on the 4 km one). Again when a part
  * comes or goes (at most every 6 ticks) and twice a second.
  */
 function ownBlocked() {
