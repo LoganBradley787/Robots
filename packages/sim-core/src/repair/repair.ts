@@ -1,7 +1,7 @@
 import { footprintOf } from '../parts/footprint';
 import { faceDir, isRotation, opposite, rotateCell, rotateFace } from '../parts/faces';
 import type { PartRegistry } from '../parts/registry';
-import type { Face, Rotation } from '../parts/types';
+import type { Face, FootprintCell, Rotation } from '../parts/types';
 import { assembleParts, rootPartId, type AssemblyPart } from '../assembly/assemble';
 import { newPart } from '../assembly/spawn';
 import type { PlacedPart } from '../blueprint/types';
@@ -100,11 +100,42 @@ function cellsOf(part: AssemblyPart): { x: number; y: number; faces: readonly Fa
 /** Each robot's live cells, kept until it changes. Derived, never hashed. */
 const liveCells = new WeakMap<Robot, { version: number; parts: Robot['parts']; size: number; at: Map<number, { part: PartInstance; faces: readonly Face[] }> }>();
 
+/**
+ * A live part's cells as `cellsOfRobot` keys them, kept with everything they are made from: a robot's map is made
+ * again each time a part lands or goes (several times a tick when a titan's builds land together), and making every
+ * part's cells anew was most of that (Anvil-nano: 85% of its repair time). `cut` is only ever replaced, never changed
+ * in place, so comparing it by reference is enough.
+ */
+interface CellsKept {
+  footprint: readonly FootprintCell[];
+  x: number;
+  y: number;
+  rot: number;
+  holding: boolean | undefined;
+  cut: readonly Face[] | undefined;
+  keys: number[];
+  entries: { part: PartInstance; faces: readonly Face[] }[];
+}
+const partCellsKept = new WeakMap<PartInstance, CellsKept>();
+
+function keptCellsOf(part: PartInstance): CellsKept {
+  const footprint = part.footprint ?? part.def.footprint;
+  const had = partCellsKept.get(part);
+  if (had && had.footprint === footprint && had.x === part.x && had.y === part.y && had.rot === part.rot && had.holding === part.holding && had.cut === part.cut) return had;
+  const cells = cellsOf(part);
+  const kept: CellsKept = { footprint, x: part.x, y: part.y, rot: part.rot, holding: part.holding, cut: part.cut, keys: cells.map((c) => cellKey(c.x, c.y)), entries: cells.map((c) => ({ part, faces: c.faces })) };
+  partCellsKept.set(part, kept);
+  return kept;
+}
+
 function cellsOfRobot(robot: Robot): Map<number, { part: PartInstance; faces: readonly Face[] }> {
   const had = liveCells.get(robot);
   if (had && had.version === robot.version && had.parts === robot.parts && had.size === robot.parts.size) return had.at;
   const at = new Map<number, { part: PartInstance; faces: readonly Face[] }>();
-  for (const part of robot.parts.values()) for (const c of cellsOf(part)) at.set(cellKey(c.x, c.y), { part, faces: c.faces });
+  for (const part of robot.parts.values()) {
+    const k = keptCellsOf(part);
+    for (let i = 0; i < k.keys.length; i++) at.set(k.keys[i] as number, k.entries[i] as { part: PartInstance; faces: readonly Face[] });
+  }
   liveCells.set(robot, { version: robot.version, parts: robot.parts, size: robot.parts.size, at });
   return at;
 }
@@ -462,7 +493,17 @@ function finishBuild(host: RepairHost, robot: Robot, job: RepairJob, placed: Pla
     const live = p.id === placed.id ? part : robot.parts.get(p.id);
     if (live) parts.set(p.id, live);
   }
+  // The robot's cell map, if it was up to date, takes the new part's cells rather than being made again: no live part
+  // holds them (`claimed` said so), so it is the map a fresh one would be.
+  const cells = liveCells.get(robot);
+  const fresh = cells !== undefined && cells.version === robot.version && cells.parts === robot.parts && cells.size === robot.parts.size;
   robot.parts = parts;
+  if (fresh) {
+    const k = keptCellsOf(part);
+    for (let i = 0; i < k.keys.length; i++) cells.at.set(k.keys[i] as number, k.entries[i] as { part: PartInstance; faces: readonly Face[] });
+    cells.parts = parts;
+    cells.size = parts.size;
+  }
   host.grew(robot);
   const pose = host.pose(robot, part);
   host.events.push({ tick: host.tick, robot: robot.id, kind: 'partRebuilt', part: part.id, partType: def.id, x: pose.x, y: pose.y, cost: job.paid });
