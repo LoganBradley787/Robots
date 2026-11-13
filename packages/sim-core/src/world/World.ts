@@ -2871,7 +2871,7 @@ export class World {
     bay.holding = false;
     this.dirty.add(robot);
     const scope = bay.holds ?? '';
-    delete bay.holds;
+    bay.holds = undefined;
     const held = [...robot.parts.values()].filter((p) => p.tags[0] === scope);
     // Batch: the bay watches the copy until it is out of the hollow (`watchLeaving`).
     if (spec.clearAfter !== undefined && held.length > 0) this.leaving.set(bay, { since: this.tickCount, scope, parts: held });

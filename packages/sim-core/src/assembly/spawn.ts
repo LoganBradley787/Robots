@@ -11,7 +11,45 @@ export { PART_FRICTION } from './build';
 
 /** A placed part as new: full health, containers full, not yet on a body. */
 export function newPart(def: PartDef, p: PlacedPart): PartInstance {
-  const inst: PartInstance = { id: p.id, def, x: p.x, y: p.y, rot: p.rot, tags: [...p.tags], health: def.health, group: 0, localX: 0, localY: 0 };
+  // Every field a part may ever get, in one order, so every part has one shape: V8 reads fields of one shape fast and of
+  // more than four slowly, and a titan's parts had eleven (headless runs, measured). Absent ones are undefined, which
+  // every reader treats as absent; none is tested with `in` or listed with Object.keys.
+  const inst: PartInstance = {
+    id: p.id,
+    def,
+    x: p.x,
+    y: p.y,
+    rot: p.rot,
+    tags: [...p.tags],
+    health: def.health,
+    group: 0,
+    localX: 0,
+    localY: 0,
+    cut: undefined,
+    aim: undefined,
+    sensing: undefined,
+    inbox: undefined,
+    armed: undefined,
+    burn: undefined,
+    decoyOf: undefined,
+    holding: undefined,
+    progress: undefined,
+    built: undefined,
+    holds: undefined,
+    heat: undefined,
+    load: undefined,
+    cooked: undefined,
+    burnt: undefined,
+    cooldown: undefined,
+    beam: undefined,
+    burning: undefined,
+    wind: undefined,
+    sight: undefined,
+    fired: undefined,
+    stored: undefined,
+    footprint: undefined,
+    holder: undefined,
+  };
   if (def.resource) inst.stored = def.resource.capacity;
   // M12: a stretchy part placed at another size keeps its own cells.
   const cells = footprintOf(def, p.size);
