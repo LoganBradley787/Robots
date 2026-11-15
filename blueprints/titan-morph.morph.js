@@ -17,7 +17,7 @@
 //   the enemy's rams. A ground form never lifts. The turret scripts (lasers, cannon) aim and fire by themselves.
 // - Everything goes by its own cells (`own()`, `module()`), so it works flipped.
 
-const dwell = param('dwell', 45, { min: 10, max: 600 }); // s a form stands before it may change for the fight
+const dwell = param('dwell', 30, { min: 10, max: 600 }); // s a form stands before it may change for the fight
 const hurtShare = param('hurtShare', 0.55, { min: 0.1, max: 1 }); // a form under this share of its parts goes to the cocoon
 const quiet = param('quiet', 5, { min: 0, max: 60 }); // s a cell that lost a part waits before it is made again
 const reserve = param('reserve', 600, { min: 0, max: 10000 }); // juice kept in the tank for a cocoon, once it fights

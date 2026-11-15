@@ -97,8 +97,8 @@ commands
                      busiest call and warns past half its budget
   flash <a> <b> [the duel's flags] [--window <s>] [--share <0..1>] [--every <s>] [--logs]
                      the flash counter (titan-morph): runs the duel exactly as duel does and prints it, then for
-                     each main robot how much it changed shape: big rebuilds (a stretch in which more than --share
-                     (0.3) of its parts were made or sold within --window (30) s), parts made and sold, which weapons
+                     each main robot how much it changed shape: big rebuilds (making and selling that adds up to
+                     --share (0.3) of its parts, with no pause of --window (30) s), parts made and sold, which weapons
                      it fired, and its juice every --every (60) s: on the robot, in the tank (builds under way
                      included), and lost. --logs also prints both robots' script log lines
   tournament <roster.json> [--seeds 1,2,3] [--seconds 240] [--workers <n>] [--out <dir>] [--only <name>]

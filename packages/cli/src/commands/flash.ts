@@ -2,8 +2,8 @@ import type { World, WorldEvent } from '@robots/sim-core';
 
 /**
  * The flash counter (`pnpm sim flash`, titan-morph, 2026-11-15): a duel, and for each main robot how much it changed
- * shape. A big rebuild is a stretch of time in which more than `share` of the robot's parts were made or sold within
- * `window` seconds; it also counts the parts it made and sold, which weapons it fired, and its juice over time (on the
+ * shape. A big rebuild is making and selling that adds up to `share` of the robot's parts with no pause of `window`
+ * seconds in it; it also counts the parts it made and sold, which weapons it fired, and its juice over time (on the
  * robot, in the tank, lost). Generic: it reads world events and the juice readout, nothing of any one robot.
  */
 
@@ -143,29 +143,35 @@ export function flashStats(events: readonly WorldEvent[], side: FlashSide, dt: n
     else if (e.kind === 'boltHit' && e.by === id) boltHits++;
     else if (e.kind === 'released' && e.robot === id) released++;
   }
-  // Each second: what was made and sold in the window up to it, over the most parts the robot had in that window.
+  // A big rebuild: making and selling that adds up to `share` of the most parts the robot had meanwhile. Counted as it
+  // goes, so a long chain of changes counts once for each such turnover, and a pause of a whole window with nothing
+  // made or sold starts the count again (a few repairs now and then never add up to one).
   const w = Math.max(1, Math.round(opts.window));
-  const big: boolean[] = [];
-  let sum = 0;
-  for (let s = 0; s < seconds; s++) {
-    sum += churn[s] ?? 0;
-    if (s - w >= 0) sum -= churn[s - w] ?? 0;
-    let most = 1;
-    for (let k = Math.max(0, s - w); k <= s; k++) most = Math.max(most, side.parts[k] ?? 0);
-    big.push(sum / most >= opts.share);
-  }
-  // Runs of such seconds are one rebuild each; two runs closer than half a window are one.
   const rebuilds: [number, number][] = [];
-  for (let s = 0; s < big.length; s++) {
-    if (!big[s]) continue;
-    let e = s;
-    while (e + 1 < big.length && big[e + 1]) e++;
-    const last = rebuilds[rebuilds.length - 1];
-    // A run is credited from the start of its window, when the making began.
-    const from = Math.max(0, s - w);
-    if (last && from - last[1] < w / 2) last[1] = e;
-    else rebuilds.push([from, e]);
-    s = e;
+  let acc = 0;
+  let most = 0;
+  let from = -1;
+  let idle = 0;
+  for (let s = 0; s < seconds; s++) {
+    const c = churn[s] ?? 0;
+    most = Math.max(most, side.parts[s] ?? 0);
+    if (c === 0) {
+      if (++idle >= w) {
+        acc = 0;
+        from = -1;
+        most = side.parts[s] ?? 0;
+      }
+      continue;
+    }
+    idle = 0;
+    if (from < 0) from = s;
+    acc += c;
+    if (acc >= opts.share * Math.max(1, most)) {
+      rebuilds.push([from, s]);
+      acc = 0;
+      from = -1;
+      most = side.parts[s] ?? 0;
+    }
   }
   return { name: side.name, rebuilds, made, sold, startParts: side.startParts, cannon, laserBurns, lasers: lasers.size, gunHits, boltHits, released, juice: side.juice, ...(end !== undefined ? { end } : {}) };
 }
@@ -176,7 +182,7 @@ export function formatFlash(stats: FlashStats, opts: FlashOptions): string {
   const lines: string[] = [];
   lines.push(`flash: ${stats.name}`);
   const spans = stats.rebuilds.map(([a, b]) => `${a}-${b} s`).join(', ');
-  lines.push(`  big rebuilds (over ${Math.round(opts.share * 100)}% of its parts made or sold within ${opts.window} s): ${stats.rebuilds.length}${spans ? ` (${spans})` : ''}`);
+  lines.push(`  big rebuilds (made and sold adding up to ${Math.round(opts.share * 100)}% of its parts, no pause of ${opts.window} s): ${stats.rebuilds.length}${spans ? ` (${spans})` : ''}`);
   const share = stats.startParts > 0 ? (stats.made / stats.startParts).toFixed(2) : '0';
   lines.push(`  parts made ${stats.made} (${share} times its ${stats.startParts} starting parts), sold ${stats.sold}`);
   const used: string[] = [];
