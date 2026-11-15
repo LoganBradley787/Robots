@@ -68,6 +68,8 @@ export function orientBlueprint(bp: Blueprint, o: Orientation, registry: PartReg
   // A bay flips, so what it builds must: turning needs nothing, a recipe is placed turned with its bay. A flipped bay
   // also fills its hollow from the bottom right (`mirrored`), so a recipe narrower than it lands mirrored, not a cell over.
   if (o.flip && bp.recipes !== undefined) out.recipes = bp.recipes.map((r) => ({ ...r, blueprint: orientBlueprint(r.blueprint, { flip: true }, registry) }));
+  // So do its modules, around their anchors: a robot deployed facing the other way makes them facing that way too.
+  if (o.flip && bp.modules !== undefined) out.modules = bp.modules.map((m) => ({ ...m, blueprint: orientBlueprint(m.blueprint, { flip: true }, registry) }));
   return out;
 }
 

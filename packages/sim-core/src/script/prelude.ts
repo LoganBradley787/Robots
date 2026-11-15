@@ -140,6 +140,10 @@ export const PRELUDE = String.raw`
   globalThis.lost = function (opts) { return listing('lost', opts); };
   globalThis.own = function (opts) { return listing('own', opts); };
   globalThis.spare = function (ids) { return listing('spare', ids); };
+  globalThis.make = function (spec) { return order('make', [spec]); };
+  globalThis.canMake = function (spec) { return order('canMake', [spec]); };
+  globalThis.forget = function (ids) { return order('forget', [ids]); };
+  globalThis.module = function (name, at) { return listing('module', [String(name), at === undefined ? null : at]); };
   globalThis.param = function (name, def, opts) {
     name = String(name);
     var spec = { default: Number(def) };

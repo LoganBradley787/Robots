@@ -1,0 +1,137 @@
+{
+  "format": 1,
+  "name": "nano-drone",
+  "kind": "enemy",
+  "autoControls": false,
+  "grid": [
+    ".  .  .  .  .  .  z  .  .  .  .  .  .",
+    ".  .  .  .  .  .  y  .  .  .  .  .  .",
+    ".  .  .  .  .  .  F  .  .  .  .  .  .",
+    "A  a  a  a  a  a  F  b  b  b  b  b  A",
+    "A  F  F  G  Z  Z  C  Z  Z  F  F  F  A",
+    ".  F  a  a  a  a  O  b  b  b  b  F  ."
+  ],
+  "legend": {
+    "a": {
+      "part": "propeller",
+      "tags": [
+        "lprop"
+      ],
+      "auto": false
+    },
+    "b": {
+      "part": "propeller",
+      "tags": [
+        "rprop"
+      ],
+      "auto": false
+    },
+    "A": {
+      "part": "armorplate",
+      "tags": [
+        "armor"
+      ]
+    },
+    "G": {
+      "part": "gyro",
+      "tags": [
+        "stab"
+      ],
+      "auto": false
+    },
+    "O": {
+      "part": "radar",
+      "tags": [
+        "radar"
+      ]
+    },
+    "y": {
+      "part": "rotator",
+      "tags": [
+        "toplaser",
+        "laser-turret1",
+        "laser-turret1.rot"
+      ],
+      "auto": false
+    },
+    "z": {
+      "part": "laser",
+      "tags": [
+        "toplaser",
+        "laser-turret1",
+        "laser-turret1.laser"
+      ]
+    }
+  },
+  "scripts": [
+    {
+      "id": "pilot",
+      "source": {
+        "file": "nano-drone.pilot.js"
+      }
+    },
+    {
+      "id": "lasers",
+      "source": {
+        "file": "nano-drone.lasers.js"
+      }
+    },
+    {
+      "id": "guns",
+      "source": {
+        "file": "nano-drone.guns.js"
+      },
+      "params": {
+        "auto": 1
+      }
+    }
+  ],
+  "modules": {
+    "toplaser": {
+      "grid": [
+        "z",
+        "y"
+      ],
+      "legend": {
+        "y": {
+          "part": "rotator",
+          "tags": [
+            "laser-turret1",
+            "laser-turret1.rot"
+          ],
+          "auto": false
+        },
+        "z": {
+          "part": "laser",
+          "tags": [
+            "laser-turret1",
+            "laser-turret1.laser"
+          ]
+        }
+      }
+    },
+    "gunpod": {
+      "grid": [
+        "r",
+        "g"
+      ],
+      "legend": {
+        "r": {
+          "part": "rotator",
+          "rot": 180,
+          "tags": [
+            "pod.rot"
+          ],
+          "auto": false
+        },
+        "g": {
+          "part": "gun",
+          "rot": 180,
+          "tags": [
+            "pod.gun"
+          ]
+        }
+      }
+    }
+  }
+}

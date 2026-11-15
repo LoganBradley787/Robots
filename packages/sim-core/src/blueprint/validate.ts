@@ -224,8 +224,31 @@ export function validateBlueprint(raw: unknown, registry: PartRegistry): Validat
     if (s.file !== undefined) files.add(s.file);
   }
   checkRecipes(blueprint, registry, err, warn);
+  checkModules(blueprint, registry, err, warn);
   const ok = !issues.some((i) => i.severity === 'error');
   return { blueprint, plan, issues, ok };
+}
+
+/** Issues a module's layout may have: it needs no core, and it may only connect once it is on the robot. */
+const MODULE_NOT_ERRORS = new Set(['NO_CORE', 'DISCONNECTED', 'UNATTACHED']);
+
+/**
+ * Nanotech: every module is a valid layout on its own. It needs no core, and parts that connect only to the robot are
+ * a warning, not an error. Its bays may make the robot's own recipes.
+ */
+function checkModules(bp: Blueprint, registry: PartRegistry, err: Report, warn: Report): void {
+  for (const m of bp.modules ?? []) {
+    // A part type that does not exist cannot be laid out to check the rest.
+    const unknown = m.blueprint.parts.filter((p) => !registry.has(p.part));
+    for (const p of unknown) err('UNKNOWN_PART', `module ${m.name}: ${p.id} uses part '${p.part}', which does not exist`, { path: `modules.${m.name}` });
+    if (unknown.length > 0) continue;
+    const layout: Blueprint = { ...m.blueprint, ...(bp.recipes !== undefined ? { recipes: bp.recipes } : {}) };
+    const v = validateBlueprint(toFileJson(layout, registry, { inlineScripts: true }), registry);
+    for (const i of v.issues) {
+      if (i.code === 'NO_CORE') continue;
+      (i.severity === 'error' && !MODULE_NOT_ERRORS.has(i.code) ? err : warn)(i.code, `module ${m.name}: ${i.message}`, { path: `modules.${m.name}` });
+    }
+  }
 }
 
 /**

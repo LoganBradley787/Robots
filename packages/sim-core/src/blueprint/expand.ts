@@ -3,7 +3,7 @@ import type { Rotation } from '../parts/types';
 import { DEFAULT_LEGEND } from './legend';
 import type { Binding, BindingMode, Blueprint, CoreControls, Issue, LegendEntry, PlacedPart, Recipe, ScriptSpec } from './types';
 
-const TOP_KEYS = ['format', 'name', 'kind', 'grid', 'legend', 'parts', 'bindings', 'scripts', 'primaryCore', 'corePriority', 'autoControls', 'cores', 'recipes'];
+const TOP_KEYS = ['format', 'name', 'kind', 'grid', 'legend', 'parts', 'bindings', 'scripts', 'primaryCore', 'corePriority', 'autoControls', 'cores', 'recipes', 'modules'];
 const MODES: readonly BindingMode[] = ['hold', 'toggle', 'pulse', 'script'];
 
 type Obj = Record<string, unknown>;
@@ -77,6 +77,7 @@ export function expandBlueprint(raw: unknown): { blueprint?: Blueprint; issues: 
   const scripts = readScripts(raw.scripts, err);
   const cores = readCores(raw.cores, err);
   const recipes = readRecipes(raw.recipes, err);
+  const modules = readModules(raw.modules, err);
   if (issues.length > 0) return { issues };
 
   const blueprint: Blueprint = { format: 1, name: raw.name as string, parts, bindings, scripts, continuations };
@@ -86,6 +87,7 @@ export function expandBlueprint(raw: unknown): { blueprint?: Blueprint; issues: 
   if (raw.autoControls === false) blueprint.autoControls = false;
   if (cores.length > 0) blueprint.cores = cores;
   if (recipes.length > 0) blueprint.recipes = recipes;
+  if (modules.length > 0) blueprint.modules = modules;
   return { blueprint, issues };
 }
 
@@ -107,6 +109,38 @@ function readRecipes(raw: unknown, err: Err): Recipe[] {
       continue;
     }
     const e = expandBlueprint(r);
+    for (const i of e.issues) err(i.code, `${path}: ${i.message}`, { path: i.path === undefined ? path : `${path}.${i.path}` });
+    if (e.blueprint) out.push({ name, blueprint: e.blueprint });
+  }
+  return out;
+}
+
+/** What a module may hold: its layout, nothing else. `format` and `name` are taken as a saved file writes them. */
+const MODULE_KEYS = ['format', 'name', 'grid', 'legend', 'parts'];
+
+/**
+ * `modules` (nanotech): an object of name to a layout (`grid` and `legend`, or `parts`), read like a blueprint's own.
+ * Its issues come back under `modules.<name>`.
+ */
+function readModules(raw: unknown, err: Err): Recipe[] {
+  if (raw === undefined) return [];
+  if (!isObj(raw)) {
+    err('BAD_FORMAT', 'modules must be an object of name to { grid, legend } (or { parts })', { path: 'modules' });
+    return [];
+  }
+  const out: Recipe[] = [];
+  for (const [name, m] of Object.entries(raw)) {
+    const path = `modules.${name}`;
+    if (!isObj(m)) {
+      err('BAD_FORMAT', `${path} must be an object like { "grid": ["L"], "legend": { "L": { "part": "laser" } } }`, { path });
+      continue;
+    }
+    const extra = unknownKeys(m, MODULE_KEYS);
+    if (extra.length > 0) {
+      err('BAD_MODULE', `${path} has field '${extra[0]}'; a module is only a layout (grid and legend, or parts): the robot's own scripts make and run it`, { path: `${path}.${extra[0]}` });
+      continue;
+    }
+    const e = expandBlueprint({ ...m, format: 1, name });
     for (const i of e.issues) err(i.code, `${path}: ${i.message}`, { path: i.path === undefined ? path : `${path}.${i.path}` });
     if (e.blueprint) out.push({ name, blueprint: e.blueprint });
   }

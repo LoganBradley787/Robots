@@ -2847,7 +2847,8 @@ export class World {
         const p = robot.parts.get(e.id) as PartInstance;
         const juice = worth(p.def, p.footprint);
         const health = p.health / p.def.health;
-        return { ...e, juice, gives: scrapGives(worthNow(p, this.dt), health), heal: healCost(juice, Math.max(0, 1 - health)), seconds: jobSeconds(p.def, p.footprint) };
+        // Its cell and turn in the robot's own grid, as make() and lost() count them.
+        return { ...e, cell: { x: p.x, y: p.y }, rot: p.rot, juice, gives: scrapGives(worthNow(p, this.dt), health), heal: healCost(juice, Math.max(0, 1 - health)), seconds: jobSeconds(p.def, p.footprint) };
       }),
     );
   }
