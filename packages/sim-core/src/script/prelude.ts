@@ -5,9 +5,10 @@
  * handle to, so reassigning globals (`__tick = 5`, `JSON.stringify = ...`) can only break the script itself.
  * `Math.random` becomes a seeded sfc32 and cannot be redefined; `Date` is not created (no Date intrinsic).
  * `__seed`, `__params`, `__inspect`, `__arena`, and `__ground` are defined by the host just before this runs and are read once here.
+ * `__lazyPoses` (QuickJS): parts' places and angles are read when a script reads them, not copied into every part each call.
  */
 export const PRELUDE = String.raw`
-(function (seed, given, hostScan, hostSend, inspecting, arena, hostRepair, ground) {
+(function (seed, given, hostScan, hostSend, inspecting, arena, hostRepair, ground, lazyPoses) {
   delete globalThis.__scan;
   delete globalThis.__send;
   delete globalThis.__repair;
@@ -222,6 +223,16 @@ export const PRELUDE = String.raw`
   // part's numbers).
   var objs = null;
   var poses = null;
+  // With lazyPoses (QuickJS), a part's place and angle are read from the numbers of the call that is running (F) when the
+  // script reads them, not copied into every part on every call: the copy was the biggest part of a QuickJS refill
+  // (Anvil-nano: 11% fewer instructions over a duel). On V8 the copy is cheap and the getters were not (each part's own
+  // getters gave it its own hidden class: 18% more instructions), so V8 copies. A script sees the same values either way. Each row knows where its numbers start (at, counted from the first part's); a row the
+  // layout dropped keeps what it last read (sx, sy, sa), as the old copied values stayed in a part object a script held.
+  // A script's own write lasts until the next call, as a copied value did (ox, oxAt: the call it was written in).
+  var F = null;
+  var gen = 0;
+  var calls = 0;
+  var BASE = 14;
   var widths = null;
   var shapes = null;
   // The lists for the refill with the parts in the gaps (old indices, in order) taken out: what refillLists would make
@@ -303,6 +314,8 @@ export const PRELUDE = String.raw`
       var r = rows[i];
       objs[i] = r.o;
       poses[i] = r.pos;
+      r.at = BASE + at;
+      r.gen = gen;
       var w = 3 + r.inN.length + r.outN.length;
       widths[i] = w;
       var s = r.shape;
@@ -474,12 +487,49 @@ export const PRELUDE = String.raw`
   function nullsFor(n) {
     return n === 0 ? '[]' : '[' + repeat('null,', n - 1) + 'null]';
   }
+  function num(v) { return v - v === 0 ? v : null; }
+  function readX(r) { return r.oxAt === calls ? r.ox : r.gen !== gen ? r.sx : num(F[r.at]); }
+  function readY(r) { return r.oyAt === calls ? r.oy : r.gen !== gen ? r.sy : num(F[r.at + 1]); }
+  function readA(r) { return r.oaAt === calls ? r.oa : r.gen !== gen ? r.sa : num(F[r.at + 2]); }
+  /** A row the layout drops keeps what it read on the last call it was current in. */
+  function drop(r) {
+    if (!lazyPoses || r.gen !== gen) return;
+    r.sx = readX(r);
+    r.sy = readY(r);
+    r.sa = readA(r);
+    r.gen = -1;
+  }
+  function dropRows(from, to) {
+    for (var j = from; j < to; j++) drop(rows[j]);
+  }
+  /** After parts only went (a patch that closes up in place): each row's numbers start where the shorter list puts them. */
+  function placeRows() {
+    var at = 0;
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      r.at = BASE + at;
+      r.gen = gen;
+      at += widths[i];
+    }
+  }
   /** One part from its layout entry: [id, type, tags, mass, in names, out names], then (M16) rot and on when it has them, and its center [x, y] when it is not 0, 0. */
   function makeRow(l) {
     var inO = parse(zeros(l[4]));
     var outO = parse(zeros(l[5]));
-    var pos = { x: 0, y: 0 };
-    var r = { pos: pos, type: l[1], tags: freeze(l[2]), inN: l[4], inO: inO, outN: l[5], outO: outO, o: null, shape: shapeOf(l[4], l[5]) };
+    var r = { pos: null, type: l[1], tags: freeze(l[2]), inN: l[4], inO: inO, outN: l[5], outO: outO, o: null, shape: shapeOf(l[4], l[5]), at: 0, gen: -1, sx: 0, sy: 0, sa: 0, ox: 0, oxAt: -1, oy: 0, oyAt: -1, oa: 0, oaAt: -1 };
+    var pos = !lazyPoses ? { x: 0, y: 0 } : {
+      get x() { return readX(r); },
+      set x(v) { if (r.gen !== gen) r.sx = v; else { r.ox = v; r.oxAt = calls; } },
+      get y() { return readY(r); },
+      set y(v) { if (r.gen !== gen) r.sy = v; else { r.oy = v; r.oyAt = calls; } },
+    };
+    r.pos = pos;
+    var angle = !lazyPoses ? null : {
+      get: function () { return readA(r); },
+      set: function (v) { if (r.gen !== gen) r.sa = v; else { r.oa = v; r.oaAt = calls; } },
+      enumerable: true,
+      configurable: false,
+    };
     // How it was built turned, the joint that carries it (M16) and where its middle is come after out, and its type's spec last; each
     // only when the host sent it: without them a part is as it was before M16. Always a literal, never a property
     // added later, so a setter a script puts on Object.prototype never sees the part being made.
@@ -498,6 +548,7 @@ export const PRELUDE = String.raw`
         ? { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO }
         : { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, spec: sp };
     }
+    if (angle !== null) defineProperty(o, 'angle', angle);
     if (sp !== undefined) defineProperty(o, 'spec', lock);
     // Only the numbers change from tick to tick: nothing can be replaced, added, or deleted, so the refill always
     // reaches what the script sees and a script's own writes last one tick at most.
@@ -510,6 +561,8 @@ export const PRELUDE = String.raw`
     return r;
   }
   function setLayout(json) {
+    dropRows(0, rows.length);
+    gen++;
     var list = parse(json);
     nulls = nullsFor(list.length);
     rows = parse(nulls);
@@ -557,6 +610,7 @@ export const PRELUDE = String.raw`
     if (p[1] === 2) {
       // Only parts gone: the rest close up in place, last gap first, and so do the lists for the refill.
       if (objs !== null) closeLists(ops);
+      for (var i = 0; i < ops.length; i++) dropRows(ops[i][0], ops[i][1]);
       for (var i = ops.length - 1; i >= 0; i--) {
         var gap = ops[i];
         if (live) for (var j = gap[0]; j < gap[1]; j++) reindex(rows[j], null);
@@ -564,6 +618,10 @@ export const PRELUDE = String.raw`
       }
       rows.length = n;
       nulls = nullsFor(n);
+      // Kept rows stay current (gen unchanged), at the places the shorter list gives them; without the lists they wait
+      // for the refill, as every row does after the other kinds of change.
+      if (objs !== null) placeRows();
+      else gen++;
       return;
     }
     objs = null;
@@ -571,6 +629,7 @@ export const PRELUDE = String.raw`
     live = live && p[1] === 1;
     var text = nullsFor(n);
     var next = parse(text);
+    var kept = new Uint8Array(rows.length);
     var k = 0;
     var seen = 0;
     for (var i = 0; i < ops.length; i++) {
@@ -578,7 +637,7 @@ export const PRELUDE = String.raw`
       if (typeof op[0] === 'number') {
         // Old parts op[0] up to op[1], as they are.
         if (live) for (var j = seen; j < op[0]; j++) reindex(rows[j], null);
-        for (var j = op[0]; j < op[1]; j++) next[k++] = rows[j];
+        for (var j = op[0]; j < op[1]; j++) { next[k++] = rows[j]; kept[j] = 1; }
         seen = op[1];
       } else {
         var r = makeRow(op);
@@ -597,11 +656,15 @@ export const PRELUDE = String.raw`
     }
     if (live) for (var j = seen; j < rows.length; j++) reindex(rows[j], null);
     else index = null;
+    for (var j = 0; j < rows.length; j++) if (kept[j] === 0) drop(rows[j]);
+    gen++;
     rows = next;
     nulls = text;
   }
   function load(buf, extras, cbuf) {
     var f = new F64(buf);
+    F = f;
+    calls++;
     // Every number finite (the usual case), or check each and hand over null as JSON would.
     var ok = f[0] === 1;
     var v;
@@ -626,16 +689,19 @@ export const PRELUDE = String.raw`
       // Every part's place and angle, then the values of the parts that have any. Only the numbers are written, into
       // objects nothing outside this closure holds a setter on, so the order they are written in cannot be seen.
       var base = k;
-      var P = poses;
-      var O = objs;
-      var W = widths;
-      var n = P.length;
-      for (var i = 0; i < n; i++) {
-        var pos = P[i];
-        pos.x = f[k];
-        pos.y = f[k + 1];
-        O[i].angle = f[k + 2];
-        k += W[i];
+      if (!lazyPoses) {
+        // Every part's place and angle (with lazyPoses they are read from f when a script reads them, readX).
+        var P = poses;
+        var O = objs;
+        var W = widths;
+        var n = P.length;
+        for (var i = 0; i < n; i++) {
+          var pos = P[i];
+          pos.x = f[k];
+          pos.y = f[k + 1];
+          O[i].angle = f[k + 2];
+          k += W[i];
+        }
       }
       for (var g = 0; g < shapes.length; g++) {
         var s = shapes[g];
@@ -644,11 +710,13 @@ export const PRELUDE = String.raw`
     } else {
       for (var i = 0; i < rows.length; i++) {
         var r = rows[i];
-        var o = r.o;
-        var pos = r.pos;
-        v = f[k++]; pos.x = v - v === 0 ? v : null;
-        v = f[k++]; pos.y = v - v === 0 ? v : null;
-        v = f[k++]; o.angle = v - v === 0 ? v : null;
+        if (lazyPoses) k += 3;
+        else {
+          var pos = r.pos;
+          v = f[k++]; pos.x = v - v === 0 ? v : null;
+          v = f[k++]; pos.y = v - v === 0 ? v : null;
+          v = f[k++]; r.o.angle = v - v === 0 ? v : null;
+        }
         var names = r.inN;
         var target = r.inO;
         for (var j = 0; j < names.length; j++) { v = f[k++]; target[names[j]] = v - v === 0 ? v : null; }
@@ -710,5 +778,5 @@ export const PRELUDE = String.raw`
     inspect: function () { return seen; },
     hasTick: function () { return typeof globalThis.tick === 'function' ? 'true' : 'false'; }
   };
-})(__seed, __params, typeof __scan === 'function' ? __scan : null, typeof __send === 'function' ? __send : null, __inspect === true, typeof __arena === 'object' ? __arena : null, typeof __repair === 'function' ? __repair : null, typeof __ground === 'object' ? __ground : null)
+})(__seed, __params, typeof __scan === 'function' ? __scan : null, typeof __send === 'function' ? __send : null, __inspect === true, typeof __arena === 'object' ? __arena : null, typeof __repair === 'function' ? __repair : null, typeof __ground === 'object' ? __ground : null, typeof __lazyPoses === 'boolean' && __lazyPoses)
 `;

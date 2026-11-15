@@ -46,6 +46,45 @@ function sameOnBoth(src: string): number {
 }
 
 describe('V8 script host', () => {
+  it('parts read the same on both engines over calls: a held part follows its body, a write lasts one call, a dropped part keeps its last place, a number that is not finite reads null', () => {
+    const part = (id: string, x: number, y: number, angle: number) => ({ id, type: 'frame', tags: [id], pos: { x, y }, angle, mass: 1, in: {}, out: {} });
+    const frames: [number, ScriptInput][] = [
+      [1, { ...input(), frame: 1, parts: [part('a', 1, 2, 0.5), part('b', 3, 4, 0.25)] }],
+      [1, { ...input(), frame: 2, parts: [part('a', 5, 6, 0.75), part('b', 7, 8, 0.125)] }],
+      [2, { ...input(), frame: 3, parts: [part('b', 9, 10, 1)] }],
+      [2, { ...input(), frame: 4, parts: [part('b', Number.NaN, 12, 2)] }],
+      [2, { ...input(), frame: 5, parts: [part('b', 13, 14, 3)] }],
+    ];
+    const src = `var held, heldPos, heldB;
+      function n(v) { return v === null ? -1 : v; }
+      function tick() {
+        if (frame === 1) { held = parts[0]; heldPos = parts[0].pos; heldB = parts[1]; }
+        var last = parts[parts.length - 1];
+        set('t', 'hx' + frame, n(held.pos.x)); set('t', 'hpx' + frame, n(heldPos.x)); set('t', 'ha' + frame, n(held.angle));
+        set('t', 'bx' + frame, n(heldB.pos.x)); set('t', 'y' + frame, n(last.pos.y)); set('t', 'lx' + frame, n(last.pos.x));
+        last.pos.y = 99; last.angle = 7;
+        set('t', 'w' + frame, n(last.pos.y)); set('t', 'wa' + frame, n(last.angle));
+        set('t', 'json' + frame, JSON.stringify(parts).length); set('t', 'keys' + frame, Object.keys(last.pos).length * 10 + Object.keys(last).indexOf('angle'));
+      }`;
+    const run = (host: ScriptHost): Record<string, number> => {
+      const r = host.compile(src, { name: 'held.js', seed: 1 });
+      if (!r.ok) throw new Error(r.error.message);
+      const out: Record<string, number> = {};
+      for (const [id, inp] of frames) {
+        const res = r.instance.tick(inputToFrame(inp, layouts + id));
+        if (!res.ok) throw new Error(res.error.message);
+        for (const w of res.writes) out[w.channel] = w.value;
+      }
+      r.instance.dispose();
+      return out;
+    };
+    const a = run(quick);
+    layouts += 10;
+    expect(run(v8)).toEqual(a);
+    layouts += 10;
+    expect(a).toMatchObject({ hx1: 1, hx2: 5, hpx2: 5, ha2: 0.75, hx3: 5, hpx3: 5, ha3: 0.75, bx2: 7, bx3: 7, y2: 8, w2: 99, wa2: 7, y3: 10, lx4: -1, y4: 12, lx5: 13 });
+  });
+
   it('parts stays a plain array after a script changes Array[Symbol.species], as on QuickJS', () => {
     const src = `class X extends Array {}; var n = 0; function tick() { if (++n === 2) Object.defineProperty(Array, Symbol.species, { get: function () { return X; } }); set('a', 'x' + n, parts instanceof X ? 1 : Array.isArray(parts) ? 2 : 3); }`;
     for (const host of [quick, v8]) {
