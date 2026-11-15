@@ -189,7 +189,7 @@ function plan() {
   const keep = new Set(state.keep);
   const extra = [];
   for (const id of liveParts().keys()) if (!have.has(id) && !keep.has(id)) extra.push(id);
-  return { want, have, conflict, extra, total, key: state.targets.join(',') };
+  return { want, have, conflict, extra, total, key: planKey() };
 }
 
 /** The order to sell the extra parts in, for this phase. */
@@ -440,18 +440,23 @@ function nextForm(e) {
  * of the old form left, or nothing gained for 8 s with most of it there (a cell under the ground or in rubble, one a
  * turret swings through, a part it cannot sell without cutting itself in two).
  */
-function settled(p, want) {
+function settled(p, want, extraOk = 2) {
   if (want !== state.wantWas) {
     state.wantWas = want;
     state.wantAt = time;
   }
   const stalled = time - (state.wantAt ?? time) > 8;
-  return (want <= Math.max(3, 0.04 * p.total) && p.extra.length <= 2) || (stalled && want < 0.25 * p.total && p.extra.length <= 8);
+  return (want <= Math.max(3, 0.04 * p.total) && p.extra.length <= extraOk) || (stalled && want < 0.25 * p.total && p.extra.length <= extraOk + 6);
+}
+
+/** What a plan is for: the targets, the phase and what it keeps. A plan made for anything else is stale. */
+function planKey() {
+  return `${state.targets.join(',')}|${state.phase}|${state.keep.length}|${state.up}`;
 }
 
 /** The last plan, if it was made for the targets there are now. */
 function current() {
-  return state.p && state.p.key === state.targets.join(',') ? state.p : null;
+  return state.p && state.p.key === planKey() ? state.p : null;
 }
 
 /**
@@ -485,7 +490,8 @@ function brain(e) {
     case 'open': {
       // Inside the brick: the dart grows while the inside is sold. Done when the dart is all there.
       const p = current();
-      if (p && settled(p, p.want.length)) {
+      // The rest of the brick is the crack's to sell: only the dart counts here.
+      if (p && settled(p, p.want.length, Infinity)) {
         goPhase('crack', 'dart', 'the dart is grown');
         setTargets(['gunports', 'dart'], []);
       } else if (danger(e)) {
@@ -523,7 +529,7 @@ function brain(e) {
     }
     case 'fight': {
       const p = current();
-      const share = state.formShareKey === state.targets.join(',') ? state.formShare : 1;
+      const share = state.formShareKey === planKey() ? state.formShare : 1;
       if (t > 8 && p && share < hurtShare && (tank() ?? 0) > 300) {
         const cur = state.form;
         if (air) {
@@ -728,17 +734,18 @@ function steer(e) {
   }
   if (state.phase === 'crack') return fly(me.x, me.y + 30, 12, 0.05);
   if (!e) {
-    // Lost it (a jammer, or it ran off to rest): go and look where it was last seen, and on the way it was going.
+    // Lost it (a jammer, or it ran off to rest): go and look where it was last seen, then sweep 400 m either side.
     const f0 = state.foe;
     if (!f0) return fly(me.x, gy + 80, 20, 0.2);
-    const k = Math.min(time - f0.at, 15);
-    const lx = f0.x + f0.vx * k;
-    if (Math.abs(lx - me.x) < 60 && !state.searchSaid) {
-      say('nothing where it was last seen: searching on');
+    const cx = f0.x + f0.vx * Math.min(time - f0.at, 5);
+    state.sweep ??= Math.sign(f0.vx) || 1;
+    const end = cx + state.sweep * 400;
+    if (Math.abs(end - me.x) < 40) state.sweep = -state.sweep;
+    if (!state.searchSaid) {
+      say('lost the enemy: searching where it was last seen');
       state.searchSaid = true;
     }
-    const on = Math.abs(lx - me.x) < 60 ? Math.sign(f0.vx || me.x - lx || 1) * 400 : 0;
-    return fly(lx + on, gy + 120, f.vmax ?? 30, f.lean ?? 0.2);
+    return fly(cx + state.sweep * 400, gy + 120, f.vmax ?? 30, f.lean ?? 0.2);
   }
   state.searchSaid = false;
   let side = Math.sign(me.x - e.x) || 1;
@@ -773,7 +780,7 @@ function steer(e) {
 function pilot(e) {
   const air = FORMS[state.form]?.air === true;
   let flying = false;
-  if (state.phase === 'fight' && air) flying = true;
+  if (state.phase === 'fight' && air && (state.flying || liftRatio() > 1.15)) flying = true;
   if (state.phase === 'morph' && state.flying && air) flying = true;
   if (state.phase === 'morph' && !state.flying && air && liftRatio() > 1.5 && state.p && state.p.want.length < Math.max(5, 0.05 * state.p.total)) flying = true;
   if (state.phase === 'crack' && state.cut && lifted()) flying = true;
