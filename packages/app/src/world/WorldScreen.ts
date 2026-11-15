@@ -40,6 +40,7 @@ import { flipped, loadDeploySettings, nextTeam, saveDeploySettings, teamName, tu
 import { AUTO_KEYS, buildReplay, inArena, type Arena, type ReplayFile, type RobotInput, type ScriptHost } from '@robots/sim-core';
 import { buildReadout, type ReadoutView } from './readout';
 import { buildInspect, type InspectView } from './inspect';
+import { JuiceTotals, juiceBarView, type JuiceBarView } from './juiceBar';
 import { breakNotice } from './breakNotice';
 import { eventNotice, noticeName } from './notices';
 import { farIds, loadFarDistance, outlineEdges, saveFarDistance, teamCounts, teamIds, type Edge, type RobotSpot } from './removal';
@@ -94,6 +95,8 @@ export interface WorldView {
    * changes a hundred times over a full store at most. Absent when no robot is followed or it has no store.
    */
   energy?: { name: string; percent: number; capacity: number; driving: boolean; heat?: number };
+  /** The followed robot's juice bar, beside its energy (`juiceBar.ts`). */
+  juice?: JuiceBarView;
   /**
    * The robot the camera follows, any robot: where it is, how fast, its energy, team and parts, for the left panel.
    * Made with the readout, a few times a second.
@@ -148,6 +151,8 @@ export class WorldScreen {
   private readonly shells = new ShellsView();
   private readonly beams = new BeamsView();
   private readonly repairs = new RepairSparks();
+  /** Each robot's juice when first seen: its juice bar's full length. */
+  private readonly juiceTotals = new JuiceTotals();
   private readonly bolts = new BoltsView();
   /** M14: screen pixels the camera shakes by, dying away (a laser blowing up on screen). */
   private shake = 0;
@@ -360,6 +365,7 @@ export class WorldScreen {
     this.effects.clear();
     this.beams.clear();
     this.repairs.clear();
+    this.juiceTotals.clear();
     this.bolts.clear();
     this.sound.clear();
     this.keys.clear();
@@ -1309,6 +1315,14 @@ export class WorldScreen {
     const fe = focus ? this.world.energy(focus.id) : undefined;
     const fx = focus ? this.world.reactors(focus.id) : undefined;
     if (focus && fe) view.energy = { name: focus.name, percent: fe.capacity > 0 ? Math.ceil((100 * fe.stored) / fe.capacity) : 0, capacity: fe.capacity, driving: focus.id === controlled?.id, ...(fx ? { heat: Math.round(100 * fx.heat) } : {}) };
+    // Every robot's starting juice is taken the first time it is seen, followed or not, so a robot followed late still
+    // shows what it lost before. Reading it is a pass over its parts: cheap next to drawing them.
+    for (const r of this.world.robots) {
+      const j = this.world.juice(r.id);
+      if (!j) continue;
+      const total = this.juiceTotals.total(r.id, j);
+      if (r.id === focus?.id) view.juice = juiceBarView(j, total);
+    }
     for (; this.eventCursor < this.world.events.length; this.eventCursor++) {
       const ev = this.world.events[this.eventCursor];
       const who = this.world.robots.find((r) => r.id === ev?.robot);

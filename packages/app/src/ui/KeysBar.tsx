@@ -22,10 +22,11 @@ function label(key: string): string {
 export function KeysBar({ store, actions }: { store: Store<AppState>; actions: KeysBarActions }) {
   const c = useStore(store, (s) => s.world?.controlled);
   const e = useStore(store, (s) => s.world?.energy);
+  const j = useStore(store, (s) => s.world?.juice);
   const unlimited = useStore(store, (s) => s.world?.unlimitedEnergy ?? false);
   const keys = c?.keys ?? [];
   const scriptKeys = c?.scriptKeys ?? [];
-  if (keys.length === 0 && scriptKeys.length === 0 && !e) return null;
+  if (keys.length === 0 && scriptKeys.length === 0 && !e && !j) return null;
   const name = c?.name ?? e?.name ?? '';
   const press = (key: string) => ({
     onPointerDown: (ev: PointerEvent) => {
@@ -57,6 +58,16 @@ export function KeysBar({ store, actions }: { store: Store<AppState>; actions: K
               <div class="heat-fill" style={{ width: `${e.heat}%` }} />
             </div>
           )}
+        </div>
+      )}
+      {j && (
+        <div class="juice" title={`juice: ${j.onRobot} on the robot (blue), ${j.inTank} in the tank (green), ${Math.max(0, j.total - j.onRobot - j.inTank)} lost, of ${j.total} at the start`}>
+          <span class="h">Juice</span>
+          <div class="juice-track">
+            <div class="juice-robot" style={{ width: `${j.robot / 10}%` }} />
+            <div class="juice-tank" style={{ width: `${j.tank / 10}%` }} />
+          </div>
+          <span class="energy-text">{Math.round((j.robot + j.tank) / 10)}%</span>
         </div>
       )}
       {keys.map((k) => (
