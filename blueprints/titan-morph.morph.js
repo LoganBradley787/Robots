@@ -17,7 +17,7 @@
 //   the enemy's rams. A ground form never lifts. The turret scripts (lasers, cannon) aim and fire by themselves.
 // - Everything goes by its own cells (`own()`, `module()`), so it works flipped.
 
-const dwell = param('dwell', 75, { min: 10, max: 600 }); // s a form stands before it may change for the fight
+const dwell = param('dwell', 45, { min: 10, max: 600 }); // s a form stands before it may change for the fight
 const hurtShare = param('hurtShare', 0.55, { min: 0.1, max: 1 }); // a form under this share of its parts goes to the cocoon
 const quiet = param('quiet', 5, { min: 0, max: 60 }); // s a cell that lost a part waits before it is made again
 const reserve = param('reserve', 600, { min: 0, max: 10000 }); // juice kept in the tank for a cocoon, once it fights
@@ -412,22 +412,24 @@ function goPhase(phase, form, why) {
   state.form = form;
 }
 
-/** The form to be next, from the fight. */
+/**
+ * The form to be next, from the fight: short of juice, the dart (it costs least); a close enemy meets the tank's
+ * cannons; a far one the carrier's missiles; a flier gets the fortress's cannons from under it; a fortress that stood
+ * its time flies off again as the dart.
+ */
 function nextForm(e) {
-  const far = !e || Math.hypot(e.x - self.pos.x, e.y - self.pos.y) > 550;
+  const d = e ? Math.hypot(e.x - self.pos.x, e.y - self.pos.y) : 1e9;
   const flies = e && e.y - groundY() > 25;
-  const been = state.been;
+  if ((tank() ?? 0) < 1500) return 'dart';
   switch (state.form) {
     case 'dart':
-      return far && !been.carrier ? 'carrier' : 'tank';
+      return d < 250 ? 'tank' : 'carrier';
     case 'carrier':
-      return 'tank';
+      return flies ? 'fortress' : 'tank';
     case 'tank':
-      return flies ? 'fortress' : 'dart';
-    case 'fortress':
-      return 'dart';
+      return flies ? 'fortress' : 'carrier';
     default:
-      return far ? 'carrier' : 'tank';
+      return 'dart';
   }
 }
 
@@ -729,7 +731,10 @@ function steer(e) {
     if (Math.hypot(mx, my) < 70) {
       ty = ry >= 0 || me.y - gy < 60 ? me.y + 90 : me.y - 60;
       tx = me.x + side * 120;
-      if (!state.dodging) say(`dodging a ram (passes ${Math.round(Math.hypot(mx, my))} m off in ${tc.toFixed(1)} s)`);
+      if (!state.dodging && time - (state.dodgeSaid ?? -9) > 5) {
+        say(`dodging a ram (passes ${Math.round(Math.hypot(mx, my))} m off in ${tc.toFixed(1)} s)`);
+        state.dodgeSaid = time;
+      }
       state.dodging = true;
     } else state.dodging = false;
   } else state.dodging = false;
@@ -744,7 +749,9 @@ function pilot(e) {
   if (state.phase === 'morph' && state.flying && air) flying = true;
   if (state.phase === 'morph' && !state.flying && air && liftRatio() > 1.5 && state.p && state.p.want.length < Math.max(5, 0.05 * state.p.total)) flying = true;
   if (state.phase === 'crack' && state.cut && lifted()) flying = true;
-  if (state.phase === 'land') flying = !landed();
+  // A landing that drags on (shoved about, or hanging over the enemy) ends in a drop from low down: a frame keel
+  // takes a fall of about 25 m.
+  if (state.phase === 'land') flying = !landed() && !(time - state.since > 20 && clearance() < 20);
   // Out of energy it lands, and waits for a fifth of its store before it lifts again.
   const share = self.energy.capacity > 0 ? self.energy.stored / self.energy.capacity : 1;
   if (share < 0.02) state.drained = true;

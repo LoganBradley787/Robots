@@ -167,21 +167,21 @@
   },
   "tank": {
    "grid": [
-    ". . . . . . = = . . . . . . . . . . . . . . . . . . . = = . . . . . .",
-    ". . . . . . = = . . . . . . . . . . . . . . . . . . . = = . . . . . .",
-    ". . . . . . = = . . . . . = . . . . . . . = . . . . . = = . . . . . .",
-    ". . . . . . c1 = . . . . . z1 . . . . . . . z2 . . . . . c2 = . . . . . .",
-    ". . . . . . R1 . . . . . . r1 . . . . . . . r2 . . . . . R2 . . . . . . .",
-    ". A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A .",
-    ". A Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z A .",
-    ". A u u u F u u u u u F u u u u u F u u u u u F u u u u u F u u u A .",
-    "p A Y F F Y F F Y F F Y F F Y A A A A A Y F F Y F F Y F F Y F F Y A q",
-    "p A u u u F u u u u u F u u u A Z O Z A u u u F u u u u u F u u u A q",
-    "p A k Z Z k Z Z k Z Z k Z Z k A Z C Z A k Z Z k Z Z k Z Z k Z Z k A q",
-    "p A u u u F u u u u u F u u u A Z Z Z A u u u F u u u u u F u u u A q",
-    "p A Y F F Y F F Y F F Y F F Y A A A A A Y F F Y F F Y F F Y F F Y A q",
-    "p A u u u F u u u u u F u u u u u F u u u u u F u u u u u F u u u A q",
-    ". F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F ."
+    ". . . . . . = = . . . . . . . . . . . . = = . . . . . . . . . . . . . = = . . . . . .",
+    ". . . . . . = = . . . . . . . . . . . . = = . . . . . . . . . . . . . = = . . . . . .",
+    ". . . . . . = = . . . . . = . . . . . . = = . . . . . . . = . . . . . = = . . . . . .",
+    ". . . . . . c1 = . . . . . z1 . . . . . . c3 = . . . . . . . z2 . . . . . c2 = . . . . . .",
+    ". . . . . . R1 . . . . . . r1 . . . . . . R3 . . . . . . . . r2 . . . . . R2 . . . . . . .",
+    ". A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A .",
+    ". A Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z A .",
+    ". A u F u u u u u F u u u u u F u u u u u F u u u u u F u u u u u F u u u u u F u A .",
+    "p A F Y F F Y F F Y F F Y F F Y F F Y A A A A A Y F F Y F F Y F F Y F F Y F F Y F A q",
+    "p A u F u u u u u F u u u u u F u u u A Z O Z A u u u F u u u u u F u u u u u F u A q",
+    "p A Z k Z Z k Z Z k Z Z k Z Z k Z Z k A Z C Z A k Z Z k Z Z k Z Z k Z Z k Z Z k Z A q",
+    "p A u F u u u u u F u u u u u F u u u A Z Z Z A u u u F u u u u u F u u u u u F u A q",
+    "p A F Y F F Y F F Y F F Y F F Y F F Y A A A A A Y F F Y F F Y F F Y F F Y F F Y F A q",
+    "p A u F u u u u u F u u u u u F u u u u u F u u u u u F u u u u u F u u u u u F u A q",
+    ". F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F ."
    ],
    "legend": {
     "C": {
@@ -249,6 +249,21 @@
      "rot": 0,
      "tags": [
       "tc1.cannon"
+     ]
+    },
+    "R3": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "tc3.rot"
+     ],
+     "auto": false
+    },
+    "c3": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "tc3.cannon"
      ]
     },
     "R2": {
@@ -416,25 +431,25 @@
   },
   "fortress": {
    "grid": [
-    ". . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . .",
-    ". . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . .",
-    ". . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . .",
-    ". . . . . . . . . . . . . . . = = . . . . c7 = . . . = = . . . . . . . . . . . . . . .",
-    ". . . . . . . . . . . . . . . = = . . . . R7 . . . . = = . . . . . . . . . . . . . . .",
-    ". . . . . . . . . . . . . . . = = . A A A A A A A . = = . . . . . . . . . . . . . . .",
-    ". . . . . . . . . . . . . . . c5 = . A Z Z Z Z Z A . c6 = . . . . . . . . . . . . . . .",
-    ". . . = = . . . = = . . . . . R5 . . A Z Z Z Z Z A . R6 . . . . . . = = . . . = = . . .",
-    ". . . = = . . . = = . . . A A A A A A A A A A A A A A A A A . . . = = . . . = = . . .",
-    ". = . = = . . . = = . . . A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A . . . = = . . . = = . = .",
-    ". z1 . c1 = . . . c2 = . . . A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A . . . c3 = . . . c4 = . z2 .",
-    ". r1 . R1 . . . . R2 . . . . A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A . . . R3 . . . . R4 . . r2 .",
-    "A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A",
-    "A Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z A Z O Z A k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z A",
-    "A k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z A Z C Z A Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k A",
-    "A Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k A Z Z Z A Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z A",
-    "A Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z A A A A A Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z A",
-    "A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A",
-    "F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F"
+    ". . . . . . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . = = . . . . c7 = . . . = = . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . = = . . . . R7 . . . . = = . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . = = . A A A A A A A . = = . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . c5 = . A Z Z Z Z Z A . c6 = . . . . . . . . . . . . . . . . . . .",
+    ". . . = = . . . = = . . . = = . . . . R5 . . A Z Z Z Z Z A . R6 . . . . . = = . . . = = . . . = = . . .",
+    ". . . = = . . . = = . . . = = . . A A A A A A A A A A A A A A A A A . . = = . . . = = . . . = = . . .",
+    ". = . = = . . . = = . . . = = . . A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A . . = = . . . = = . . . = = . = .",
+    ". z1 . c1 = . . . c2 = . . . c8 = . . A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A . . c9 = . . . c3 = . . . c4 = . z2 .",
+    ". r1 . R1 . . . . R2 . . . . R8 . . . A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A . . R9 . . . . R3 . . . . R4 . . r2 .",
+    "A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A",
+    "A Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z A Z O Z A k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z A",
+    "A k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z A Z C Z A Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k A",
+    "A Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k A Z Z Z A Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z A",
+    "A Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z A A A A A Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z A",
+    "A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A",
+    "F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F"
    ],
    "legend": {
     "C": {
@@ -486,6 +501,36 @@
      "rot": 0,
      "tags": [
       "fc2.cannon"
+     ]
+    },
+    "R8": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "fc8.rot"
+     ],
+     "auto": false
+    },
+    "c8": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "fc8.cannon"
+     ]
+    },
+    "R9": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "fc9.rot"
+     ],
+     "auto": false
+    },
+    "c9": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "fc9.cannon"
      ]
     },
     "R3": {

@@ -175,7 +175,7 @@ function dart() {
 function tank() {
   const f = new Form('tank');
   f.tag = 't';
-  const W = 16;
+  const W = 20;
   f.fill(-W, W, -4, 'F');
   // Walls of armor up both ends, an armor roof, and the pushers outside the walls.
   for (let y = -3; y <= 5; y++) {
@@ -199,10 +199,11 @@ function tank() {
     f.put(x, -3, x % 6 === 0 ? 'F' : 'u');
   }
   f.heart();
-  f.cannon(-11, 6, 1);
-  f.cannon(10, 6, 2);
-  f.laser(-4, 6, 1);
-  f.laser(4, 6, 2);
+  f.cannon(-15, 6, 1);
+  f.cannon(-1, 6, 3);
+  f.cannon(14, 6, 2);
+  f.laser(-8, 6, 1);
+  f.laser(8, 6, 2);
   return f;
 }
 
@@ -234,7 +235,7 @@ function carrier() {
 function fortress() {
   const f = new Form('fortress');
   f.tag = 'f';
-  const W = 21;
+  const W = 25;
   f.fill(-W, W, -4, 'F');
   for (let y = -3; y <= 1; y++) {
     f.put(-W, y, 'A');
@@ -247,15 +248,17 @@ function fortress() {
   for (let y = 3; y <= 6; y++) for (let x = -8; x <= 8; x++) f.put(x, y, Math.abs(x) === 8 || y === 6 ? 'A' : 'Z');
   // Tier 3: a smaller block on top.
   for (let y = 7; y <= 9; y++) for (let x = -3; x <= 3; x++) f.put(x, y, Math.abs(x) === 3 || y === 9 ? 'A' : 'Z');
-  f.cannon(-18, 3, 1);
-  f.cannon(-13, 3, 2);
-  f.cannon(12, 3, 3);
-  f.cannon(17, 3, 4);
+  f.cannon(-22, 3, 1);
+  f.cannon(-17, 3, 2);
+  f.cannon(-12, 3, 8);
+  f.cannon(11, 3, 9);
+  f.cannon(16, 3, 3);
+  f.cannon(21, 3, 4);
   f.cannon(-6, 7, 5);
   f.cannon(5, 7, 6);
   f.cannon(0, 10, 7);
-  f.laser(-20, 3, 1);
-  f.laser(20, 3, 2);
+  f.laser(-24, 3, 1);
+  f.laser(24, 3, 2);
   return f;
 }
 
