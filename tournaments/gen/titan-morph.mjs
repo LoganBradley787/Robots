@@ -1,0 +1,353 @@
+// titan-morph (Logan's design, 2026-11-15): a brick that sells itself from the inside out and grows fighting forms,
+// then changes form through the fight. Run from anywhere: node tournaments/gen/titan-morph.mjs
+// Writes blueprints/titan-morph.json. The scripts are written by hand: titan-morph.morph.js (the brain and the pilot),
+// titan-morph.lasers.js and titan-morph.cannon.js (copies of Anvil-nano's turret scripts), and
+// titan-morph.missile-up.guide.js (the fab drone's missile guide, for the carrier's bays).
+//
+// Every form is a module anchored on the core, so module(name, coreCell) puts it round the core wherever the core is
+// in the grid. Rules every form keeps, so one form can be grown out of another on the ground:
+// - the core is at (0, 0) and the heart round it is the same in every form (radar over the core, dense batteries
+//   round it), so the heart is never rebuilt;
+// - the bottom row is y -4 and is a keel of frames, so a form landed on the ground can be swapped for another without
+//   anything having to go under the ground;
+// - lift boosters (tag `lift`) hang under a body row, pushers (`pushr`, `pushl`) stand at the ends.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const out = path.resolve(here, '../../blueprints');
+const NAME = 'titan-morph';
+
+const MASS = { core: 2, radar: 1, densebattery: 3, armorplate: 20, frame: 1, smallreactor: 20, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 4, heavyrotator: 6, cannon: 40, fabbay: 13 };
+const JUICE = { core: 50, radar: 5, densebattery: 3, armorplate: 5, frame: 1, smallreactor: 30, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 20, heavyrotator: 6, cannon: 30, fabbay: 100 };
+
+/** Tokens every form shares. */
+const BASE = {
+  C: { part: 'core' },
+  O: { part: 'radar', tags: ['radar'] },
+  Z: { part: 'densebattery' },
+  A: { part: 'armorplate' },
+  F: { part: 'frame' },
+  k: { part: 'smallreactor' },
+  Y: { part: 'heavygyro', tags: ['gyro'], auto: false },
+  u: { part: 'booster', rot: 0, tags: ['lift'], auto: false },
+  p: { part: 'booster', rot: 270, tags: ['pushr'], auto: false },
+  q: { part: 'booster', rot: 90, tags: ['pushl'], auto: false },
+};
+
+/** A form being drawn: cells by "x,y", tokens and the legend they need. */
+class Form {
+  constructor(name) {
+    this.name = name;
+    this.cells = new Map();
+    this.legend = { ...BASE };
+  }
+  put(x, y, token) {
+    this.cells.set(`${x},${y}`, token);
+  }
+  get(x, y) {
+    return this.cells.get(`${x},${y}`);
+  }
+  /** A row of tokens from x0 on, one per cell; '.' leaves a cell as it is. */
+  row(x0, y, tokens) {
+    tokens.trim().split(/\s+/).forEach((t, i) => {
+      if (t !== '.') this.put(x0 + i, y, t);
+    });
+  }
+  fill(x0, x1, y, token) {
+    for (let x = x0; x <= x1; x++) this.put(x, y, token);
+  }
+  /** The heart: radar over the core, dense batteries round it, a ring of armor round them. The same in every form. */
+  heart() {
+    this.row(-2, 2, 'A A A A A');
+    this.row(-2, 1, 'A Z O Z A');
+    this.row(-2, 0, 'A Z C Z A');
+    this.row(-2, -1, 'A Z Z Z A');
+    this.row(-2, -2, 'A A A A A');
+  }
+  /** A laser turret pointing up, its rotator at (x, y). */
+  laser(x, y, id) {
+    const r = `r${id}`;
+    const z = `z${id}`;
+    this.legend[r] = { part: 'rotator', rot: 0, tags: [`${this.tag}l${id}.rot`], auto: false };
+    this.legend[z] = { part: 'laser', rot: 0, tags: [`${this.tag}l${id}.laser`] };
+    this.put(x, y, r);
+    this.put(x, y + 1, z);
+    this.put(x, y + 2, '=');
+  }
+  /** A cannon turret pointing up, its heavy rotator at (x, y); the cannon takes x and x + 1, y + 1 to y + 4. */
+  cannon(x, y, id) {
+    const r = `R${id}`;
+    const c = `c${id}`;
+    this.legend[r] = { part: 'heavyrotator', rot: 0, tags: [`${this.tag}c${id}.rot`], auto: false };
+    this.legend[c] = { part: 'cannon', rot: 0, tags: [`${this.tag}c${id}.cannon`] };
+    this.put(x, y, r);
+    this.put(x, y + 1, c);
+    this.put(x + 1, y + 1, '=');
+    for (let k = 2; k <= 4; k++) {
+      this.put(x, y + k, '=');
+      this.put(x + 1, y + k, '=');
+    }
+  }
+  /** A fabricator bay making missile-up, its floor's middle at (x, y): walls x - 1 and x + 1 up to y + 5, hollow between. */
+  bay(x, y, scope) {
+    const b = `b${scope}`;
+    this.legend[b] = { part: 'fabbay', rot: 0, tags: ['bay', scope], makes: 'missile-up' };
+    this.put(x, y, b);
+    this.put(x - 1, y, '=');
+    this.put(x + 1, y, '=');
+    for (let k = 1; k <= 5; k++) {
+      this.put(x - 1, y + k, '=');
+      this.put(x + 1, y + k, '=');
+    }
+  }
+  bounds() {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const k of this.cells.keys()) {
+      const [x, y] = k.split(',').map(Number);
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    return { x0, x1, y0, y1 };
+  }
+  grid() {
+    const { x0, x1, y0, y1 } = this.bounds();
+    const rows = [];
+    for (let y = y1; y >= y0; y--) {
+      const row = [];
+      for (let x = x0; x <= x1; x++) row.push(this.get(x, y) ?? '.');
+      rows.push(row.join(' '));
+    }
+    return rows;
+  }
+  /** Only the legend entries the grid uses. */
+  usedLegend() {
+    const used = new Set(this.cells.values());
+    return Object.fromEntries(Object.entries(this.legend).filter(([t]) => used.has(t)));
+  }
+  module() {
+    return { grid: this.grid(), legend: this.usedLegend() };
+  }
+  /** Mass, juice, lift and parts, for the summary this prints. */
+  stats() {
+    let mass = 0, juice = 0, parts = 0, lift = 0, push = 0;
+    for (const t of this.cells.values()) {
+      if (t === '=') continue;
+      const e = this.legend[t];
+      if (!e) throw new Error(`${this.name}: no legend for ${t}`);
+      mass += MASS[e.part];
+      juice += JUICE[e.part];
+      parts++;
+      if (e.part === 'booster' && (e.tags ?? []).includes('lift')) lift += 400;
+      if (e.part === 'booster' && (e.tags ?? []).includes('pushr')) push += 400;
+    }
+    return { parts, mass: Math.round(mass), juice: Math.round(juice), tw: +(lift / (mass * 9.81)).toFixed(2), sideG: +(push / (mass * 9.81)).toFixed(2) };
+  }
+}
+
+/** The keel (frames along y -4) and a lift row at y -3 hanging under the body, with frame struts every `every` cells. */
+function keelAndLift(f, x0, x1, every = 5) {
+  f.fill(x0, x1, -4, 'F');
+  for (let x = x0 + 1; x <= x1 - 1; x++) f.put(x, -3, (x - x0) % every === 0 ? 'F' : 'u');
+  f.put(x0, -3, 'p');
+  f.put(x1, -3, 'q');
+}
+
+// The dart: light and fast, two laser turrets on top, most of its juice left in the tank.
+function dart() {
+  const f = new Form('dart');
+  f.tag = 'd';
+  keelAndLift(f, -10, 10);
+  f.row(-10, -2, 'p F k Z Y Z Z Z A A A A A Z Z Z Y Z k F q');
+  f.row(-10, -1, 'p u u u u u F u . . . . . u F u u u u u q');
+  f.row(-10, 0, 'p F k k k F Y F . . . . . F Y F k k k F q');
+  f.heart();
+  f.laser(-7, 1, 1);
+  f.laser(7, 1, 2);
+  return f;
+}
+
+// The tank: a wide armored flier, two cannon turrets and two laser turrets on an armor roof.
+function tank() {
+  const f = new Form('tank');
+  f.tag = 't';
+  const W = 16;
+  f.fill(-W, W, -4, 'F');
+  // Walls of armor up both ends, an armor roof, and the pushers outside the walls.
+  for (let y = -3; y <= 5; y++) {
+    f.put(-W, y, 'A');
+    f.put(W, y, 'A');
+  }
+  f.fill(-W, W, 5, 'A');
+  for (let y = -3; y <= 2; y++) {
+    f.put(-W - 1, y, 'p');
+    f.put(W + 1, y, 'q');
+  }
+  // Inside: body rows with lift hanging under each.
+  for (let x = -W + 1; x <= W - 1; x++) {
+    f.put(x, 4, x % 4 === 0 ? 'k' : 'Z');
+    f.put(x, 3, x % 6 === 0 ? 'F' : 'u');
+    f.put(x, 2, x % 3 === 0 ? 'Y' : 'F');
+    f.put(x, 1, x % 6 === 0 ? 'F' : 'u');
+    f.put(x, 0, x % 3 === 0 ? 'k' : 'Z');
+    f.put(x, -1, x % 6 === 0 ? 'F' : 'u');
+    f.put(x, -2, x % 3 === 0 ? 'Y' : 'F');
+    f.put(x, -3, x % 6 === 0 ? 'F' : 'u');
+  }
+  f.heart();
+  f.cannon(-11, 6, 1);
+  f.cannon(10, 6, 2);
+  f.laser(-4, 6, 1);
+  f.laser(4, 6, 2);
+  return f;
+}
+
+// The carrier: a flat deck with five fabricator bays standing on it, each making missile-up.
+function carrier() {
+  const f = new Form('carrier');
+  f.tag = 'm';
+  const W = 14;
+  keelAndLift(f, -W, W);
+  for (let x = -W + 1; x <= W - 1; x++) {
+    f.put(x, -2, x % 3 === 0 ? 'Y' : x % 4 === 0 ? 'k' : 'Z');
+    f.put(x, -1, x % 5 === 0 ? 'F' : 'u');
+    f.put(x, 0, x % 4 === 0 ? 'k' : 'F');
+    f.put(x, 1, x % 5 === 0 ? 'F' : 'u');
+    f.put(x, 2, 'F');
+  }
+  for (let y = -2; y <= 2; y++) {
+    f.put(-W, y, 'p');
+    f.put(W, y, 'q');
+  }
+  f.heart();
+  // The heart's top row is y 1: the deck over it carries the middle bay.
+  f.put(0, 2, 'F');
+  ['mba', 'mbb', 'mbc', 'mbd', 'mbe'].forEach((s, i) => f.bay(-10 + 5 * i, 3, s));
+  return f;
+}
+
+// The fortress: a wide armored base on the ground, cannon turrets on three tiers in a triangle, lasers on its ends.
+function fortress() {
+  const f = new Form('fortress');
+  f.tag = 'f';
+  const W = 21;
+  f.fill(-W, W, -4, 'F');
+  for (let y = -3; y <= 1; y++) {
+    f.put(-W, y, 'A');
+    f.put(W, y, 'A');
+    for (let x = -W + 1; x <= W - 1; x++) f.put(x, y, y === -3 ? 'A' : (x + y) % 4 === 0 ? 'k' : 'Z');
+  }
+  f.fill(-W, W, 2, 'A');
+  f.heart();
+  // Tier 2: a block in the middle, armor outside, batteries in.
+  for (let y = 3; y <= 6; y++) for (let x = -8; x <= 8; x++) f.put(x, y, Math.abs(x) === 8 || y === 6 ? 'A' : 'Z');
+  // Tier 3: a smaller block on top.
+  for (let y = 7; y <= 9; y++) for (let x = -3; x <= 3; x++) f.put(x, y, Math.abs(x) === 3 || y === 9 ? 'A' : 'Z');
+  f.cannon(-18, 3, 1);
+  f.cannon(-13, 3, 2);
+  f.cannon(12, 3, 3);
+  f.cannon(17, 3, 4);
+  f.cannon(-6, 7, 5);
+  f.cannon(5, 7, 6);
+  f.cannon(0, 10, 7);
+  f.laser(-20, 3, 1);
+  f.laser(20, 3, 2);
+  return f;
+}
+
+// The cocoon: an armor box round the dart's cells, open at the bottom (the ground is its floor), held on by its
+// lowest cells beside the dart's keel. The next form grows inside it; then its roof is sold and it cracks open.
+function cocoon() {
+  const f = new Form('cocoon');
+  f.tag = 'k';
+  const d = dart().bounds();
+  for (let y = d.y0; y <= d.y1 + 3; y++) {
+    for (const x of [d.x0 - 2, d.x0 - 1, d.x1 + 1, d.x1 + 2]) f.put(x, y, 'A');
+  }
+  for (const y of [d.y1 + 2, d.y1 + 3]) f.fill(d.x0 - 2, d.x1 + 2, y, 'A');
+  return f;
+}
+
+// The brick: a core, batteries round it, an inner store of small reactors, an outer shell of heavy armor plates two
+// thick. Inside is room for the dart (the first form), which sits on the floor with the core four rows up.
+function brick() {
+  const X = 14;
+  const Y0 = -6;
+  const Y1 = 20;
+  const inner = [];
+  const cells = new Map();
+  for (let y = Y0; y <= Y1; y++) {
+    for (let x = -X; x <= X; x++) {
+      const shell = Math.abs(x) >= X - 1 || y <= Y0 + 1 || y >= Y1 - 1;
+      if (shell) cells.set(`${x},${y}`, 'A');
+      else if (x === 0 && y === 0) cells.set(`${x},${y}`, 'C');
+      else if (Math.abs(x) <= 2 && Math.abs(y) <= 2) cells.set(`${x},${y}`, 'Z');
+      else inner.push({ x, y, d: Math.hypot(x, y * 1.15) });
+    }
+  }
+  inner.sort((a, b) => a.d - b.d || a.y - b.y || a.x - b.x);
+  const REACTORS = 266;
+  inner.forEach((c, i) => cells.set(`${c.x},${c.y}`, i < REACTORS ? 'k' : 'Z'));
+  // The radar sits over the core in the brick too (it is the heart's). The battery right of the core is tagged `east`,
+  // so the script can tell whether it was deployed flipped (tags do not flip).
+  cells.set('0,1', 'O');
+  cells.set('1,0', 'Ze');
+  const grid = [];
+  for (let y = Y1; y >= Y0; y--) {
+    const row = [];
+    for (let x = -X; x <= X; x++) row.push(cells.get(`${x},${y}`));
+    grid.push(row.join(' '));
+  }
+  let juice = 0, mass = 0, parts = 0;
+  const part = { A: 'armorplate', C: 'core', Z: 'densebattery', Ze: 'densebattery', k: 'smallreactor', O: 'radar' };
+  for (const t of cells.values()) {
+    juice += JUICE[part[t]];
+    mass += MASS[part[t]];
+    parts++;
+  }
+  return { grid, stats: { parts, juice: Math.round(juice), mass: Math.round(mass) } };
+}
+
+const forms = [dart(), tank(), carrier(), fortress(), cocoon()];
+
+/**
+ * Where a module without a core sits from the core: module() anchors such a module on its first part in reading order
+ * (top row first, left to right), so the morph script is told that part's cell, as params `<name>X` and `<name>Y`.
+ */
+function anchorOf(f) {
+  const { x0, x1, y0, y1 } = f.bounds();
+  for (let y = y1; y >= y0; y--) for (let x = x0; x <= x1; x++) {
+    const t = f.get(x, y);
+    if (t !== undefined && t !== '=' && t !== '.') return { x, y };
+  }
+  return { x: 0, y: 0 };
+}
+const anchors = {};
+for (const f of forms) {
+  if ([...f.cells.values()].includes('C')) continue;
+  const a = anchorOf(f);
+  anchors[`${f.name}X`] = a.x;
+  anchors[`${f.name}Y`] = a.y;
+}
+const b = brick();
+const fab = JSON.parse(fs.readFileSync(path.join(out, 'fab-drone.json'), 'utf8'));
+const missile = JSON.parse(JSON.stringify(fab.recipes['missile-up']));
+for (const s of missile.scripts) s.source.file = `${NAME}.missile-up.${s.id}.js`;
+
+const bp = {
+  format: 1,
+  name: NAME,
+  kind: 'robot',
+  grid: b.grid,
+  legend: { k: BASE.k, O: BASE.O, Ze: { part: 'densebattery', tags: ['east'] } },
+  autoControls: false,
+  scripts: [
+    { id: 'morph', params: anchors, source: { file: `${NAME}.morph.js` } },
+    { id: 'lasers', source: { file: `${NAME}.lasers.js` } },
+  ],
+  modules: Object.fromEntries(forms.map((f) => [f.name, f.module()])),
+  recipes: { 'missile-up': missile },
+};
+fs.writeFileSync(path.join(out, `${NAME}.json`), `${JSON.stringify(bp, null, 1)}\n`);
+console.log(`brick: ${b.stats.parts} parts, ${b.stats.juice} juice, ${b.stats.mass} kg`);
+for (const f of forms) console.log(`${f.name}: ${JSON.stringify(f.stats())} bounds ${JSON.stringify(f.bounds())}`);

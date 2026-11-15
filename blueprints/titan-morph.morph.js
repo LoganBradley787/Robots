@@ -1,0 +1,906 @@
+// titan-morph: a brick that turns into one fighting robot after another (Logan's design, 2026-11-15).
+// - The brick: a core, batteries, an inner store of small reactors and a shell of armor plates. It sells itself from
+//   the inside out, reactors first, and grows the dart inside the hollow; the brick's floor holds the dart up while the
+//   rest is sold. Then it sells the roof over the dart and the rest of the shell, and flies out. Hit hard while still
+//   inside, it stops selling, opens the roof, cuts what holds it to the shell and leaves the shell behind.
+// - Forms are the blueprint's modules, anchored on the core: `dart` (light and fast, two lasers), `tank` (an armored
+//   flier, two cannons and two lasers), `carrier` (five fabricator bays making missiles), `fortress` (a ground base,
+//   seven cannons on three tiers, two lasers) and `cocoon` (an armor box round the dart). A change of form is one
+//   list: what the next form has that the robot lacks is made, what it has that the form lacks is sold. Air to air
+//   forms change in the air; a ground form lands first. Badly hurt, it lands, wraps itself in the cocoon, grows a new
+//   dart inside and cracks out: the same move as the opening.
+// - Which form comes next goes by the fight: how far the enemy is, whether it flies, how hurt this form is, and how
+//   long the form has stood. Every form keeps its keel (frames along its bottom row) and its heart (radar, batteries
+//   round the core), so any form can grow out of any other on the ground.
+// - The pilot flies whatever form it has: it finds its lift (tag `lift`), pushers (`pushr`, `pushl`) and gyros
+//   (`gyro`) in its parts, holds itself level with gyros and the lift's spread, leans to move, and keeps away from
+//   the enemy's rams. A ground form never lifts. The turret scripts (lasers, cannon) aim and fire by themselves.
+// - Everything goes by its own cells (`own()`, `module()`), so it works flipped.
+
+const dwell = param('dwell', 75, { min: 10, max: 600 }); // s a form stands before it may change for the fight
+const hurtShare = param('hurtShare', 0.55, { min: 0.1, max: 1 }); // a form under this share of its parts goes to the cocoon
+const quiet = param('quiet', 5, { min: 0, max: 60 }); // s a cell that lost a part waits before it is made again
+const reserve = param('reserve', 600, { min: 0, max: 10000 }); // juice kept in the tank for a cocoon, once it fights
+const healAt = param('healAt', 0.7, { min: 0, max: 1 }); // parts under this share of health are healed in a fight
+const verbose = param('verbose', 1, { min: 0, max: 2 }); // 1: logs each change of form and phase
+
+const G = 9.81;
+const BOOST = 400; // N, a booster at full
+const GYRO = 200; // N m, a heavy gyro at full
+
+// What the forms are for: in the air or on the ground, and how the pilot flies each.
+const FORMS = {
+  dart: { air: true, range: 240, above: 70, vmax: 60, lean: 0.5 },
+  tank: { air: true, range: 200, above: 35, vmax: 35, lean: 0.25 },
+  carrier: { air: true, range: 480, above: 90, vmax: 45, lean: 0.3 },
+  fortress: { air: false },
+  cocoon: { air: false },
+};
+
+// --- small helpers
+
+const key = (x, y) => x * 4096 + y;
+function wrap(a) {
+  while (a > Math.PI) a -= 2 * Math.PI;
+  while (a < -Math.PI) a += 2 * Math.PI;
+  return a;
+}
+function say(text) {
+  if (verbose > 0) log(text);
+}
+
+// --- what the robot is made of: every part it has or made, by id, at its cell
+
+function learnOwn() {
+  const list = own();
+  if (!list) return false;
+  for (const p of list) state.info[p.id] = { type: p.type, x: p.cell.x, y: p.cell.y, rot: p.rot };
+  const core = list.find((p) => p.type === 'core');
+  if (core) state.core = { x: core.cell.x, y: core.cell.y };
+  // Deployed flipped, the battery tagged east is west of the core (tags do not flip, cells do).
+  const east = parts.find((p) => p.tags.includes('east'));
+  const mark = east ? list.find((p) => p.id === east.id) : undefined;
+  state.flipped = mark !== undefined && core !== undefined && mark.cell.x < core.cell.x;
+  // The brick's shell: what stays while the form grows inside it.
+  state.shell = list.filter((p) => p.type === 'armorplate').map((p) => p.id);
+  return true;
+}
+
+/** The ids of its own parts now (not a bay's held copy), and the live part objects by id. */
+function liveParts() {
+  if (state.liveAt === frame) return state.live;
+  const live = new Map();
+  for (const p of parts) if (state.info[p.id] !== undefined) live.set(p.id, p);
+  state.live = live;
+  state.liveAt = frame;
+  return live;
+}
+
+// --- the enemy
+
+function enemy() {
+  let best = null;
+  for (const c of contacts) {
+    if (c.side !== 'enemy' || !c.core || c.mass < 30) continue;
+    if (!best || c.mass > best.mass) best = c;
+  }
+  if (best) state.foe = { id: best.id, x: best.pos.x, y: best.pos.y, vx: best.vel.x, vy: best.vel.y, mass: best.mass, at: time, cx: best.center.x, cy: best.center.y };
+  const f = state.foe;
+  if (!f || time - f.at > 30) return null;
+  // Where it should be by now, if it was lost for a moment (a jammer).
+  const dt0 = Math.min(time - f.at, 3);
+  return { ...f, x: f.x + f.vx * dt0, y: f.y + f.vy * dt0, seen: time - f.at < 0.5 };
+}
+
+function groundY() {
+  return ground ? ground.y : 0;
+}
+
+/** The lowest point of the robot over the ground, m. */
+function clearance() {
+  let low = Infinity;
+  for (const p of liveParts().values()) if (p.pos.y < low) low = p.pos.y;
+  return low - groundY() - 0.5;
+}
+
+// --- the plan: what to make, what to sell
+
+/** Where a module goes: on the core, or, for one without a core, on its anchor's cell from the core (params). */
+function placeOf(name) {
+  let dx = param(name + 'X', 0);
+  let dy = param(name + 'Y', 0);
+  if (state.flipped) dx = -dx;
+  // Grown the other way up (see turnOver): the module turned half round the core.
+  if (state.up === 180) {
+    dx = -dx;
+    dy = -dy;
+  }
+  return { x: state.core.x + dx, y: state.core.y + dy, rot: state.up };
+}
+
+/** How far a cell is over the core, and to its right, the way the robot is grown now (the world's way up, standing). */
+function upOf(i) {
+  return state.up === 180 ? state.core.y - i.y : i.y - state.core.y;
+}
+
+/**
+ * The gun ports: two cannon turrets the brick grows on the corners of its roof first thing, so it is never a brick
+ * with nothing to shoot. Not a module: a coreless module is anchored on its first part, which a flip moves.
+ */
+function gunports() {
+  const out = [];
+  const roof = state.core.y + 20;
+  [[-12, 'gc1'], [11, 'gc2']].forEach(([x, name]) => {
+    // Flipped, a cell x is -x, and a cannon two cells wide has its first cell on the other column.
+    const rx = state.flipped ? -x : x;
+    const cx = state.flipped ? -x - 1 : x;
+    out.push({ part: 'heavyrotator', x: state.core.x + rx, y: roof + 1, rot: 0, tags: ['gunports', name + '.rot'], auto: false });
+    out.push({ part: 'cannon', x: state.core.x + cx, y: roof + 2, rot: 0, tags: ['gunports', name + '.cannon'] });
+  });
+  return out;
+}
+
+/** Its live parts by anchor cell, type and turn, for matching a list of specs that is not a module. */
+function liveAt() {
+  const m = new Map();
+  for (const id of liveParts().keys()) {
+    const i = state.info[id];
+    m.set(`${i.type}@${i.x},${i.y}/${i.rot}`, id);
+  }
+  return m;
+}
+
+/**
+ * The target: each module in `state.targets` round the core. Returns the parts of the target already there
+ * (`have`), those still to make (`want`, in module order), and its own parts the target has no place for (`extra`).
+ */
+function plan() {
+  const want = [];
+  const have = new Set();
+  const conflict = new Set();
+  let total = 0;
+  for (const name of state.targets) {
+    let list;
+    if (name === 'gunports') {
+      const at = liveAt();
+      list = gunports().map((e) => {
+        const id = at.get(`${e.part}@${e.x},${e.y}/${e.rot}`);
+        return id !== undefined ? { ...e, taken: id } : e;
+      });
+    } else list = module(name, placeOf(name));
+    if (!list) return null;
+    for (const e of list) {
+      // Lasers wait until it is out: an enemy that sees a laser's reach keeps out of it, and one that hangs over
+      // the brick is where the cannons want it.
+      if (state.phase === 'open' && (e.part === 'laser' || e.part === 'rotator')) continue;
+      total++;
+      if (e.taken !== undefined) {
+        const i = state.info[e.taken];
+        if (i && i.type === e.part && i.x === e.x && i.y === e.y && i.rot === e.rot) {
+          have.add(e.taken);
+          continue;
+        }
+        conflict.add(e.taken);
+      }
+      e.mod = name;
+      want.push(e);
+    }
+  }
+  const keep = new Set(state.keep);
+  const extra = [];
+  for (const id of liveParts().keys()) if (!have.has(id) && !keep.has(id)) extra.push(id);
+  return { want, have, conflict, extra, total, key: state.targets.join(',') };
+}
+
+/** The order to sell the extra parts in, for this phase. */
+function sellOrder(p) {
+  const at = (id) => state.info[id];
+  const d = (id) => Math.hypot(at(id).x - state.core.x, at(id).y - state.core.y);
+  const flying = state.flying;
+  const rank = (id) => {
+    const i = at(id);
+    let r = 0;
+    if (p.conflict.has(id)) r -= 1e6;
+    if (state.phase === 'open') r += (i.type === 'smallreactor' ? 0 : 1000) + d(id);
+    else if (state.phase === 'crack') {
+      // Escaping: the way up first. Else from the inside out, the shell after, its roof and gun ports last: they are
+      // what keeps it covered and armed while it is still in there.
+      if (state.escape || state.cut) r += (inColumn(i) ? 0 : 1e4) - 10 * upOf(i);
+      else r += (i.type === 'armorplate' ? 1e4 : 0) + (upOf(i) > formTop(state.form) ? 2e4 : 0) + (i.type === 'cannon' || i.type === 'heavyrotator' ? 4e4 : 0) + d(id);
+    }
+    else r += -d(id);
+    // In the air the lift goes last.
+    if (flying && i.type === 'booster') r += 1e5;
+    return r;
+  };
+  return p.extra.map((id) => [rank(id), id]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+}
+
+/** Over the form being grown, in its columns: what has to go before it can fly out. */
+function inColumn(i) {
+  return upOf(i) > formTop(state.form) && Math.abs(i.x - state.core.x) <= 11;
+}
+
+/** The order to make what is wanted: the target's own order, lift first in the air. */
+function makeOrder(p) {
+  const air = state.flying;
+  const rank = (e, i) => {
+    let r = i;
+    if (air && e.part === 'booster') r -= 1e6;
+    if (air && e.part === 'heavygyro') r -= 5e5;
+    if (state.quietAt[key(e.x, e.y)] !== undefined && time - state.quietAt[key(e.x, e.y)] < quiet) r += 1e7;
+    return r;
+  };
+  return p.want.map((e, i) => [rank(e, i), e]).sort((a, b) => a[0] - b[0]).map((x) => x[1]).filter((e) => !(state.quietAt[key(e.x, e.y)] !== undefined && time - state.quietAt[key(e.x, e.y)] < quiet));
+}
+
+// --- the jobs, on the half second beat
+
+/** Notices parts that landed (to heal them) and parts that went (shot off, or sold). */
+function watchParts() {
+  const live = liveParts();
+  const n = live.size;
+  if (n === state.lastN && frame % 30 !== 1) return;
+  state.lastN = n;
+  const now = new Set(live.keys());
+  for (const id of state.known) {
+    if (now.has(id)) continue;
+    const i = state.info[id];
+    if (state.selling.has(id)) state.selling.delete(id);
+    else if (i) {
+      state.quietAt[key(i.x, i.y)] = time;
+      state.lostHere++;
+      if (state.shellSet.has(id)) state.shellLost++;
+    }
+    state.gone.push(id);
+  }
+  for (const id of now) {
+    if (!state.known.has(id) && state.made.has(id)) state.healQ.push(id);
+  }
+  state.known = now;
+}
+
+function runJobs() {
+  const w = frame % 30;
+  if (w === 10) {
+    const p = plan();
+    if (p) {
+      state.p = p;
+      state.makeQ = makeOrder(p);
+      const order = sellOrder(p).slice(0, 200);
+      state.sellQ = state.cut ? cutList(p) : (spare(order) ?? []);
+      state.formShare = p.total > 0 ? 1 - p.want.length / p.total : 1;
+      state.formShareKey = p.key;
+    }
+  }
+  const j = jobs();
+  if (!j) return;
+  let free = j.free;
+  let orders = 0;
+  // Heals first, between beats: a part that just landed is at one percent and dies to anything.
+  while (free > 0 && orders < 12 && state.healQ.length > 0 && (w < 16 || state.makeQ.length + state.sellQ.length === 0)) {
+    const id = state.healQ.shift();
+    if (!liveParts().has(id)) continue;
+    const r = heal(id);
+    orders++;
+    if (r && r.ok) free--;
+  }
+  if (w < 14 && state.healQ.length > 0) return;
+  let tankNow = tank() ?? 0;
+  const keepBack = state.phase === 'fight' ? reserve : 0;
+  // A slot kept free for the heart while it is under fire.
+  const spareSlot = time - (state.heartHit ?? -99) < 5 && j.free + j.jobs.length >= 3 ? 1 : 0;
+  while (free > spareSlot && orders < 14) {
+    const next = state.makeQ[0];
+    const short = next !== undefined && tankNow - keepBack < 30;
+    if (state.sellQ.length > 0 && (next === undefined || short || state.cut || state.sellFirst)) {
+      const id = state.sellQ.shift();
+      if (!liveParts().has(id)) continue;
+      const r = scrap(id);
+      orders++;
+      if (r && r.ok) {
+        free--;
+        state.selling.add(id);
+        state.sold++;
+      }
+      continue;
+    }
+    if (next === undefined || state.cut) break;
+    state.makeQ.shift();
+    const spec = { part: next.part, x: next.x, y: next.y, rot: next.rot, tags: next.tags };
+    if (next.makes !== undefined) spec.makes = next.makes;
+    if (next.auto === false) spec.auto = false;
+    if (next.size !== undefined) spec.size = next.size;
+    const r = make(spec);
+    orders++;
+    if (r && r.ok) {
+      free--;
+      tankNow -= r.cost;
+      state.info[r.id] = { type: next.part, x: next.x, y: next.y, rot: next.rot };
+      state.made.add(r.id);
+      state.making++;
+    } else if (r) {
+      const why = String(r.why).replace(/[0-9,]+/g, '#');
+      state.whys[why] = (state.whys[why] ?? 0) + 1;
+      if (r.why === 'busy') break;
+      if (r.why === 'tank short' && state.sellQ.length === 0) break;
+    }
+  }
+  // Forget what is gone, so the robot's memory of its layout stays small.
+  if (w === 20 && state.gone.length > 0 && orders < 16) {
+    forget(state.gone.splice(0, 400));
+  }
+}
+
+/** Cutting loose: the parts outside the form that touch it, sold all at once, so the rest falls away. */
+function cutList(p) {
+  const near = new Set();
+  for (const id of p.have) {
+    const i = state.info[id];
+    if (!i) continue;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) near.add(key(i.x + dx, i.y + dy));
+  }
+  const out = [];
+  for (const id of p.extra) {
+    const i = state.info[id];
+    if (i && near.has(key(i.x, i.y))) out.push(id);
+  }
+  return out;
+}
+
+// --- healing in a fight
+
+/** The parts round the core, healed as soon as they are hurt: a beam on the heart is the one thing that ends it. */
+function guardHeart() {
+  if (frame % 3 !== 1) return;
+  const list = own({ near: { x: self.pos.x, y: self.pos.y }, most: 40 });
+  if (!list) return;
+  const hurt = list.filter((p) => p.health < 0.85 * p.maxHealth && state.info[p.id] !== undefined);
+  if (hurt.length === 0) return;
+  hurt.sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
+  const j = jobs();
+  if (!j) return;
+  let free = j.free;
+  const healing = new Set(j.jobs.filter((x) => x.kind === 'heal').map((x) => x.part));
+  // No slot free and the heart under a beam: a sale or a build waiting for the beat gives its slot up (a stopped
+  // build hands back what it took; a stopped sale gave nothing yet). It is started again next beat.
+  const worst = hurt[0];
+  if (free <= 0 && !healing.has(worst.id) && worst.health < 0.7 * worst.maxHealth) {
+    const other = j.jobs.find((x) => x.kind !== 'heal');
+    if (other) {
+      stopJob(other.part);
+      state.selling.delete(other.part);
+      free = 1;
+    }
+  }
+  for (const p of hurt) {
+    if (free <= 0) break;
+    if (healing.has(p.id)) continue;
+    const r = heal(p.id);
+    if (r && r.ok) free--;
+  }
+  state.heartHit = time;
+}
+
+function healHurt() {
+  if (frame % 120 !== 45 || state.healQ.length > 20) return;
+  const list = own({ of: ['cannon', 'laser', 'heavyrotator', 'rotator', 'booster', 'armorplate', 'fabbay', 'core', 'radar', 'smallreactor', 'heavygyro'] });
+  if (!list) return;
+  const hurt = list.filter((p) => p.health < healAt * p.maxHealth && state.info[p.id] !== undefined);
+  const worth = { core: 0, cannon: 1, laser: 1, radar: 1, fabbay: 2, heavyrotator: 2, rotator: 2, booster: 3, heavygyro: 3, smallreactor: 4, armorplate: 5 };
+  hurt.sort((a, b) => (worth[a.type] ?? 9) - (worth[b.type] ?? 9) || a.health / a.maxHealth - b.health / b.maxHealth);
+  for (const p of hurt.slice(0, 30)) state.healQ.push(p.id);
+}
+
+// --- choosing forms
+
+function setTargets(targets, keep) {
+  state.targets = targets;
+  state.keep = keep ?? [];
+  state.cut = false;
+  state.sellFirst = false;
+  state.lostHere = 0;
+  state.since = time;
+}
+
+function goPhase(phase, form, why) {
+  if (state.phase !== phase || state.form !== form) {
+    state.changes++;
+    say(`${phase} ${form}${why ? ': ' + why : ''} (t=${time.toFixed(0)}, tank ${Math.round(tank() ?? 0)})`);
+  }
+  state.phase = phase;
+  state.form = form;
+}
+
+/** The form to be next, from the fight. */
+function nextForm(e) {
+  const far = !e || Math.hypot(e.x - self.pos.x, e.y - self.pos.y) > 550;
+  const flies = e && e.y - groundY() > 25;
+  const been = state.been;
+  switch (state.form) {
+    case 'dart':
+      return far && !been.carrier ? 'carrier' : 'tank';
+    case 'carrier':
+      return 'tank';
+    case 'tank':
+      return flies ? 'fortress' : 'dart';
+    case 'fortress':
+      return 'dart';
+    default:
+      return far ? 'carrier' : 'tank';
+  }
+}
+
+/** The last plan, if it was made for the targets there are now. */
+function current() {
+  return state.p && state.p.key === state.targets.join(',') ? state.p : null;
+}
+
+/**
+ * Lying on its back for a few seconds (a ram rolled it), it grows its form again the other way up: the module turned
+ * half round the core, so what was its roof is now under it and its lift points at the sky again.
+ */
+function turnOver() {
+  if (Math.abs(tilt()) < 2.0 || state.phase === 'open' || state.phase === 'crack') {
+    state.overSince = undefined;
+    return false;
+  }
+  state.overSince ??= time;
+  if (time - state.overSince < 3) return false;
+  state.overSince = undefined;
+  state.up = state.up === 180 ? 0 : 180;
+  state.quietAt = {};
+  say(`turned over: it grows the ${state.form} again the other way up`);
+  state.changes++;
+  const air = FORMS[state.form]?.air === true;
+  goPhase(state.form === 'cocoon' ? 'cocoon' : 'morph', state.form, 'turned over');
+  setTargets(state.form === 'cocoon' ? ['cocoon', 'dart'] : [state.form], []);
+  if (air) state.flying = false;
+  return true;
+}
+
+function brain(e) {
+  if (turnOver()) return;
+  const t = time - state.since;
+  const air = FORMS[state.form]?.air === true;
+  switch (state.phase) {
+    case 'open': {
+      // Inside the brick: the dart grows while the inside is sold. Done when the dart is all there.
+      const p = current();
+      if (p && p.want.length === 0) {
+        goPhase('crack', 'dart', 'the dart is grown');
+        setTargets(['gunports', 'dart'], []);
+      } else if (danger(e)) {
+        goPhase('crack', 'dart', 'the shell is breaking');
+        setTargets(['dart'], []);
+        state.escape = true;
+      }
+      break;
+    }
+    case 'crack': {
+      // The roof over the form goes first; then the rest, or, in danger, what holds it to the shell.
+      const p = current();
+      if (!p) break;
+      const roofLeft = p.extra.filter((id) => inColumn(state.info[id])).length;
+      // The gun ports stay till the rest of the shell is sold, then go with the last of it.
+      if (state.targets.includes('gunports') && !state.escape && p.extra.length === 0) setTargets([state.form], []);
+      if ((state.escape || danger(e)) && roofLeft < 3 && !state.cut) {
+        state.cut = true;
+        say(`cutting loose from the shell (${p.extra.length} parts of it left behind)`);
+      }
+      if ((p.extra.length === 0 && !state.targets.includes('gunports')) || (state.cut && t > 0.5 && lifted())) {
+        state.cut = false;
+        state.escape = false;
+        goPhase('fight', state.form, 'out');
+        setTargets([state.form], []);
+        state.been[state.form] = true;
+      }
+      break;
+    }
+    case 'fight': {
+      const p = current();
+      const share = state.formShareKey === state.targets.join(',') ? state.formShare : 1;
+      if (t > 8 && p && share < hurtShare && (tank() ?? 0) > 300) {
+        const cur = state.form;
+        if (air) {
+          goPhase('land', 'cocoon', `hurt: ${Math.round(share * 100)}% of the ${state.form} left`);
+          setTargets([cur], []);
+        } else {
+          goPhase('cocoon', 'cocoon', `hurt: ${Math.round(share * 100)}% of the ${state.form} left`);
+          setTargets(['cocoon', 'dart'], []);
+        }
+        break;
+      }
+      if (t > dwell && p && p.want.length < Math.max(5, 0.1 * p.total)) {
+        const next = nextForm(e);
+        if (FORMS[next].air && air) {
+          goPhase('morph', next, `from the ${state.form}`);
+          setTargets([next], []);
+        } else if (FORMS[next].air) {
+          goPhase('morph', next, `from the ${state.form}, on the ground`);
+          setTargets([next], []);
+        } else {
+          const cur = state.form;
+          goPhase('land', next, `from the ${state.form}`);
+          setTargets([cur], []);
+        }
+      }
+      break;
+    }
+    case 'land': {
+      if (landed()) {
+        if (state.form === 'cocoon') {
+          goPhase('cocoon', 'cocoon', 'landed');
+          setTargets(['cocoon', 'dart'], []);
+        } else {
+          goPhase('morph', state.form, 'landed');
+          setTargets([state.form], []);
+        }
+      }
+      break;
+    }
+    case 'morph': {
+      const p = current();
+      if (p && p.want.length !== state.wantWas) {
+        state.wantWas = p.want.length;
+        state.wantAt = time;
+      }
+      // Done when all but a few parts are there and nothing of the old form is left, or when it stops getting nearer
+      // (a cell under the ground, or one a turret swings through).
+      const stalled = p && time - (state.wantAt ?? time) > 8 && p.want.length < 0.15 * p.total;
+      if (p && p.extra.length <= 2 && (p.want.length <= Math.max(3, 0.04 * p.total) || stalled)) {
+        goPhase('fight', state.form, 'grown');
+        setTargets([state.form], []);
+        state.been[state.form] = true;
+      }
+      break;
+    }
+    case 'cocoon': {
+      const p = current();
+      const left = p ? p.want.filter((w) => w.mod === 'dart').length : 99;
+      if (p && left <= 2 && p.extra.length <= 2) {
+        goPhase('crack', 'dart', 'a new dart inside');
+        setTargets(['dart'], []);
+      }
+      break;
+    }
+  }
+}
+
+/** The top row of a form, in cells over the core. */
+function formTop(name) {
+  if (state.tops[name + state.up] === undefined) {
+    if (!FORMS[name]) return 99;
+    const list = module(name, placeOf(name));
+    if (!list) return 99;
+    state.tops[name + state.up] = Math.max(...list.map((e) => upOf(e) + (e.part === 'laser' ? 1 : e.part === 'cannon' ? 3 : e.part === 'fabbay' ? 5 : 0)));
+  }
+  return state.tops[name + state.up];
+}
+
+/** In the shell and in danger: the shell is going, the core is hurt, or the enemy is upon it. */
+function danger(e) {
+  if (state.shellLost > 20) return true;
+  if (e && Math.hypot(e.x - self.pos.x, e.y - self.pos.y) < 90 && liftRatio() > 1.3) return true;
+  return false;
+}
+
+function lifted() {
+  return liftRatio() > 1.2;
+}
+
+function landed() {
+  return clearance() < 0.8 && Math.hypot(self.vel.x, self.vel.y) < 2;
+}
+
+// --- the pilot
+
+function groups() {
+  if (state.groupsAt === parts.length && frame - state.groupsFrame < 120) return state.groups;
+  const g = { lift: [], pushr: [], pushl: [], gyro: [] };
+  for (const p of parts) {
+    if (state.info[p.id] === undefined) continue;
+    const t = p.tags;
+    if (t.includes('lift')) g.lift.push(p);
+    else if (t.includes('pushr')) g.pushr.push(p);
+    else if (t.includes('pushl')) g.pushl.push(p);
+    else if (t.includes('gyro')) g.gyro.push(p);
+  }
+  state.groups = g;
+  state.groupsAt = parts.length;
+  state.groupsFrame = frame;
+  return g;
+}
+
+/** Its tilt from standing the way it is grown now, radians. */
+function tilt() {
+  return wrap(self.angle - (state.up * Math.PI) / 180);
+}
+
+function liftRatio() {
+  return (groups().lift.length * BOOST) / Math.max(1, self.mass * G);
+}
+
+/** Where the center of mass is, and the moment of inertia about it. */
+function massCenter() {
+  let m = 0, x = 0, y = 0;
+  for (const p of parts) {
+    m += p.mass;
+    x += p.mass * p.pos.x;
+    y += p.mass * p.pos.y;
+  }
+  x /= m;
+  y /= m;
+  let I = 0;
+  for (const p of parts) I += p.mass * ((p.pos.x - x) ** 2 + (p.pos.y - y) ** 2);
+  return { m, x, y, I: Math.max(I, 1) };
+}
+
+/** Sets one input on every part of a group, by id (the groups are made parts, found by their tags). */
+function setAll(list, channel, v) {
+  for (const p of list) set(p.id, channel, v);
+}
+
+function idle() {
+  const g = groups();
+  setAll(g.lift, 'throttle', 0);
+  setAll(g.pushr, 'throttle', 0);
+  setAll(g.pushl, 'throttle', 0);
+  setAll(g.gyro, 'spin', 0);
+}
+
+/** Flies its center of mass toward (tx, ty), no faster than vmax, leaning at most `lean` radians. */
+function fly(tx, ty, vmax, lean) {
+  const g = groups();
+  if (g.lift.length === 0) return idle();
+  const c = massCenter();
+  const vx = self.vel.x;
+  const vy = self.vel.y;
+  const vxWant = clamp((tx - c.x) * 0.4, -vmax, vmax);
+  const vyWant = clamp((ty - c.y) * 0.5, -Math.min(vmax, 25), Math.min(vmax, 30));
+  const liftMax = g.lift.length * BOOST;
+  const upMax = liftMax / c.m - G;
+  const ax = clamp((vxWant - vx) * 0.8, -8, 8);
+  const ay = clamp((vyWant - vy) * 1.2, -0.8 * G, Math.max(0.5, upMax * 0.8));
+  const ang = tilt();
+  // Lean into the push, as far as the lift can still hold the weight.
+  const leanOk = Math.min(lean, Math.acos(clamp((c.m * G * 1.05) / liftMax, 0, 1)));
+  const want = clamp(-Math.atan2(ax, G), -leanOk, leanOk);
+  const up = (c.m * (G + ay)) / Math.max(0.3, Math.cos(ang));
+  // What the lean does not give, the pushers give, along the body.
+  const side = c.m * ax + up * Math.sin(ang);
+  const nr = g.pushr.length;
+  const nl = g.pushl.length;
+  setAll(g.pushr, 'throttle', side > 0 && nr > 0 ? clamp(side / (nr * BOOST), 0, 1) : 0);
+  setAll(g.pushl, 'throttle', side < 0 && nl > 0 ? clamp(-side / (nl * BOOST), 0, 1) : 0);
+  // Hold the lean: gyros first, the lift's spread for the rest.
+  const w = 2.2;
+  const torque = c.I * (w * w * wrap(want - ang) - 2 * w * self.angVel);
+  const gyroMax = g.gyro.length * GYRO;
+  const fromGyro = clamp(torque, -gyroMax, gyroMax);
+  setAll(g.gyro, 'spin', gyroMax > 0 ? -fromGyro / gyroMax : 0);
+  const rest = torque - fromGyro;
+  const cs = Math.cos(ang);
+  const sn = Math.sin(ang);
+  let s2 = 0;
+  const dx = [];
+  for (const p of g.lift) {
+    const d = (p.pos.x - c.x) * cs + (p.pos.y - c.y) * sn;
+    dx.push(d);
+    s2 += d * d;
+  }
+  const base = up / liftMax;
+  const upside = Math.abs(ang) > 1.3;
+  for (let i = 0; i < g.lift.length; i++) {
+    const t = upside ? 0 : base + (rest * dx[i]) / (BOOST * Math.max(s2, 1));
+    set(g.lift[i].id, 'throttle', clamp(t, 0, 1));
+  }
+}
+
+/** Where to be: off the enemy by the form's range, over it, out of the way of a ram. */
+function steer(e) {
+  const f = FORMS[state.form] ?? FORMS.dart;
+  const gy = groundY();
+  const me = self.pos;
+  if (state.phase === 'land') {
+    const side = e ? Math.sign(me.x - e.x) || 1 : 1;
+    const h = clearance();
+    // Down gently: fast while high, slow near the ground.
+    const ty = me.y - Math.min(h, 4 + h * 0.5);
+    return fly(me.x + side * 15, ty, h > 20 ? 20 : 4, 0.2);
+  }
+  if (state.phase === 'crack') return fly(me.x, me.y + 30, 12, 0.05);
+  if (!e) return fly(me.x, gy + 80, 20, 0.2);
+  let side = Math.sign(me.x - e.x) || 1;
+  // Morphing in the air: stand well off while the new form is soft.
+  const range = state.phase === 'morph' ? 600 : f.range;
+  let tx = e.x + side * range;
+  let ty = Math.max(e.y + f.above, gy + 50);
+  // A ram coming: where it passes closest in the next 3 s.
+  const rx = me.x - e.x;
+  const ry = me.y - e.y;
+  const vx = self.vel.x - e.vx;
+  const vy = self.vel.y - e.vy;
+  const v2 = vx * vx + vy * vy;
+  const tc = v2 > 1 ? -(rx * vx + ry * vy) / v2 : -1;
+  if (tc > 0 && tc < 3) {
+    const mx = rx + vx * tc;
+    const my = ry + vy * tc;
+    if (Math.hypot(mx, my) < 70) {
+      ty = ry >= 0 || me.y - gy < 60 ? me.y + 90 : me.y - 60;
+      tx = me.x + side * 120;
+      if (!state.dodging) say(`dodging a ram (passes ${Math.round(Math.hypot(mx, my))} m off in ${tc.toFixed(1)} s)`);
+      state.dodging = true;
+    } else state.dodging = false;
+  } else state.dodging = false;
+  ty = Math.min(ty, gy + 450);
+  fly(tx, ty, f.vmax, f.lean);
+}
+
+function pilot(e) {
+  const air = FORMS[state.form]?.air === true;
+  let flying = false;
+  if (state.phase === 'fight' && air) flying = true;
+  if (state.phase === 'morph' && state.flying && air) flying = true;
+  if (state.phase === 'morph' && !state.flying && air && liftRatio() > 1.5 && state.p && state.p.want.length < Math.max(5, 0.05 * state.p.total)) flying = true;
+  if (state.phase === 'crack' && state.cut && lifted()) flying = true;
+  if (state.phase === 'land') flying = !landed();
+  // Out of energy it lands, and waits for a fifth of its store before it lifts again.
+  const share = self.energy.capacity > 0 ? self.energy.stored / self.energy.capacity : 1;
+  if (share < 0.03) state.drained = true;
+  else if (share > 0.2) state.drained = false;
+  if (state.drained && state.phase !== 'land') flying = false;
+  if (flying !== state.flying) say(flying ? 'lifting off' : 'down');
+  state.flying = flying;
+  if (!flying) return idle();
+  steer(e);
+}
+
+// --- the cannons: every cannon turret it has, aimed at the enemy's core
+
+/** Its cannon turrets now: a cannon tagged `<name>.cannon` on a rotator tagged `<name>.rot`. */
+function turrets() {
+  if (state.tiN === parts.length && frame - state.tiAt < 60) return state.ti;
+  const by = {};
+  for (const p of parts) {
+    if (state.info[p.id] === undefined) continue;
+    for (const t of p.tags) {
+      const m = /^(.*)\.(rot|cannon)$/.exec(t);
+      if (m) (by[m[1]] ??= {})[m[2]] = p;
+    }
+  }
+  state.ti = Object.keys(by).filter((k) => by[k].cannon && by[k].rot).map((k) => ({ name: k, cannon: by[k].cannon, rot: by[k].rot }));
+  state.tiN = parts.length;
+  state.tiAt = frame;
+  return state.ti;
+}
+
+/**
+ * Each cannon swings to where the enemy's core will be when the bolt gets there (lead and drop), charges while the
+ * enemy is in reach, and once full lets go when it is on that point and its sight shows nothing of its own first; a
+ * charge held too long goes at the enemy anyway, if nothing of its own is in the way. Two bolts down one line reach
+ * a core under 2000 health of armor, and a robot that hangs still over it gets the second down the first one's hole.
+ */
+function cannons(e) {
+  const list = turrets();
+  const cap = self.energy.capacity;
+  const enough = cap <= 0 || self.energy.stored > 6000 + 0.08 * cap;
+  for (const t of list) {
+    const c = t.cannon;
+    const r = t.rot;
+    const st = (state.can[t.name] ??= { full: -1 });
+    const aim = c.out.aim ?? 0;
+    const charged = c.out.charged ?? 0;
+    const side = c.out.sightSide ?? 0;
+    if (!e) {
+      set(c.id, 'fire', charged > 0.02 && charged < 0.999 ? 1 : 0);
+      set(r.id, 'turn', 0);
+      continue;
+    }
+    const bx = c.pos.x + Math.cos(aim) * 3.5;
+    const by = c.pos.y + Math.sin(aim) * 3.5;
+    const tf = Math.hypot(e.x - bx, e.y - by) / 300;
+    const tx = e.x + e.vx * tf - self.vel.x * tf;
+    const ty = e.y + e.vy * tf - self.vel.y * tf + 0.5 * G * tf * tf;
+    const d = Math.hypot(tx - bx, ty - by);
+    const err = wrap(Math.atan2(ty - by, tx - bx) - aim);
+    set(r.id, 'turn', clamp(err * 4, -1, 1));
+    // In reach, or seen near lately (a jammer hides it until it is within 150 m): a charge takes 6 s, so it starts early.
+    const reach = d < 330;
+    const near = reach || (time - e.at < 20 && d < 650) || (!e.seen && time - e.at < 10);
+    let fire = 0;
+    if (charged >= 0.999) {
+      if (st.full < 0) st.full = time;
+      const ours = side === 1 || side === 2;
+      const onIt = Math.abs(err) < Math.max(0.006, 0.8 / Math.max(d, 1));
+      const letGo = !ours && ((onIt && reach) || time - st.full > 3.3);
+      fire = letGo ? 0 : 1;
+      if (letGo) state.bolts++;
+    } else {
+      st.full = -1;
+      // Once started it holds on to the end: let go early, it drains and cannot start again until empty.
+      fire = charged > 0.02 || (near && enough) ? 1 : 0;
+    }
+    set(c.id, 'fire', fire);
+    if (verbose > 1 && frame % 120 === 7) say(`${t.name}: charged ${charged.toFixed(2)} err ${err.toFixed(2)} d ${Math.round(d)} sight ${side} fire ${fire} tilt ${Math.round((self.angle * 180) / Math.PI)} e (${Math.round(e.x)},${Math.round(e.y)}) seen ${e.seen}`);
+  }
+}
+
+// --- the carrier's bays
+
+function bays(e) {
+  const tagsList = ['mba', 'mbb', 'mbc', 'mbd', 'mbe'];
+  let fired = false;
+  for (const t of tagsList) {
+    const ready = get(t, 'ready');
+    if (ready === undefined) continue;
+    let go = false;
+    if (!fired && ready > 0 && e && e.seen && time - (state.lastShot ?? -9) > 0.6 && Math.hypot(e.x - self.pos.x, e.y - self.pos.y) < 900) {
+      const arc = e.y < self.pos.y - 10 ? 1 : 0;
+      send(t + get(t, 'built'), { x: e.x, y: e.y, vx: e.vx, vy: e.vy, id: e.id, arc });
+      go = true;
+      fired = true;
+      state.lastShot = time;
+      state.shots++;
+    }
+    set(t, 'release', go ? 1 : 0);
+  }
+}
+
+// --- the tick
+
+function setup() {
+  state.info = {};
+  state.made = new Set();
+  state.known = new Set();
+  state.selling = new Set();
+  state.gone = [];
+  state.healQ = [];
+  state.makeQ = [];
+  state.sellQ = [];
+  state.quietAt = {};
+  state.tops = {};
+  state.been = {};
+  state.changes = 0;
+  state.sold = 0;
+  state.making = 0;
+  state.shots = 0;
+  state.shellLost = 0;
+  state.lostHere = 0;
+  state.flying = false;
+  state.up = 0;
+  state.phase = 'open';
+  state.form = 'dart';
+  state.since = 0;
+  state.targets = ['gunports', 'dart'];
+  state.keep = [];
+  state.shellSet = new Set();
+  state.whys = {};
+  state.can = {};
+  state.bolts = 0;
+}
+
+function tick() {
+  if (state.core === undefined) {
+    if (!learnOwn()) return;
+    state.keep = state.shell;
+    state.shellSet = new Set(state.shell);
+    state.known = new Set(liveParts().keys());
+    say(`brick: ${state.known.size} parts${state.flipped ? ', flipped' : ''}, the dart grows inside`);
+    return;
+  }
+  const e = enemy();
+  watchParts();
+  guardHeart();
+  if (state.phase === 'fight') healHurt();
+  runJobs();
+  if (frame % 15 === 0) brain(e);
+  if (verbose > 1 && frame % 300 === 0) {
+    const p = current();
+    say(`${state.phase} ${state.form}: want ${p ? p.want.length : '?'} (${p ? p.want.slice(0, 3).map((w) => w.part + '@' + w.x + ',' + w.y).join(' ') : ''}) extra ${p ? p.extra.length : '?'} sellQ ${state.sellQ.length} makeQ ${state.makeQ.length} heal ${state.healQ.length} tank ${Math.round(tank() ?? 0)} refused ${JSON.stringify(state.whys)}`);
+    state.whys = {};
+  }
+  pilot(e);
+  if (state.form === 'carrier' && state.phase === 'fight') bays(e);
+  cannons(e);
+}

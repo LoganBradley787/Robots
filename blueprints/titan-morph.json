@@ -1,0 +1,681 @@
+{
+ "format": 1,
+ "name": "titan-morph",
+ "kind": "robot",
+ "grid": [
+  "A A A A A A A A A A A A A A A A A A A A A A A A A A A A A",
+  "A A A A A A A A A A A A A A A A A A A A A A A A A A A A A",
+  "A A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A A",
+  "A A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A A",
+  "A A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A A",
+  "A A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A A",
+  "A A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A A",
+  "A A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A A",
+  "A A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A A",
+  "A A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A A",
+  "A A Z Z Z Z Z Z Z Z Z Z k k k k k Z Z Z Z Z Z Z Z Z Z A A",
+  "A A Z Z Z Z Z Z Z k k k k k k k k k k k Z Z Z Z Z Z Z A A",
+  "A A Z Z Z Z Z k k k k k k k k k k k k k k k Z Z Z Z Z A A",
+  "A A Z Z Z Z k k k k k k k k k k k k k k k k k Z Z Z Z A A",
+  "A A Z Z Z k k k k k k k k k k k k k k k k k k k Z Z Z A A",
+  "A A Z Z k k k k k k k k k k k k k k k k k k k k k Z Z A A",
+  "A A Z Z k k k k k k k k k k k k k k k k k k k k k Z Z A A",
+  "A A Z k k k k k k k k k k k k k k k k k k k k k k k Z A A",
+  "A A Z k k k k k k k k k Z Z Z Z Z k k k k k k k k k Z A A",
+  "A A Z k k k k k k k k k Z Z O Z Z k k k k k k k k k Z A A",
+  "A A Z k k k k k k k k k Z Z C Ze Z k k k k k k k k k Z A A",
+  "A A Z k k k k k k k k k Z Z Z Z Z k k k k k k k k k Z A A",
+  "A A Z k k k k k k k k k Z Z Z Z Z k k k k k k k k k Z A A",
+  "A A Z k k k k k k k k k k k k k k k k k k k k k k k Z A A",
+  "A A Z Z k k k k k k k k k k k k k k k k k k k k k Z Z A A",
+  "A A A A A A A A A A A A A A A A A A A A A A A A A A A A A",
+  "A A A A A A A A A A A A A A A A A A A A A A A A A A A A A"
+ ],
+ "legend": {
+  "k": {
+   "part": "smallreactor"
+  },
+  "O": {
+   "part": "radar",
+   "tags": [
+    "radar"
+   ]
+  },
+  "Ze": {
+   "part": "densebattery",
+   "tags": [
+    "east"
+   ]
+  }
+ },
+ "autoControls": false,
+ "scripts": [
+  {
+   "id": "morph",
+   "params": {
+    "cocoonX": -12,
+    "cocoonY": 6
+   },
+   "source": {
+    "file": "titan-morph.morph.js"
+   }
+  },
+  {
+   "id": "lasers",
+   "source": {
+    "file": "titan-morph.lasers.js"
+   }
+  }
+ ],
+ "modules": {
+  "dart": {
+   "grid": [
+    ". . . = . . . . . . . . . . . . . = . . .",
+    ". . . z1 . . . . A A A A A . . . . z2 . . .",
+    ". . . r1 . . . . A Z O Z A . . . . r2 . . .",
+    "p F k k k F Y F A Z C Z A F Y F k k k F q",
+    "p u u u u u F u A Z Z Z A u F u u u u u q",
+    "p F k Z Y Z Z Z A A A A A Z Z Z Y Z k F q",
+    "p u u u u F u u u u F u u u u F u u u u q",
+    "F F F F F F F F F F F F F F F F F F F F F"
+   ],
+   "legend": {
+    "C": {
+     "part": "core"
+    },
+    "O": {
+     "part": "radar",
+     "tags": [
+      "radar"
+     ]
+    },
+    "Z": {
+     "part": "densebattery"
+    },
+    "A": {
+     "part": "armorplate"
+    },
+    "F": {
+     "part": "frame"
+    },
+    "k": {
+     "part": "smallreactor"
+    },
+    "Y": {
+     "part": "heavygyro",
+     "tags": [
+      "gyro"
+     ],
+     "auto": false
+    },
+    "u": {
+     "part": "booster",
+     "rot": 0,
+     "tags": [
+      "lift"
+     ],
+     "auto": false
+    },
+    "p": {
+     "part": "booster",
+     "rot": 270,
+     "tags": [
+      "pushr"
+     ],
+     "auto": false
+    },
+    "q": {
+     "part": "booster",
+     "rot": 90,
+     "tags": [
+      "pushl"
+     ],
+     "auto": false
+    },
+    "r1": {
+     "part": "rotator",
+     "rot": 0,
+     "tags": [
+      "dl1.rot"
+     ],
+     "auto": false
+    },
+    "z1": {
+     "part": "laser",
+     "rot": 0,
+     "tags": [
+      "dl1.laser"
+     ]
+    },
+    "r2": {
+     "part": "rotator",
+     "rot": 0,
+     "tags": [
+      "dl2.rot"
+     ],
+     "auto": false
+    },
+    "z2": {
+     "part": "laser",
+     "rot": 0,
+     "tags": [
+      "dl2.laser"
+     ]
+    }
+   }
+  },
+  "tank": {
+   "grid": [
+    ". . . . . . = = . . . . . . . . . . . . . . . . . . . = = . . . . . .",
+    ". . . . . . = = . . . . . . . . . . . . . . . . . . . = = . . . . . .",
+    ". . . . . . = = . . . . . = . . . . . . . = . . . . . = = . . . . . .",
+    ". . . . . . c1 = . . . . . z1 . . . . . . . z2 . . . . . c2 = . . . . . .",
+    ". . . . . . R1 . . . . . . r1 . . . . . . . r2 . . . . . R2 . . . . . . .",
+    ". A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A .",
+    ". A Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z A .",
+    ". A u u u F u u u u u F u u u u u F u u u u u F u u u u u F u u u A .",
+    "p A Y F F Y F F Y F F Y F F Y A A A A A Y F F Y F F Y F F Y F F Y A q",
+    "p A u u u F u u u u u F u u u A Z O Z A u u u F u u u u u F u u u A q",
+    "p A k Z Z k Z Z k Z Z k Z Z k A Z C Z A k Z Z k Z Z k Z Z k Z Z k A q",
+    "p A u u u F u u u u u F u u u A Z Z Z A u u u F u u u u u F u u u A q",
+    "p A Y F F Y F F Y F F Y F F Y A A A A A Y F F Y F F Y F F Y F F Y A q",
+    "p A u u u F u u u u u F u u u u u F u u u u u F u u u u u F u u u A q",
+    ". F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F ."
+   ],
+   "legend": {
+    "C": {
+     "part": "core"
+    },
+    "O": {
+     "part": "radar",
+     "tags": [
+      "radar"
+     ]
+    },
+    "Z": {
+     "part": "densebattery"
+    },
+    "A": {
+     "part": "armorplate"
+    },
+    "F": {
+     "part": "frame"
+    },
+    "k": {
+     "part": "smallreactor"
+    },
+    "Y": {
+     "part": "heavygyro",
+     "tags": [
+      "gyro"
+     ],
+     "auto": false
+    },
+    "u": {
+     "part": "booster",
+     "rot": 0,
+     "tags": [
+      "lift"
+     ],
+     "auto": false
+    },
+    "p": {
+     "part": "booster",
+     "rot": 270,
+     "tags": [
+      "pushr"
+     ],
+     "auto": false
+    },
+    "q": {
+     "part": "booster",
+     "rot": 90,
+     "tags": [
+      "pushl"
+     ],
+     "auto": false
+    },
+    "R1": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "tc1.rot"
+     ],
+     "auto": false
+    },
+    "c1": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "tc1.cannon"
+     ]
+    },
+    "R2": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "tc2.rot"
+     ],
+     "auto": false
+    },
+    "c2": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "tc2.cannon"
+     ]
+    },
+    "r1": {
+     "part": "rotator",
+     "rot": 0,
+     "tags": [
+      "tl1.rot"
+     ],
+     "auto": false
+    },
+    "z1": {
+     "part": "laser",
+     "rot": 0,
+     "tags": [
+      "tl1.laser"
+     ]
+    },
+    "r2": {
+     "part": "rotator",
+     "rot": 0,
+     "tags": [
+      "tl2.rot"
+     ],
+     "auto": false
+    },
+    "z2": {
+     "part": "laser",
+     "rot": 0,
+     "tags": [
+      "tl2.laser"
+     ]
+    }
+   }
+  },
+  "carrier": {
+   "grid": [
+    ". . . = . = . . = . = . . = . = . . = . = . . = . = . . .",
+    ". . . = . = . . = . = . . = . = . . = . = . . = . = . . .",
+    ". . . = . = . . = . = . . = . = . . = . = . . = . = . . .",
+    ". . . = . = . . = . = . . = . = . . = . = . . = . = . . .",
+    ". . . = . = . . = . = . . = . = . . = . = . . = . = . . .",
+    ". . . = bmba = . . = bmbb = . . = bmbc = . . = bmbd = . . = bmbe = . . .",
+    "p F F F F F F F F F F F A A F A A F F F F F F F F F F F q",
+    "p u u u F u u u u F u u A Z O Z A u u F u u u u F u u u q",
+    "p F k F F F k F F F k F A Z C Z A F k F F F k F F F k F q",
+    "p u u u F u u u u F u u A Z Z Z A u u F u u u u F u u u q",
+    "p Z Y Z Z Y k Z Y Z k Y A A A A A Y k Z Y Z k Y Z Z Y Z q",
+    "p u u u u F u u u u F u u u u F u u u u F u u u u F u u q",
+    "F F F F F F F F F F F F F F F F F F F F F F F F F F F F F"
+   ],
+   "legend": {
+    "C": {
+     "part": "core"
+    },
+    "O": {
+     "part": "radar",
+     "tags": [
+      "radar"
+     ]
+    },
+    "Z": {
+     "part": "densebattery"
+    },
+    "A": {
+     "part": "armorplate"
+    },
+    "F": {
+     "part": "frame"
+    },
+    "k": {
+     "part": "smallreactor"
+    },
+    "Y": {
+     "part": "heavygyro",
+     "tags": [
+      "gyro"
+     ],
+     "auto": false
+    },
+    "u": {
+     "part": "booster",
+     "rot": 0,
+     "tags": [
+      "lift"
+     ],
+     "auto": false
+    },
+    "p": {
+     "part": "booster",
+     "rot": 270,
+     "tags": [
+      "pushr"
+     ],
+     "auto": false
+    },
+    "q": {
+     "part": "booster",
+     "rot": 90,
+     "tags": [
+      "pushl"
+     ],
+     "auto": false
+    },
+    "bmba": {
+     "part": "fabbay",
+     "rot": 0,
+     "tags": [
+      "bay",
+      "mba"
+     ],
+     "makes": "missile-up"
+    },
+    "bmbb": {
+     "part": "fabbay",
+     "rot": 0,
+     "tags": [
+      "bay",
+      "mbb"
+     ],
+     "makes": "missile-up"
+    },
+    "bmbc": {
+     "part": "fabbay",
+     "rot": 0,
+     "tags": [
+      "bay",
+      "mbc"
+     ],
+     "makes": "missile-up"
+    },
+    "bmbd": {
+     "part": "fabbay",
+     "rot": 0,
+     "tags": [
+      "bay",
+      "mbd"
+     ],
+     "makes": "missile-up"
+    },
+    "bmbe": {
+     "part": "fabbay",
+     "rot": 0,
+     "tags": [
+      "bay",
+      "mbe"
+     ],
+     "makes": "missile-up"
+    }
+   }
+  },
+  "fortress": {
+   "grid": [
+    ". . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . = = . . . . c7 = . . . = = . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . = = . . . . R7 . . . . = = . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . = = . A A A A A A A . = = . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . c5 = . A Z Z Z Z Z A . c6 = . . . . . . . . . . . . . . .",
+    ". . . = = . . . = = . . . . . R5 . . A Z Z Z Z Z A . R6 . . . . . . = = . . . = = . . .",
+    ". . . = = . . . = = . . . A A A A A A A A A A A A A A A A A . . . = = . . . = = . . .",
+    ". = . = = . . . = = . . . A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A . . . = = . . . = = . = .",
+    ". z1 . c1 = . . . c2 = . . . A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A . . . c3 = . . . c4 = . z2 .",
+    ". r1 . R1 . . . . R2 . . . . A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A . . . R3 . . . . R4 . . r2 .",
+    "A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A",
+    "A Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z A Z O Z A k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z A",
+    "A k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z A Z C Z A Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k A",
+    "A Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k A Z Z Z A Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z A",
+    "A Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z A A A A A Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z A",
+    "A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A",
+    "F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F"
+   ],
+   "legend": {
+    "C": {
+     "part": "core"
+    },
+    "O": {
+     "part": "radar",
+     "tags": [
+      "radar"
+     ]
+    },
+    "Z": {
+     "part": "densebattery"
+    },
+    "A": {
+     "part": "armorplate"
+    },
+    "F": {
+     "part": "frame"
+    },
+    "k": {
+     "part": "smallreactor"
+    },
+    "R1": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "fc1.rot"
+     ],
+     "auto": false
+    },
+    "c1": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "fc1.cannon"
+     ]
+    },
+    "R2": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "fc2.rot"
+     ],
+     "auto": false
+    },
+    "c2": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "fc2.cannon"
+     ]
+    },
+    "R3": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "fc3.rot"
+     ],
+     "auto": false
+    },
+    "c3": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "fc3.cannon"
+     ]
+    },
+    "R4": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "fc4.rot"
+     ],
+     "auto": false
+    },
+    "c4": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "fc4.cannon"
+     ]
+    },
+    "R5": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "fc5.rot"
+     ],
+     "auto": false
+    },
+    "c5": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "fc5.cannon"
+     ]
+    },
+    "R6": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "fc6.rot"
+     ],
+     "auto": false
+    },
+    "c6": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "fc6.cannon"
+     ]
+    },
+    "R7": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "fc7.rot"
+     ],
+     "auto": false
+    },
+    "c7": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "fc7.cannon"
+     ]
+    },
+    "r1": {
+     "part": "rotator",
+     "rot": 0,
+     "tags": [
+      "fl1.rot"
+     ],
+     "auto": false
+    },
+    "z1": {
+     "part": "laser",
+     "rot": 0,
+     "tags": [
+      "fl1.laser"
+     ]
+    },
+    "r2": {
+     "part": "rotator",
+     "rot": 0,
+     "tags": [
+      "fl2.rot"
+     ],
+     "auto": false
+    },
+    "z2": {
+     "part": "laser",
+     "rot": 0,
+     "tags": [
+      "fl2.laser"
+     ]
+    }
+   }
+  },
+  "cocoon": {
+   "grid": [
+    "A A A A A A A A A A A A A A A A A A A A A A A A A",
+    "A A A A A A A A A A A A A A A A A A A A A A A A A",
+    "A A . . . . . . . . . . . . . . . . . . . . . A A",
+    "A A . . . . . . . . . . . . . . . . . . . . . A A",
+    "A A . . . . . . . . . . . . . . . . . . . . . A A",
+    "A A . . . . . . . . . . . . . . . . . . . . . A A",
+    "A A . . . . . . . . . . . . . . . . . . . . . A A",
+    "A A . . . . . . . . . . . . . . . . . . . . . A A",
+    "A A . . . . . . . . . . . . . . . . . . . . . A A",
+    "A A . . . . . . . . . . . . . . . . . . . . . A A",
+    "A A . . . . . . . . . . . . . . . . . . . . . A A"
+   ],
+   "legend": {
+    "A": {
+     "part": "armorplate"
+    }
+   }
+  }
+ },
+ "recipes": {
+  "missile-up": {
+   "format": 1,
+   "name": "missile-up",
+   "grid": [
+    "S^",
+    "H",
+    "C",
+    "a",
+    "b"
+   ],
+   "legend": {
+    "a": {
+     "part": "heavygyro",
+     "rot": 0,
+     "auto": false
+    },
+    "b": {
+     "part": "booster",
+     "rot": 0,
+     "auto": false
+    }
+   },
+   "bindings": [
+    {
+     "key": "f",
+     "mode": "toggle",
+     "target": "booster",
+     "channel": "throttle",
+     "value": 1
+    },
+    {
+     "key": "x",
+     "mode": "pulse",
+     "target": "heavywarhead",
+     "channel": "detonate",
+     "value": 1
+    },
+    {
+     "key": "g",
+     "mode": "script",
+     "script": "guide"
+    }
+   ],
+   "scripts": [
+    {
+     "id": "guide",
+     "params": {
+      "arc": 1,
+      "height": 60,
+      "arcSpeed": 50,
+      "clear": 0.4,
+      "clearDist": 15,
+      "thrust": 400,
+      "gyroTorque": 200
+     },
+     "source": {
+      "file": "titan-morph.missile-up.guide.js"
+     }
+    }
+   ]
+  }
+ }
+}

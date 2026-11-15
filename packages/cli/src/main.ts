@@ -1,4 +1,4 @@
-import { parseKeyTimeline, parseWorldFile, TimelineError, type KeyPress, type WorldFile } from '@robots/sim-core';
+import { parseKeyTimeline, parseWorldFile, TimelineError, type KeyPress, type World, type WorldFile } from '@robots/sim-core';
 import { gitBuild } from './gitBuild';
 import { BLUEPRINT_DIR, DEFAULT_WORLD, loadBlueprintFile, readBlueprint, readJson, REPO_ROOT, resolveBlueprint, resolveReplay, resolveUserPath } from './blueprintFiles';
 import { formatReport, InvalidBlueprint, runSim } from './commands/run';
@@ -19,6 +19,7 @@ import { flagProblem } from './flags';
 import { bench, BENCH_SCENES, formatBench, type BenchScene } from './commands/bench';
 import { duel, DuelStopped, formatDuel, parseAdd, SpawnRefused, type Bounds, type DuelAdd, type DuelEntry, type DuelReport } from './commands/duel';
 import { createV8Host } from './v8Host';
+import { FLASH_DEFAULTS, FlashWatch, flashStats, formatFlash, type FlashOptions } from './commands/flash';
 import { cachedDuels } from './commands/duelCache';
 import { defaultWorkers, DuelPool } from './duelPool';
 import { DEFAULT_CHECK_EVERY, spotCheckCount, spotCheckSummary, spotChecked } from './spotCheck';
@@ -94,6 +95,12 @@ commands
                      QuickJS: a script near its budget, memory or stack limit can end differently
                      (packages/cli/src/v8Host.ts). V8 counts no budget; a QuickJS duel prints each script's
                      busiest call and warns past half its budget
+  flash <a> <b> [the duel's flags] [--window <s>] [--share <0..1>] [--every <s>] [--logs]
+                     the flash counter (titan-morph): runs the duel exactly as duel does and prints it, then for
+                     each main robot how much it changed shape: big rebuilds (a stretch in which more than --share
+                     (0.3) of its parts were made or sold within --window (30) s), parts made and sold, which weapons
+                     it fired, and its juice every --every (60) s: on the robot, in the tank (builds under way
+                     included), and lost. --logs also prints both robots' script log lines
   tournament <roster.json> [--seeds 1,2,3] [--seconds 240] [--workers <n>] [--out <dir>] [--only <name>]
                      [--world <path>] [--bounds <x>,<y>] [--speed-seconds <n>] [--add <as for duel>] [--fresh]
                      [--engine quickjs|v8] [--check-every <n>]
@@ -135,7 +142,7 @@ flags (for run and determinism unless a command lists its own; a flag a command 
   --json             print the run report as json`;
 
 /** Flags that never take a value, so `--json run` does not swallow the command. */
-const BOOLEAN_FLAGS = new Set(['json', 'unlimited', 'no-smoke-jam', 'mirror', 'force', 'help', 'flip']);
+const BOOLEAN_FLAGS = new Set(['json', 'unlimited', 'no-smoke-jam', 'mirror', 'force', 'help', 'flip', 'logs']);
 
 function parseArgs(argv: string[]): { positional: string[]; flags: Map<string, string>; drops: string[]; adds: string[] } {
   const flags = new Map<string, string>();
@@ -230,6 +237,7 @@ async function main(): Promise<number> {
   if (command === 'bench') return benchCommand(positional, flags);
   if (command === 'hashes') return hashesCommand(positional, flags);
   if (command === 'duel') return duelCommand(positional, flags, adds);
+  if (command === 'flash') return duelCommand(positional, flags, adds, true);
   if (command === 'tournament') return tournamentCommand(positional, flags, adds);
   if (!['run', 'show', 'validate', 'determinism'].includes(command)) {
     console.log(USAGE);
@@ -362,7 +370,7 @@ function addFlags(adds: readonly string[]): DuelAdd[] {
   });
 }
 
-async function duelCommand(positional: string[], flags: Map<string, string>, adds: readonly string[]): Promise<number> {
+async function duelCommand(positional: string[], flags: Map<string, string>, adds: readonly string[], flash = false): Promise<number> {
   const [, aArg, bArg] = positional;
   if (aArg === undefined || bArg === undefined) {
     console.error('duel needs two blueprints: pnpm sim duel enemy-gun-drone enemy-walker');
@@ -385,11 +393,23 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
     const opts = { seed: seedFlag(flags), seconds, ...(flags.has('world') ? { file: loadWorld(flags) } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(add.length > 0 ? { add } : {}) };
     const a = entry(aArg, 'ya');
     const b = entry(bArg, 'yb');
+    const fo: FlashOptions = { window: numberFlag(flags, 'window', FLASH_DEFAULTS.window), share: numberFlag(flags, 'share', FLASH_DEFAULTS.share), every: numberFlag(flags, 'every', FLASH_DEFAULTS.every) };
+    // The flash counter watches the same duel tick by tick; a fresh watch for each run (V8 may hand over to QuickJS).
+    let watch = new FlashWatch([a.name, b.name], fo);
+    let seen: World | undefined;
+    const look = (w: World): void => {
+      if (!flash) return;
+      if (seen !== w) {
+        seen = w;
+        watch = new FlashWatch([a.name, b.name], fo);
+      }
+      watch.tick(w);
+    };
     let r: DuelReport | undefined;
     if (engine === 'v8') {
       const v8 = await createV8Host();
       try {
-        r = await duel(a, b, { ...opts, stop: () => v8.unsure, world: { scripts: v8 } });
+        r = await duel(a, b, { ...opts, stop: (w) => (look(w), v8.unsure), world: { scripts: v8 } });
       } catch (e) {
         if (!(e instanceof DuelStopped)) throw e;
       }
@@ -398,8 +418,14 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
         r = undefined;
       }
     }
-    r ??= await duel(a, b, opts);
+    r ??= await duel(a, b, { ...opts, stop: (w) => (look(w), undefined) });
     console.log(flags.has('json') ? JSON.stringify(r) : formatDuel(r));
+    if (flash && seen) {
+      for (const side of watch.sides) {
+        console.log(formatFlash(flashStats(seen.events, side, seen.dt, fo), fo));
+        if (flags.has('logs')) for (const l of side.logs) console.log(`    t=${l.t.toFixed(2).padStart(8)} ${l.script}: ${l.text}`);
+      }
+    }
     return 0;
   } catch (e) {
     if (e instanceof InvalidBlueprint || e instanceof SpawnRefused) {
