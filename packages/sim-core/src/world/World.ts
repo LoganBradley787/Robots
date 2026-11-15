@@ -3616,9 +3616,10 @@ export class World {
     this.decoys.clear();
     for (const r of this.robots) {
       let others = 0;
-      for (const bp of r.blueprint.parts) {
-        const part = r.parts.get(bp.id);
-        if (!part || (part.burn ?? 0) <= 0 || part.decoyOf === undefined) continue;
+      // Only a decoy is ever lit for a robot (burnDecoy), and the kept arming list holds every decoy, in the robot's part
+      // order, which is its blueprint's: walking every titan's blueprint for them was 5% of a swarm duel.
+      for (const part of partLists(r).arming) {
+        if ((part.burn ?? 0) <= 0 || part.decoyOf === undefined) continue;
         this.decoys.add(part);
         if (part.decoyOf !== r.id) others++;
         const group = r.groups[part.group];
