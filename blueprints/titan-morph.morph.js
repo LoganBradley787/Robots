@@ -421,7 +421,8 @@ function goPhase(phase, form, why) {
  */
 function nextForm(e) {
   const d = e ? Math.hypot(e.x - self.pos.x, e.y - self.pos.y) : 1e9;
-  const flies = e && e.y - groundY() > 25;
+  // A landing that failed lately (shoved along by a rammer): no ground form for a while.
+  const flies = e && e.y - groundY() > 25 && !(time < (state.noLand ?? -1));
   if ((tank() ?? 0) < 1500) return 'dart';
   switch (state.form) {
     case 'dart':
@@ -562,6 +563,7 @@ function brain(e) {
       if (!landed() && t > 40) {
         const cur = state.targets[0];
         say(`could not land in 40 s: fights on as the ${cur}`);
+        state.noLand = time + 90;
         goPhase('fight', cur, 'landing given up');
         setTargets([cur], []);
         break;
@@ -620,8 +622,9 @@ function lifted() {
   return liftRatio() > 1.2;
 }
 
+/** Down on the ground: low and not falling. Sliding along it (a rammer pushing it) counts: it is on the ground. */
 function landed() {
-  return clearance() < 0.8 && Math.hypot(self.vel.x, self.vel.y) < 2;
+  return clearance() < 1.5 && Math.abs(self.vel.y) < 3;
 }
 
 // --- the pilot
@@ -682,6 +685,8 @@ function idle() {
 
 /** Flies its center of mass toward (tx, ty), no faster than vmax, leaning at most `lean` radians. */
 function fly(tx, ty, vmax, lean) {
+  // Never toward the ends of the world: a robot shoved off the ground's end falls out of it.
+  if (ground) tx = clamp(tx, -ground.x + 3000, ground.x - 3000);
   const g = groups();
   if (g.lift.length === 0) return idle();
   const c = massCenter();
