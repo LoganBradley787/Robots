@@ -401,6 +401,8 @@ function setTargets(targets, keep) {
   state.sellFirst = false;
   state.lostHere = 0;
   state.since = time;
+  state.wantWas = undefined;
+  state.wantAt = time;
 }
 
 function goPhase(phase, form, why) {
@@ -431,6 +433,20 @@ function nextForm(e) {
     default:
       return 'dart';
   }
+}
+
+/**
+ * Whether growing toward the targets has come as far as it will: all but a few of `want` there and next to nothing
+ * of the old form left, or nothing gained for 8 s with most of it there (a cell under the ground or in rubble, one a
+ * turret swings through, a part it cannot sell without cutting itself in two).
+ */
+function settled(p, want) {
+  if (want !== state.wantWas) {
+    state.wantWas = want;
+    state.wantAt = time;
+  }
+  const stalled = time - (state.wantAt ?? time) > 8;
+  return (want <= Math.max(3, 0.04 * p.total) && p.extra.length <= 2) || (stalled && want < 0.25 * p.total && p.extra.length <= 8);
 }
 
 /** The last plan, if it was made for the targets there are now. */
@@ -469,7 +485,7 @@ function brain(e) {
     case 'open': {
       // Inside the brick: the dart grows while the inside is sold. Done when the dart is all there.
       const p = current();
-      if (p && p.want.length === 0) {
+      if (p && settled(p, p.want.length)) {
         goPhase('crack', 'dart', 'the dart is grown');
         setTargets(['gunports', 'dart'], []);
       } else if (danger(e)) {
@@ -486,6 +502,12 @@ function brain(e) {
       const roofLeft = p.extra.filter((id) => inColumn(state.info[id])).length;
       // The gun ports stay till the rest of the shell is sold, then go with the last of it.
       if (state.targets.includes('gunports') && !state.escape && p.extra.length === 0) setTargets([state.form], []);
+      // A shell that stops shrinking (a part it cannot sell without cutting itself in two) is cut loose.
+      if (p.extra.length !== state.extraWas) {
+        state.extraWas = p.extra.length;
+        state.extraAt = time;
+      }
+      if (!state.cut && p.extra.length > 0 && time - (state.extraAt ?? time) > 8 && roofLeft < 3) state.escape = true;
       if ((state.escape || danger(e)) && roofLeft < 3 && !state.cut) {
         state.cut = true;
         say(`cutting loose from the shell (${p.extra.length} parts of it left behind)`);
@@ -543,14 +565,7 @@ function brain(e) {
     }
     case 'morph': {
       const p = current();
-      if (p && p.want.length !== state.wantWas) {
-        state.wantWas = p.want.length;
-        state.wantAt = time;
-      }
-      // Done when all but a few parts are there and nothing of the old form is left, or when it stops getting nearer
-      // (a cell under the ground, or one a turret swings through).
-      const stalled = p && time - (state.wantAt ?? time) > 8 && p.want.length < 0.15 * p.total;
-      if (p && p.extra.length <= 2 && (p.want.length <= Math.max(3, 0.04 * p.total) || stalled)) {
+      if (p && settled(p, p.want.length)) {
         goPhase('fight', state.form, 'grown');
         setTargets([state.form], []);
         state.been[state.form] = true;
@@ -560,7 +575,7 @@ function brain(e) {
     case 'cocoon': {
       const p = current();
       const left = p ? p.want.filter((w) => w.mod === 'dart').length : 99;
-      if (p && left <= 2 && p.extra.length <= 2) {
+      if (p && settled(p, left)) {
         goPhase('crack', 'dart', 'a new dart inside');
         setTargets(['dart'], []);
       }
@@ -712,7 +727,20 @@ function steer(e) {
     return fly(me.x + side * 15, ty, h > 20 ? 20 : 4, 0.2);
   }
   if (state.phase === 'crack') return fly(me.x, me.y + 30, 12, 0.05);
-  if (!e) return fly(me.x, gy + 80, 20, 0.2);
+  if (!e) {
+    // Lost it (a jammer, or it ran off to rest): go and look where it was last seen, and on the way it was going.
+    const f0 = state.foe;
+    if (!f0) return fly(me.x, gy + 80, 20, 0.2);
+    const k = Math.min(time - f0.at, 15);
+    const lx = f0.x + f0.vx * k;
+    if (Math.abs(lx - me.x) < 60 && !state.searchSaid) {
+      say('nothing where it was last seen: searching on');
+      state.searchSaid = true;
+    }
+    const on = Math.abs(lx - me.x) < 60 ? Math.sign(f0.vx || me.x - lx || 1) * 400 : 0;
+    return fly(lx + on, gy + 120, f.vmax ?? 30, f.lean ?? 0.2);
+  }
+  state.searchSaid = false;
   let side = Math.sign(me.x - e.x) || 1;
   // Morphing in the air: stand well off while the new form is soft.
   const range = state.phase === 'morph' ? 600 : f.range;
