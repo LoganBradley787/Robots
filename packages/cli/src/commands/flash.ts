@@ -2,21 +2,19 @@ import type { World, WorldEvent } from '@robots/sim-core';
 
 /**
  * The flash counter (`pnpm sim flash`, titan-morph, 2026-11-15): a duel, and for each main robot how much it changed
- * shape. A big rebuild is making and selling that adds up to `share` of the robot's parts with no pause of `window`
- * seconds in it; it also counts the parts it made and sold, which weapons it fired, and its juice over time (on the
+ * shape. A big rebuild is a busy stretch of making and selling (split from the next by a few quiet seconds) that adds up
+ * to `share` of the robot's parts; it also counts the parts it made and sold, which weapons it fired, and its juice over time (on the
  * robot, in the tank, lost). Generic: it reads world events and the juice readout, nothing of any one robot.
  */
 
 export interface FlashOptions {
-  /** Seconds a burst of making and selling is counted over. */
-  window: number;
   /** Share of the robot's parts that makes a burst a big rebuild. */
   share: number;
   /** Seconds between juice samples. */
   every: number;
 }
 
-export const FLASH_DEFAULTS: FlashOptions = { window: 30, share: 0.3, every: 60 };
+export const FLASH_DEFAULTS: FlashOptions = { share: 0.3, every: 60 };
 
 export interface JuiceSample {
   t: number;
@@ -143,35 +141,29 @@ export function flashStats(events: readonly WorldEvent[], side: FlashSide, dt: n
     else if (e.kind === 'boltHit' && e.by === id) boltHits++;
     else if (e.kind === 'released' && e.robot === id) released++;
   }
-  // A big rebuild: making and selling that adds up to `share` of the most parts the robot had meanwhile. Counted as it
-  // goes, so a long chain of changes counts once for each such turnover, and a pause of a whole window with nothing
-  // made or sold starts the count again (a few repairs now and then never add up to one).
-  const w = Math.max(1, Math.round(opts.window));
-  const rebuilds: [number, number][] = [];
-  let acc = 0;
-  let most = 0;
-  let from = -1;
-  let idle = 0;
+  // A big rebuild: a busy stretch (each second with making and selling in the 10 s round it of at least `rest` of its
+  // parts) in which what was made and sold adds up to `share` of the most parts the robot had in it. A quiet spell of a
+  // few seconds between two changes of form splits them; the repairs of a fight never add up to one.
+  const REST = 0.05;
+  const busy: boolean[] = [];
   for (let s = 0; s < seconds; s++) {
-    const c = churn[s] ?? 0;
-    most = Math.max(most, side.parts[s] ?? 0);
-    if (c === 0) {
-      if (++idle >= w) {
-        acc = 0;
-        from = -1;
-        most = side.parts[s] ?? 0;
-      }
-      continue;
+    let sum = 0;
+    for (let k = Math.max(0, s - 4); k <= Math.min(seconds - 1, s + 5); k++) sum += churn[k] ?? 0;
+    busy.push(sum >= REST * Math.max(1, side.parts[s] ?? 0));
+  }
+  const rebuilds: [number, number][] = [];
+  for (let s = 0; s < seconds; s++) {
+    if (!busy[s]) continue;
+    let e = s;
+    while (e + 1 < seconds && busy[e + 1]) e++;
+    let total = 0;
+    let most = 1;
+    for (let k = s; k <= e; k++) {
+      total += churn[k] ?? 0;
+      most = Math.max(most, side.parts[k] ?? 0);
     }
-    idle = 0;
-    if (from < 0) from = s;
-    acc += c;
-    if (acc >= opts.share * Math.max(1, most)) {
-      rebuilds.push([from, s]);
-      acc = 0;
-      from = -1;
-      most = side.parts[s] ?? 0;
-    }
+    if (total >= opts.share * most) rebuilds.push([s, e]);
+    s = e;
   }
   return { name: side.name, rebuilds, made, sold, startParts: side.startParts, cannon, laserBurns, lasers: lasers.size, gunHits, boltHits, released, juice: side.juice, ...(end !== undefined ? { end } : {}) };
 }
@@ -182,7 +174,7 @@ export function formatFlash(stats: FlashStats, opts: FlashOptions): string {
   const lines: string[] = [];
   lines.push(`flash: ${stats.name}`);
   const spans = stats.rebuilds.map(([a, b]) => `${a}-${b} s`).join(', ');
-  lines.push(`  big rebuilds (made and sold adding up to ${Math.round(opts.share * 100)}% of its parts, no pause of ${opts.window} s): ${stats.rebuilds.length}${spans ? ` (${spans})` : ''}`);
+  lines.push(`  big rebuilds (busy stretches whose making and selling add up to ${Math.round(opts.share * 100)}% of its parts): ${stats.rebuilds.length}${spans ? ` (${spans})` : ''}`);
   const share = stats.startParts > 0 ? (stats.made / stats.startParts).toFixed(2) : '0';
   lines.push(`  parts made ${stats.made} (${share} times its ${stats.startParts} starting parts), sold ${stats.sold}`);
   const used: string[] = [];

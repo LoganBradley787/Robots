@@ -558,6 +558,14 @@ function brain(e) {
       break;
     }
     case 'land': {
+      // Shoved about too long to land (a rammer pushing it along): it fights on as it is and tries the next form later.
+      if (!landed() && t > 40) {
+        const cur = state.targets[0];
+        say(`could not land in 40 s: fights on as the ${cur}`);
+        goPhase('fight', cur, 'landing given up');
+        setTargets([cur], []);
+        break;
+      }
       if (landed()) {
         if (state.form === 'cocoon') {
           goPhase('cocoon', 'cocoon', 'landed');

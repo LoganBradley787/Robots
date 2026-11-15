@@ -21,7 +21,7 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   bench: ['n', 'seconds', 'json'],
   hashes: ['seconds', 'save', 'against', 'engine'],
   duel: ['ya', 'yb', 'seed', 'seconds', 'world', 'bounds', 'no-smoke-jam', 'add', 'engine', 'json'],
-  flash: ['ya', 'yb', 'seed', 'seconds', 'world', 'bounds', 'no-smoke-jam', 'add', 'engine', 'json', 'window', 'share', 'every', 'logs'],
+  flash: ['ya', 'yb', 'seed', 'seconds', 'world', 'bounds', 'no-smoke-jam', 'add', 'engine', 'json', 'share', 'every', 'logs'],
   tournament: ['seeds', 'seconds', 'workers', 'jobs', 'out', 'only', 'world', 'bounds', 'speed-seconds', 'add', 'engine', 'check-every', 'fresh'],
 };
 
