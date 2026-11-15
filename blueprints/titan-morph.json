@@ -54,7 +54,7 @@
    "id": "morph",
    "params": {
     "cocoonX": -12,
-    "cocoonY": 6
+    "cocoonY": 7
    },
    "source": {
     "file": "titan-morph.morph.js"
@@ -71,8 +71,9 @@
   "dart": {
    "grid": [
     ". . . = . . . . . . . . . . . . . = . . .",
-    ". . . z1 . . . . A A A A A . . . . z2 . . .",
-    ". . . r1 . . . . A Z O Z A . . . . r2 . . .",
+    ". . . z1 . . . . . . . . . . . . . z2 . . .",
+    ". . . r1 . . . . A A A A A . . . . r2 . . .",
+    ". . . F . . . . A Z O Z A . . . . F . . .",
     "p F k k k F Y F A Z C Z A F Y F k k k F q",
     "p u u u u u F u A Z Z Z A u F u u u u u q",
     "p F k Z Y Z Z Z A A A A A Z Z Z Y Z k F q",
@@ -598,6 +599,7 @@
    "grid": [
     "A A A A A A A A A A A A A A A A A A A A A A A A A",
     "A A A A A A A A A A A A A A A A A A A A A A A A A",
+    "A A . . . . . . . . . . . . . . . . . . . . . A A",
     "A A . . . . . . . . . . . . . . . . . . . . . A A",
     "A A . . . . . . . . . . . . . . . . . . . . . A A",
     "A A . . . . . . . . . . . . . . . . . . . . . A A",

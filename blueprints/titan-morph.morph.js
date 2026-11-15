@@ -689,10 +689,10 @@ function fly(tx, ty, vmax, lean) {
     dx.push(d);
     s2 += d * d;
   }
-  const base = up / liftMax;
-  const upside = Math.abs(ang) > 1.3;
+  // Tipped far over, lifting only pushes it sideways: the lift is all spent on turning it back.
+  const base = Math.abs(ang) > 1.2 ? 0 : up / liftMax;
   for (let i = 0; i < g.lift.length; i++) {
-    const t = upside ? 0 : base + (rest * dx[i]) / (BOOST * Math.max(s2, 1));
+    const t = base + (rest * dx[i]) / (BOOST * Math.max(s2, 1));
     set(g.lift[i].id, 'throttle', clamp(t, 0, 1));
   }
 }
@@ -747,8 +747,8 @@ function pilot(e) {
   if (state.phase === 'land') flying = !landed();
   // Out of energy it lands, and waits for a fifth of its store before it lifts again.
   const share = self.energy.capacity > 0 ? self.energy.stored / self.energy.capacity : 1;
-  if (share < 0.03) state.drained = true;
-  else if (share > 0.2) state.drained = false;
+  if (share < 0.02) state.drained = true;
+  else if (share > 0.05) state.drained = false;
   if (state.drained && state.phase !== 'land') flying = false;
   if (flying !== state.flying) say(flying ? 'lifting off' : 'down');
   state.flying = flying;

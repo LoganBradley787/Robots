@@ -162,8 +162,12 @@ function dart() {
   f.row(-10, -1, 'p u u u u u F u . . . . . u F u u u u u q');
   f.row(-10, 0, 'p F k k k F Y F . . . . . F Y F k k k F q');
   f.heart();
-  f.laser(-7, 1, 1);
-  f.laser(7, 1, 2);
+  // The lasers stand a row up, on frames: its top is then as far over the core as its keel is under it, so lying on
+  // its back it can grow itself again the other way up without a cell under the ground.
+  f.put(-7, 1, 'F');
+  f.put(7, 1, 'F');
+  f.laser(-7, 2, 1);
+  f.laser(7, 2, 2);
   return f;
 }
 

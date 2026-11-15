@@ -107,6 +107,8 @@ export interface FlashStats {
   boltHits: number;
   released: number;
   juice: JuiceSample[];
+  /** How its main core ended, if it did: destroyed (and when), or the robot fell off the world. */
+  end?: string;
 }
 
 /** The numbers for one side, from the world's events and what the watch saw. */
@@ -122,7 +124,10 @@ export function flashStats(events: readonly WorldEvent[], side: FlashSide, dt: n
   let gunHits = 0;
   let boltHits = 0;
   let released = 0;
+  let end: string | undefined;
   for (const e of events) {
+    if (e.kind === 'fell' && e.robot === id && e.core) end = `fell off the end of the world at t=${(e.tick * dt).toFixed(2)} s`;
+    if (e.kind === 'partDestroyed' && e.robot === id && e.partType === 'core' && end === undefined) end = `core destroyed at t=${(e.tick * dt).toFixed(2)} s, at (${e.x.toFixed(0)}, ${e.y.toFixed(0)})`;
     const at = Math.min(seconds, Math.floor(e.tick * dt));
     if (e.kind === 'partRebuilt' && e.robot === id) {
       made++;
@@ -162,7 +167,7 @@ export function flashStats(events: readonly WorldEvent[], side: FlashSide, dt: n
     else rebuilds.push([from, e]);
     s = e;
   }
-  return { name: side.name, rebuilds, made, sold, startParts: side.startParts, cannon, laserBurns, lasers: lasers.size, gunHits, boltHits, released, juice: side.juice };
+  return { name: side.name, rebuilds, made, sold, startParts: side.startParts, cannon, laserBurns, lasers: lasers.size, gunHits, boltHits, released, juice: side.juice, ...(end !== undefined ? { end } : {}) };
 }
 
 const r0 = (n: number): string => String(Math.round(n));
@@ -180,6 +185,7 @@ export function formatFlash(stats: FlashStats, opts: FlashOptions): string {
   if (stats.gunHits > 0) used.push(`gun ${stats.gunHits} shell hits`);
   if (stats.released > 0) used.push(`missiles ${stats.released} let go from its bays`);
   lines.push(`  weapons fired: ${used.length > 0 ? used.join(', ') : 'none'}`);
+  if (stats.end !== undefined) lines.push(`  its main core: ${stats.end}`);
   lines.push('  juice:     t   on robot      tank      lost');
   for (const j of stats.juice) lines.push(`        ${r0(j.t).padStart(6)} ${r0(j.onRobot).padStart(10)} ${r0(j.tank).padStart(9)} ${r0(j.lost).padStart(9)}`);
   return lines.join('\n');
