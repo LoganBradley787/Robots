@@ -26,6 +26,8 @@ const verbose = param('verbose', 1, { min: 0, max: 2 }); // 1: logs each change 
 const trace = param('trace', 0, { min: 0, max: 30 }); // s between trace lines (where it is, its tilt, the enemy); 0 for none
 
 const G = 9.81;
+// Seconds a job to make each part takes (its def's build time, times 3).
+const JOB = { frame: 0.6, booster: 3.3, heavygyro: 1.5, densebattery: 4.5, armorplate: 6, smallreactor: 15, cannon: 18, heavyrotator: 6, rotator: 2.4, laser: 6, fabbay: 3, radar: 4.5 };
 const BOOST = 400; // N, a booster at full
 const GYRO = 200; // N m, a heavy gyro at full
 
@@ -282,10 +284,16 @@ function inColumn(i) {
 /** The order to make what is wanted: the target's own order, lift first in the air. */
 function makeOrder(p) {
   const air = state.flying;
+  // Quick parts first: one more job runs for every 100 parts the robot has, so a form grown frames and batteries
+  // first grows faster than one grown in module order with its cannons (18 s each) and reactors (15 s) early. The
+  // module's own order (parts touching the robot first) still counts, so it does not try far parts it cannot reach.
   const rank = (e, i) => {
-    let r = i;
+    // Reactors early too, whatever their time: lift without them drains the batteries (round 2, seed 2: a half grown
+    // tank fell out of the sky with its reactors still to come).
+    let r = i + 12 * (e.part === 'smallreactor' ? 0 : JOB[e.part] ?? 3);
     if (air && e.part === 'booster') r -= 1e6;
     if (air && e.part === 'heavygyro') r -= 5e5;
+    if (air && e.part === 'smallreactor') r -= 4e5;
     if (state.quietAt[key(e.x, e.y)] !== undefined && time - state.quietAt[key(e.x, e.y)] < quiet) r += 1e7;
     return r;
   };
@@ -528,7 +536,7 @@ function current() {
  * half round the core, so what was its roof is now under it and its lift points at the sky again.
  */
 function turnOver() {
-  if (Math.abs(tilt()) < 2.0 || state.phase === 'open' || state.phase === 'crack') {
+  if (Math.abs(tilt()) < 2.0) {
     state.overSince = undefined;
     return false;
   }
@@ -537,6 +545,17 @@ function turnOver() {
   state.overSince = undefined;
   state.up = state.up === 180 ? 0 : 180;
   state.quietAt = {};
+  state.tops = {};
+  // The brick rolled onto its roof (a ram): the dart inside is sold and grown again the other way up, and it cracks
+  // out of what is now the brick's top (round 2, seed 3: it cracked out upside down and fell on its back).
+  if (state.phase === 'open' || state.phase === 'crack') {
+    say('the brick turned over: it grows the dart again the other way up');
+    state.changes++;
+    goPhase('crack', 'dart', 'turned over');
+    setTargets(['dart'], []);
+    state.escape = false;
+    return true;
+  }
   say(`turned over: it grows the ${state.form} again the other way up`);
   state.changes++;
   const air = FORMS[state.form]?.air === true;
@@ -817,11 +836,17 @@ function fly(tx, ty, vmax, lean) {
 
 /** Where to be: off the enemy by the form's range, over it, out of the way of a ram. */
 function steer(e) {
-  const f = FORMS[state.form] ?? FORMS.dart;
+  // Landing, it flies as the form it still is (the first target); the form it lands as may not fly at all.
+  const flyAs = state.phase === 'land' ? state.targets[0] : state.form;
+  const f = FORMS[flyAs]?.air ? FORMS[flyAs] : FORMS.dart;
   const gy = groundY();
   const me = self.pos;
   const lim = xLimit();
-  if (state.phase === 'land') {
+  // Landing with the enemy within ram reach ends in being shoved along or slammed into the ground (round 2, seed 2):
+  // it flies and dodges as the form it still is until the enemy is off, then goes down.
+  const box = state.foeBox ?? { halfW: 40 };
+  const rammable = e && e.seen && Math.hypot(e.x - me.x, e.y - me.y) < box.halfW + myHalfW() + 60;
+  if (state.phase === 'land' && !rammable) {
     const side = e ? Math.sign(me.x - e.x) || 1 : 1;
     const h = clearance();
     // Never land under the enemy: off to the side first, holding height, then down.
@@ -871,7 +896,6 @@ function steer(e) {
   // the enemy and the ground. It climbs again once their sides are clear.
   if (!state.dodging && overhead(e, 30, 3)) {
     const away = Math.sign(me.x - e.x) || side;
-    const box = state.foeBox ?? { halfW: 40 };
     tx = e.x + away * (box.halfW + myHalfW() + 80);
     ty = Math.max(gy + 15, Math.min(me.y, e.y - 40));
     if (time - (state.underSaid ?? -99) > 10) {
@@ -1006,7 +1030,11 @@ function cannons(e) {
       const onIt = Math.abs(err) < Math.max(0.006, 0.8 / Math.max(d, 1));
       const letGo = !ours && ((onIt && reach) || time - st.full > 3.3);
       fire = letGo ? 0 : 1;
-      if (letGo) state.bolts++;
+      if (letGo) {
+        state.bolts++;
+        st.shots = (st.shots ?? 0) + 1;
+      }
+      if (ours && reach) st.blocked = (st.blocked ?? 0) + dt;
     } else {
       st.full = -1;
       // Once started it holds on to the end: let go early, it drains and cannot start again until empty.
@@ -1124,6 +1152,10 @@ function tick() {
   if (trace > 0 && frame % Math.round(trace * 60) === 0) {
     const ex = e ? `e ${Math.round(e.x - self.pos.x)},${Math.round(e.y - self.pos.y)}${e.seen ? '' : ' unseen'}` : 'no enemy';
     log(`trace ${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} ${ex}`);
+  }
+  if (trace > 0 && frame % 1800 === 900) {
+    const list = turrets().map((t) => `${t.name} ${state.can[t.name]?.shots ?? 0}/${Math.round(state.can[t.name]?.blocked ?? 0)}s`);
+    if (list.length > 0) log(`cannons (shots/s blocked): ${list.join(' ')}`);
   }
   if (state.form === 'carrier' && state.phase === 'fight') bays(e);
   else if (frame % 30 === 5) emptyBays(e);
