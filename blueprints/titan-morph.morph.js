@@ -17,13 +17,15 @@
 //   (`gyro`) in its parts, holds itself level with gyros and the lift's spread, leans to move, and keeps away from
 //   the enemy's rams. It never lifts off or climbs with the enemy over it, and never leaves the arena. A ground form
 //   never lifts, except to hop clear when it is shoved along the ground. The lasers script aims and fires by itself.
+// - Round 3 (Logan: too passive): the brick fights from four roof lasers and two cannons while it sells its reactors,
+//   then cuts loose; every part it keeps is healed before it breaks (weapons and what is being hit first); under heavy
+//   fire an empty cannon slot gets a laser turret instead (a cannon is shot away in the 6 s it charges).
 // - Everything goes by its own cells (`own()`, `module()`), so it works flipped.
 
 const dwell = param('dwell', 30, { min: 10, max: 600 }); // s a form stands before it may change for the fight
 const hurtShare = param('hurtShare', 0.55, { min: 0.1, max: 1 }); // a form under this share of its parts goes to the cocoon
 const quiet = param('quiet', 5, { min: 0, max: 60 }); // s a cell that lost a part waits before it is made again
 const reserve = param('reserve', 600, { min: 0, max: 10000 }); // juice kept in the tank for a cocoon, once it fights
-const healAt = param('healAt', 0.7, { min: 0, max: 1 }); // parts under this share of health are healed in a fight
 const verbose = param('verbose', 1, { min: 0, max: 2 }); // 1: logs each change of form and phase
 const fireHits = param('fireHits', 8, { min: 1, max: 200 }); // parts hit in 3 s that count as heavy fire
 const fireLost = param('fireLost', 3, { min: 1, max: 200 }); // or parts shot off in 8 s
@@ -601,16 +603,6 @@ function guardAll() {
       state.healed++;
     }
   }
-}
-
-function healHurt() {
-  if (frame % 120 !== 45 || state.healQ.length > 20) return;
-  const list = own({ of: ['cannon', 'laser', 'heavyrotator', 'rotator', 'booster', 'armorplate', 'fabbay', 'core', 'radar', 'smallreactor', 'heavygyro'] });
-  if (!list) return;
-  const hurt = list.filter((p) => p.health < healAt * p.maxHealth && state.info[p.id] !== undefined);
-  const worth = { core: 0, cannon: 1, laser: 1, radar: 1, fabbay: 2, heavyrotator: 2, rotator: 2, booster: 3, heavygyro: 3, smallreactor: 4, armorplate: 5 };
-  hurt.sort((a, b) => (worth[a.type] ?? 9) - (worth[b.type] ?? 9) || a.health / a.maxHealth - b.health / b.maxHealth);
-  for (const p of hurt.slice(0, 30)) state.healQ.push(p.id);
 }
 
 // --- choosing forms
