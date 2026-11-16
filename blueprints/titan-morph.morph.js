@@ -1003,7 +1003,6 @@ function pilot(e) {
   if (time < (state.hopUntil ?? -1) || (state.hopUntil !== undefined && state.flying && clearance() > 2)) flying = true;
   else state.hopUntil = undefined;
   if (flying && !state.flying) state.liftAt = time;
-  if (trace > 0 && flying && !state.flying) log(`trace lift: clear ${clearance().toFixed(1)} e ${e ? Math.round(e.x - self.pos.x) + ',' + Math.round(e.y - self.pos.y) : 'none'} box ${JSON.stringify(state.foeBox ?? null)} myW ${myHalfW().toFixed(0)} over ${overhead(e, 60, 4)}`);
   if (flying || state.phase !== 'fight') state.heldAt = undefined;
   if (flying !== state.flying) say(flying ? 'lifting off' : 'down');
   state.flying = flying;
@@ -1191,8 +1190,6 @@ function tick() {
   pilot(e);
   if (trace > 0 && frame % Math.round(trace * 60) === 0) {
     const ex = e ? `e ${Math.round(e.x - self.pos.x)},${Math.round(e.y - self.pos.y)}${e.seen ? '' : ' unseen'}` : 'no enemy';
-    const on = parts.filter((p) => p.in.throttle !== undefined && (p.in.throttle ?? 0) > 0.01).map((p) => `${p.id}:${p.tags[0]}:${(p.in.throttle ?? 0).toFixed(2)}${state.info[p.id] ? '' : '?'}`);
-    if (on.length > 0 && !state.flying) log(`trace boosters on while down: ${on.slice(0, 8).join(' ')} (${on.length})`);
     log(`trace ${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} ${ex}`);
   }
   if (trace > 0 && frame % 1800 === 900) {
