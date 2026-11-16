@@ -12,9 +12,38 @@ export interface FlashOptions {
   share: number;
   /** Seconds between juice samples. */
   every: number;
+  /** The opening window, s: what each robot did in its first `window` seconds (0 for none). */
+  window?: number;
 }
 
-export const FLASH_DEFAULTS: FlashOptions = { share: 0.3, every: 60 };
+export const FLASH_DEFAULTS: FlashOptions = { share: 0.3, every: 60, window: 300 };
+
+/**
+ * What one robot did in the opening window (round 3, Logan: "it just sits there"): its shots by weapon, what it did to
+ * the enemy, its heals of hurt parts against parts put back after they broke, and the longest spell with no weapon on
+ * the enemy. Filled in tick by tick while the window lasts.
+ */
+export interface FlashWindow {
+  seconds: number;
+  cannonShots: number;
+  boltDamage: number;
+  laserSeconds: number;
+  laserDamage: number;
+  gunHits: number;
+  released: number;
+  /** The enemy's main robot: parts at the start and at the window's end, and parts it lost on its main robot. */
+  enemyStart: number;
+  enemyEnd: number;
+  enemyLost: number;
+  /** Heals of parts that were hurt (not finishing a part just made), parts made again at a cell that lost one, parts made new. */
+  healed: number;
+  rebuilt: number;
+  madeNew: number;
+  partsLost: number;
+  /** The longest spell with no laser on the enemy and no shot fired (cannon, gun, missile), and when it began. */
+  quiet: number;
+  quietFrom: number;
+}
 
 export interface JuiceSample {
   t: number;
@@ -33,12 +62,25 @@ export interface FlashSide {
   parts: number[];
   juice: JuiceSample[];
   logs: { t: number; script: string; text: string }[];
+  win?: FlashWindow;
+}
+
+/** The window's working state for one side, kept off the side so the stats stay plain data. */
+interface WindowWork {
+  cells: Map<string, string>;
+  brokeAt: Map<string, number>;
+  fresh: Set<string>;
+  lastFire: number;
+  laserTicks: number;
+  laser0: number;
 }
 
 /** Watches a duel tick by tick (the duel's `stop` hook): the two main robots' parts, juice and log lines. */
 export class FlashWatch {
   readonly sides: FlashSide[] = [];
   private lastLog = -1;
+  private seenEvents = 0;
+  private readonly work = new Map<number, WindowWork>();
 
   private readonly names: readonly [string, string];
   private readonly opts: FlashOptions;
@@ -55,6 +97,7 @@ export class FlashWatch {
       for (const s of this.sides) s.parts.push(world.robotById(s.robot)?.parts.size ?? 0);
     }
     if (world.tick % Math.max(1, Math.round(this.opts.every / world.dt)) === 0) this.sample(world);
+    this.windowTick(world);
     // Log lines are kept in one rolling list: take the new ones of the main robots.
     const logs = world.scriptLogs;
     let i = logs.length;
@@ -78,6 +121,82 @@ export class FlashWatch {
       this.sides.push({ name: this.names[k] ?? `robot ${robot.id}`, robot: robot.id, startParts: robot.parts.size, startJuice, parts: [robot.parts.size], juice: [], logs: [] });
     });
     this.sample(world);
+  }
+
+  /** The opening window, one tick on. */
+  private windowTick(world: World): void {
+    const end = this.opts.window ?? 0;
+    const t = world.tick * world.dt;
+    const events = world.events;
+    const from = this.seenEvents;
+    this.seenEvents = events.length;
+    if (end <= 0 || this.sides.length < 2) return;
+    if (t > end + world.dt / 2) return;
+    for (const [k, s] of this.sides.entries()) {
+      const foe = this.sides[1 - k];
+      if (!foe) continue;
+      const robot = world.robotById(s.robot);
+      let w = this.work.get(s.robot);
+      if (!s.win || !w) {
+        s.win = { seconds: end, cannonShots: 0, boltDamage: 0, laserSeconds: 0, laserDamage: 0, gunHits: 0, released: 0, enemyStart: foe.startParts, enemyEnd: foe.startParts, enemyLost: 0, healed: 0, rebuilt: 0, madeNew: 0, partsLost: 0, quiet: 0, quietFrom: 0 };
+        w = { cells: new Map(), brokeAt: new Map(), fresh: new Set(), lastFire: t, laserTicks: 0, laser0: world.laserStats(s.robot).damage };
+        this.work.set(s.robot, w);
+      }
+      const win = s.win;
+      // Each part's cell, so a part made where one broke counts as put back (made parts get new ids).
+      if (robot && (world.tick % 30 === 0 || w.cells.size === 0)) for (const p of robot.parts.values()) w.cells.set(p.id, `${p.x},${p.y}`);
+      let fired = false;
+      for (let i = from; i < events.length; i++) {
+        const e = events[i];
+        if (!e) continue;
+        if (e.kind === 'cannonFire' && e.robot === s.robot) {
+          win.cannonShots++;
+          fired = true;
+        } else if (e.kind === 'boltHit' && e.by === s.robot && e.robot !== s.robot) win.boltDamage += e.damage;
+        else if (e.kind === 'shellHit' && e.by === s.robot && e.robot !== s.robot) {
+          win.gunHits++;
+          fired = true;
+        } else if (e.kind === 'released' && e.robot === s.robot) {
+          win.released++;
+          fired = true;
+        } else if (e.kind === 'partDestroyed' && e.robot === foe.robot) win.enemyLost++;
+        else if (e.kind === 'partDestroyed' && e.robot === s.robot) {
+          win.partsLost++;
+          const cell = w.cells.get(e.part);
+          if (cell !== undefined) w.brokeAt.set(cell, t);
+        } else if (e.kind === 'partRebuilt' && e.robot === s.robot) {
+          const p = robot?.parts.get(e.part);
+          const cell = p ? `${p.x},${p.y}` : undefined;
+          if (cell !== undefined) w.cells.set(e.part, cell);
+          w.fresh.add(e.part);
+          if (cell !== undefined && w.brokeAt.has(cell)) {
+            win.rebuilt++;
+            w.brokeAt.delete(cell);
+          } else win.madeNew++;
+        } else if (e.kind === 'partHealed' && e.robot === s.robot) {
+          if (w.fresh.has(e.part)) w.fresh.delete(e.part);
+          else win.healed++;
+        }
+      }
+      for (const b of world.liveBeams()) {
+        if (b.robot !== s.robot || b.hitRobot === undefined) continue;
+        if (world.robotById(b.hitRobot)?.team === robot?.team) continue;
+        w.laserTicks++;
+        fired = true;
+        break;
+      }
+      if (fired || t >= end - world.dt / 2) {
+        const gap = t - w.lastFire;
+        if (gap > win.quiet) {
+          win.quiet = gap;
+          win.quietFrom = w.lastFire;
+        }
+        w.lastFire = t;
+      }
+      win.laserSeconds = w.laserTicks * world.dt;
+      win.laserDamage = world.laserStats(s.robot).damage - w.laser0;
+      win.enemyEnd = world.robotById(foe.robot)?.parts.size ?? 0;
+    }
   }
 
   private sample(world: World): void {
@@ -107,6 +226,7 @@ export interface FlashStats {
   juice: JuiceSample[];
   /** How its main core ended, if it did: destroyed (and when), or the robot fell off the world. */
   end?: string;
+  win?: FlashWindow;
 }
 
 /** The numbers for one side, from the world's events and what the watch saw. */
@@ -165,7 +285,7 @@ export function flashStats(events: readonly WorldEvent[], side: FlashSide, dt: n
     if (total >= opts.share * most) rebuilds.push([s, e]);
     s = e;
   }
-  return { name: side.name, rebuilds, made, sold, startParts: side.startParts, cannon, laserBurns, lasers: lasers.size, gunHits, boltHits, released, juice: side.juice, ...(end !== undefined ? { end } : {}) };
+  return { name: side.name, rebuilds, made, sold, startParts: side.startParts, cannon, laserBurns, lasers: lasers.size, gunHits, boltHits, released, juice: side.juice, ...(end !== undefined ? { end } : {}), ...(side.win ? { win: side.win } : {}) };
 }
 
 const r0 = (n: number): string => String(Math.round(n));
@@ -184,6 +304,15 @@ export function formatFlash(stats: FlashStats, opts: FlashOptions): string {
   if (stats.released > 0) used.push(`missiles ${stats.released} let go from its bays`);
   lines.push(`  weapons fired: ${used.length > 0 ? used.join(', ') : 'none'}`);
   if (stats.end !== undefined) lines.push(`  its main core: ${stats.end}`);
+  const w = stats.win;
+  if (w) {
+    const pct = w.enemyStart > 0 ? Math.round((100 * (w.enemyStart - w.enemyEnd)) / w.enemyStart) : 0;
+    lines.push(`  first ${w.seconds} s:`);
+    lines.push(`    shots: cannon ${w.cannonShots} (${r0(w.boltDamage)} damage to others), laser ${w.laserSeconds.toFixed(1)} s on the enemy (${r0(w.laserDamage)} damage), gun ${w.gunHits} shell hits, missiles ${w.released}`);
+    lines.push(`    the enemy: lost ${w.enemyLost} parts off its main robot, ${w.enemyStart} parts then ${w.enemyEnd} (${pct}% down, its own repairs counted)`);
+    lines.push(`    its parts: ${w.healed} heals of hurt parts, ${w.rebuilt} put back after they broke (${w.partsLost} broke), ${w.madeNew} made new`);
+    lines.push(`    longest spell with no weapon on the enemy: ${w.quiet.toFixed(1)} s (from t=${w.quietFrom.toFixed(1)} s)`);
+  }
   lines.push('  juice:     t   on robot      tank      lost');
   for (const j of stats.juice) lines.push(`        ${r0(j.t).padStart(6)} ${r0(j.onRobot).padStart(10)} ${r0(j.tank).padStart(9)} ${r0(j.lost).padStart(9)}`);
   return lines.join('\n');

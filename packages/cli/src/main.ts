@@ -95,12 +95,14 @@ commands
                      QuickJS: a script near its budget, memory or stack limit can end differently
                      (packages/cli/src/v8Host.ts). V8 counts no budget; a QuickJS duel prints each script's
                      busiest call and warns past half its budget
-  flash <a> <b> [the duel's flags] [--share <0..1>] [--every <s>] [--logs]
+  flash <a> <b> [the duel's flags] [--share <0..1>] [--every <s>] [--window <s>] [--logs]
                      the flash counter (titan-morph): runs the duel exactly as duel does and prints it, then for
                      each main robot how much it changed shape: big rebuilds (busy stretches of making and selling,
                      split by a few quiet seconds, that add up to --share (0.3) of its parts), parts made and sold, which weapons
                      it fired, and its juice every --every (60) s: on the robot, in the tank (builds under way
-                     included), and lost. --logs also prints both robots' script log lines
+                     included), and lost. For the first --window (300) s (0 for none): shots by weapon, the
+                     enemy's parts lost, heals of hurt parts against parts put back after breaking, and the
+                     longest spell with no weapon on the enemy. --logs also prints both robots' script log lines
   tournament <roster.json> [--seeds 1,2,3] [--seconds 240] [--workers <n>] [--out <dir>] [--only <name>]
                      [--world <path>] [--bounds <x>,<y>] [--speed-seconds <n>] [--add <as for duel>] [--fresh]
                      [--engine quickjs|v8] [--check-every <n>]
@@ -393,7 +395,7 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
     const opts = { seed: seedFlag(flags), seconds, ...(flags.has('world') ? { file: loadWorld(flags) } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(add.length > 0 ? { add } : {}) };
     const a = entry(aArg, 'ya');
     const b = entry(bArg, 'yb');
-    const fo: FlashOptions = { share: numberFlag(flags, 'share', FLASH_DEFAULTS.share), every: numberFlag(flags, 'every', FLASH_DEFAULTS.every) };
+    const fo: FlashOptions = { share: numberFlag(flags, 'share', FLASH_DEFAULTS.share), every: numberFlag(flags, 'every', FLASH_DEFAULTS.every), window: numberFlag(flags, 'window', FLASH_DEFAULTS.window ?? 300) };
     // The flash counter watches the same duel tick by tick; a fresh watch for each run (V8 may hand over to QuickJS).
     let watch = new FlashWatch([a.name, b.name], fo);
     let seen: World | undefined;
