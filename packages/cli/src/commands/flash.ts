@@ -43,6 +43,9 @@ export interface FlashWindow {
   /** The longest spell with no laser on the enemy and no shot fired (cannon, gun, missile), and when it began. */
   quiet: number;
   quietFrom: number;
+  /** The last shot and the last second watched, for a spell still going when the duel ended. */
+  lastFire: number;
+  upTo: number;
 }
 
 export interface JuiceSample {
@@ -138,7 +141,7 @@ export class FlashWatch {
       const robot = world.robotById(s.robot);
       let w = this.work.get(s.robot);
       if (!s.win || !w) {
-        s.win = { seconds: end, cannonShots: 0, boltDamage: 0, laserSeconds: 0, laserDamage: 0, gunHits: 0, released: 0, enemyStart: foe.startParts, enemyEnd: foe.startParts, enemyLost: 0, healed: 0, rebuilt: 0, madeNew: 0, partsLost: 0, quiet: 0, quietFrom: 0 };
+        s.win = { seconds: end, cannonShots: 0, boltDamage: 0, laserSeconds: 0, laserDamage: 0, gunHits: 0, released: 0, enemyStart: foe.startParts, enemyEnd: foe.startParts, enemyLost: 0, healed: 0, rebuilt: 0, madeNew: 0, partsLost: 0, quiet: 0, quietFrom: 0, lastFire: 0, upTo: 0 };
         w = { cells: new Map(), brokeAt: new Map(), fresh: new Set(), lastFire: t, laserTicks: 0, laser0: world.laserStats(s.robot).damage };
         this.work.set(s.robot, w);
       }
@@ -192,6 +195,12 @@ export class FlashWatch {
           win.quietFrom = w.lastFire;
         }
         w.lastFire = t;
+      }
+      win.lastFire = w.lastFire;
+      win.upTo = t;
+      if (t - w.lastFire > win.quiet) {
+        win.quiet = t - w.lastFire;
+        win.quietFrom = w.lastFire;
       }
       win.laserSeconds = w.laserTicks * world.dt;
       win.laserDamage = world.laserStats(s.robot).damage - w.laser0;
