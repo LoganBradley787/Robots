@@ -1102,7 +1102,8 @@ function shover() {
     if (c.side === 'friend' || c.mass < 100) continue;
     const d = Math.hypot(c.pos.x - self.pos.x, c.pos.y - self.pos.y);
     if (d > 150 || Math.abs(c.vel.x - self.vel.x) > 6) continue;
-    if (!best || d < best.d) best = { c, d };
+    // The heaviest piece moving along with it: scraps it shoves ahead of itself move with it too.
+    if (!best || c.mass > best.c.mass) best = { c, d };
   }
   if (!best) return null;
   const c = best.c;
