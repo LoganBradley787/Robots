@@ -836,6 +836,12 @@ function fly(tx, ty, vmax, lean) {
 
 /** Where to be: off the enemy by the form's range, over it, out of the way of a ram. */
 function steer(e) {
+  if (state.hopUntil !== undefined) {
+    const me = self.pos;
+    const h = clearance();
+    if (time < state.hopUntil) return fly(me.x, groundY() + 30, 6, 0.08);
+    return fly(me.x, me.y - Math.min(h, 3 + h * 0.4), 4, 0.08);
+  }
   // Landing, it flies as the form it still is (the first target); the form it lands as may not fly at all.
   const flyAs = state.phase === 'land' ? state.targets[0] : state.form;
   const f = FORMS[flyAs]?.air ? FORMS[flyAs] : FORMS.dart;
@@ -963,6 +969,17 @@ function pilot(e) {
       state.holdSaid = time;
     }
   }
+  // Shoved along the ground (a rammer, or a runaway wreck whose boosters kept their last push): while it still has the
+  // lift, it hops up out of the way and sets down again gently.
+  if (!flying && clearance() < 3 && Math.abs(self.vel.x) > 8 && state.phase !== 'open' && state.phase !== 'crack') {
+    state.shovedSince ??= time;
+    if (time - state.shovedSince > 2 && liftRatio() > 1.2 && !state.drained && !overhead(e, 20, 2) && state.hopUntil === undefined) {
+      state.hopUntil = time + 5;
+      say(`shoved along the ground at ${Math.round(Math.abs(self.vel.x))} m/s: hops clear`);
+    }
+  } else if (Math.abs(self.vel.x) < 4) state.shovedSince = undefined;
+  if (time < (state.hopUntil ?? -1) || (state.hopUntil !== undefined && state.flying && clearance() > 2)) flying = true;
+  else state.hopUntil = undefined;
   if (flying && !state.flying) state.liftAt = time;
   if (flying || state.phase !== 'fight') state.heldAt = undefined;
   if (flying !== state.flying) say(flying ? 'lifting off' : 'down');
@@ -1151,6 +1168,8 @@ function tick() {
   pilot(e);
   if (trace > 0 && frame % Math.round(trace * 60) === 0) {
     const ex = e ? `e ${Math.round(e.x - self.pos.x)},${Math.round(e.y - self.pos.y)}${e.seen ? '' : ' unseen'}` : 'no enemy';
+    const on = parts.filter((p) => p.in.throttle !== undefined && (p.in.throttle ?? 0) > 0.01).map((p) => `${p.id}:${p.tags[0]}:${(p.in.throttle ?? 0).toFixed(2)}${state.info[p.id] ? '' : '?'}`);
+    if (on.length > 0 && !state.flying) log(`trace boosters on while down: ${on.slice(0, 8).join(' ')} (${on.length})`);
     log(`trace ${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} ${ex}`);
   }
   if (trace > 0 && frame % 1800 === 900) {
