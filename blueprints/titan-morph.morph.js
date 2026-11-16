@@ -516,7 +516,7 @@ function isFort(form) {
 }
 
 /** A stage done: the robot fights as it is for `pause` s, making nothing new (heals go on), before the next. */
-const pause = param('pause', 12, { min: 0, max: 60 }); // s between stages of a change (the fortress's tiers, the brick's crack)
+const pause = param('pause', 12, { min: 0, max: 60 }); // s the fortress's first tier fights before the second grows
 
 /**
  * Whether growing toward the targets has come as far as it will: all but a few of `want` there and next to nothing
@@ -585,17 +585,10 @@ function brain(e) {
       // Inside the brick: the dart grows while the inside is sold. Done when the dart is all there.
       const p = current();
       // The rest of the brick is the crack's to sell: only the dart counts here.
-      // The dart grown, the sealed brick holds a moment, guns up, before it cracks.
-      if (p && settled(p, p.want.length, Infinity) && state.crackAt === undefined) {
-        state.crackAt = time + pause;
-        state.pauseUntil = state.crackAt;
-        say('the dart is grown inside: the brick holds, then cracks');
-      }
-      if (state.crackAt !== undefined && time >= state.crackAt) {
+      if (p && settled(p, p.want.length, Infinity)) {
         goPhase('crack', 'dart', 'the dart is grown');
         setTargets(['gunports', 'dart'], []);
       } else if (danger(e)) {
-        state.pauseUntil = undefined;
         goPhase('crack', 'dart', 'the shell is breaking');
         setTargets(['dart'], []);
         state.escape = true;
@@ -658,6 +651,8 @@ function brain(e) {
       }
       // A ground form that has not seen the enemy for a while flies off to look for it.
       const blind = !air && t > 10 && (!state.foe || time - state.foe.at > 25);
+      // Held on the ground under the enemy, it waits to dig in rather than change form there.
+      if (state.heldAt !== undefined) break;
       if ((blind || t > dwellOf(state.form)) && p && p.want.length < Math.max(5, 0.1 * p.total)) {
         const next = blind ? 'dart' : nextForm(e);
         if (next === state.form) break;
