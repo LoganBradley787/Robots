@@ -240,19 +240,22 @@ function fortress() {
   f.tag = 'f';
   const W = 25;
   f.fill(-W, W, -4, 'F');
+  // The base: armor on its ends and its top, frames inside with a battery every third cell and a reactor every
+  // eighth (round 2: a base of solid batteries and reactors took two to three minutes to grow under fire).
   for (let y = -3; y <= 1; y++) {
     f.put(-W, y, 'A');
     f.put(W, y, 'A');
-    for (let x = -W + 1; x <= W - 1; x++) f.put(x, y, y === -3 ? 'A' : (x + y) % 4 === 0 ? 'k' : 'Z');
+    for (let x = -W + 1; x <= W - 1; x++) f.put(x, y, (x + 3 * y) % 8 === 0 ? 'k' : (x + y) % 3 === 0 ? 'Z' : 'F');
   }
-  f.fill(-W, W, 2, 'A');
+  // Its top is armor only where the steps leave it open, out at the ends.
+  for (let x = -W; x <= W; x++) f.put(x, 2, x < -18 || x > 17 ? 'A' : 'F');
   f.heart();
-  // The steps: band k is rows 3k to 3k + 2, from x 5k - 23 to 22 - 5k. Frames inside, armor on its ends and its top.
+  // The steps: band k is rows 3k to 3k + 2, from x 5k - 23 to 22 - 5k. Frames, armor on its top row.
   for (let k = 1; k <= 4; k++) {
     const x0 = 5 * k - 23;
     const x1 = 22 - 5 * k;
     for (let y = 3 * k; y <= 3 * k + 2; y++) {
-      for (let x = x0; x <= x1; x++) f.put(x, y, x === x0 || x === x1 || y === 3 * k + 2 ? 'A' : 'F');
+      for (let x = x0; x <= x1; x++) f.put(x, y, y === 3 * k + 2 ? 'A' : 'F');
     }
   }
   // Cannon k stands on step k's floor: left at x 5k - 22, right at 21 - 5k (a cannon is two cells wide).

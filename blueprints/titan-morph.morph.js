@@ -959,9 +959,10 @@ function pilot(e) {
   if (share < 0.02) state.drained = true;
   else if (share > 0.05) state.drained = false;
   if (state.drained && state.phase !== 'land') flying = false;
-  // Never off the ground with the enemy over it or coming over: it waits on the ground, guns up, till the sky is clear.
+  // Never off the ground with the enemy over it or coming over: it waits where it is, guns up, till the sky is clear.
+  // (Not only right on the ground: a brick rolled onto its roof holds its new dart 16 m up.)
   // Once up, the steering keeps it out from under (steer).
-  if (flying && !state.flying && clearance() < 6 && overhead(e, 60, 4)) {
+  if (flying && !state.flying && overhead(e, 60, 4)) {
     flying = false;
     state.heldAt ??= time;
     if (time - (state.holdSaid ?? -99) > 10) {
@@ -981,6 +982,7 @@ function pilot(e) {
   if (time < (state.hopUntil ?? -1) || (state.hopUntil !== undefined && state.flying && clearance() > 2)) flying = true;
   else state.hopUntil = undefined;
   if (flying && !state.flying) state.liftAt = time;
+  if (trace > 0 && flying && !state.flying) log(`trace lift: clear ${clearance().toFixed(1)} e ${e ? Math.round(e.x - self.pos.x) + ',' + Math.round(e.y - self.pos.y) : 'none'} box ${JSON.stringify(state.foeBox ?? null)} myW ${myHalfW().toFixed(0)} over ${overhead(e, 60, 4)}`);
   if (flying || state.phase !== 'fight') state.heldAt = undefined;
   if (flying !== state.flying) say(flying ? 'lifting off' : 'down');
   state.flying = flying;
