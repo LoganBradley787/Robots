@@ -84,6 +84,7 @@ export class FlashWatch {
   private lastLog = -1;
   private seenEvents = 0;
   private readonly work = new Map<number, WindowWork>();
+  private readonly teams: number[] = [];
 
   private readonly names: readonly [string, string];
   private readonly opts: FlashOptions;
@@ -119,6 +120,7 @@ export class FlashWatch {
     [0, 1].forEach((team, k) => {
       const robot = world.robots.filter((r) => r.team === team).sort((a, b) => b.parts.size - a.parts.size)[0];
       if (!robot) return;
+      this.teams[k] = team;
       const j = world.juice(robot.id);
       const startJuice = j ? j.asIs + j.held + j.building : 0;
       this.sides.push({ name: this.names[k] ?? `robot ${robot.id}`, robot: robot.id, startParts: robot.parts.size, startJuice, parts: [robot.parts.size], juice: [], logs: [] });
@@ -139,6 +141,7 @@ export class FlashWatch {
       const foe = this.sides[1 - k];
       if (!foe) continue;
       const robot = world.robotById(s.robot);
+      const foeTeam = this.teams[1 - k];
       let w = this.work.get(s.robot);
       if (!s.win || !w) {
         s.win = { seconds: end, cannonShots: 0, boltDamage: 0, laserSeconds: 0, laserDamage: 0, gunHits: 0, released: 0, enemyStart: foe.startParts, enemyEnd: foe.startParts, enemyLost: 0, healed: 0, rebuilt: 0, madeNew: 0, partsLost: 0, quiet: 0, quietFrom: 0, lastFire: 0, upTo: 0 };
@@ -162,7 +165,7 @@ export class FlashWatch {
         } else if (e.kind === 'released' && e.robot === s.robot) {
           win.released++;
           fired = true;
-        } else if (e.kind === 'partDestroyed' && e.robot === foe.robot) win.enemyLost++;
+        } else if (e.kind === 'partDestroyed' && e.robot !== s.robot && world.robotById(e.robot)?.team === foeTeam) win.enemyLost++;
         else if (e.kind === 'partDestroyed' && e.robot === s.robot) {
           win.partsLost++;
           const cell = w.cells.get(e.part);
@@ -204,7 +207,11 @@ export class FlashWatch {
       }
       win.laserSeconds = w.laserTicks * world.dt;
       win.laserDamage = world.laserStats(s.robot).damage - w.laser0;
-      win.enemyEnd = world.robotById(foe.robot)?.parts.size ?? 0;
+      // The enemy as the duel counts it: a split can leave its core in a piece with another id, so its team's
+      // robots with a live core, the biggest of them.
+      let most = 0;
+      for (const r of world.robots) if (r.team === foeTeam && world.canControl(r.id)) most = Math.max(most, r.parts.size);
+      win.enemyEnd = most;
     }
   }
 
@@ -318,7 +325,7 @@ export function formatFlash(stats: FlashStats, opts: FlashOptions): string {
     const pct = w.enemyStart > 0 ? Math.round((100 * (w.enemyStart - w.enemyEnd)) / w.enemyStart) : 0;
     lines.push(`  first ${w.seconds} s:`);
     lines.push(`    shots: cannon ${w.cannonShots} (${r0(w.boltDamage)} damage to others), laser ${w.laserSeconds.toFixed(1)} s on the enemy (${r0(w.laserDamage)} damage), gun ${w.gunHits} shell hits, missiles ${w.released}`);
-    lines.push(`    the enemy: lost ${w.enemyLost} parts off its main robot, ${w.enemyStart} parts then ${w.enemyEnd} (${pct}% down, its own repairs counted)`);
+    lines.push(`    the enemy: lost ${w.enemyLost} parts, its robot with a core had ${w.enemyStart} parts then ${w.enemyEnd} (${pct}% down, its own repairs counted)`);
     lines.push(`    its parts: ${w.healed} heals of hurt parts, ${w.rebuilt} put back after they broke (${w.partsLost} broke), ${w.madeNew} made new`);
     lines.push(`    longest spell with no weapon on the enemy: ${w.quiet.toFixed(1)} s (from t=${w.quietFrom.toFixed(1)} s)`);
   }
