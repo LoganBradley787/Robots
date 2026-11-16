@@ -4,8 +4,9 @@
 //   rest is sold. Then it sells the roof over the dart and the rest of the shell, and flies out. Hit hard while still
 //   inside, it stops selling, opens the roof, cuts what holds it to the shell and leaves the shell behind.
 // - Forms are the blueprint's modules, anchored on the core: `dart` (light and fast, two lasers), `tank` (an armored
-//   flier, two cannons and two lasers), `carrier` (five fabricator bays making missiles), `fortress` (a ground base,
-//   seven cannons on three tiers, two lasers) and `cocoon` (an armor box round the dart). A change of form is one
+//   flier, three cannons and two lasers), `carrier` (five fabricator bays making missiles, grown at most once a fight),
+//   `fortress` (a ground base and a stepped pyramid, nine cannons and two lasers, grown in two tiers: `fortress1` first)
+//   and `cocoon` (an armor box round the dart). A change of form is one
 //   list: what the next form has that the robot lacks is made, what it has that the form lacks is sold. Air to air
 //   forms change in the air; a ground form lands first. Badly hurt, it lands, wraps itself in the cocoon, grows a new
 //   dart inside and cracks out: the same move as the opening.
@@ -14,7 +15,8 @@
 //   round the core), so any form can grow out of any other on the ground.
 // - The pilot flies whatever form it has: it finds its lift (tag `lift`), pushers (`pushr`, `pushl`) and gyros
 //   (`gyro`) in its parts, holds itself level with gyros and the lift's spread, leans to move, and keeps away from
-//   the enemy's rams. A ground form never lifts. The turret scripts (lasers, cannon) aim and fire by themselves.
+//   the enemy's rams. It never lifts off or climbs with the enemy over it, and never leaves the arena. A ground form
+//   never lifts, except to hop clear when it is shoved along the ground. The lasers script aims and fires by itself.
 // - Everything goes by its own cells (`own()`, `module()`), so it works flipped.
 
 const dwell = param('dwell', 30, { min: 10, max: 600 }); // s a form stands before it may change for the fight
@@ -1084,6 +1086,41 @@ function cannons(e) {
   }
 }
 
+/**
+ * Shoved along the ground for a while: the piece doing it, as a target for the cannons, aimed at the nearest of its
+ * thrusters that push the way it is being shoved. A wreck that broke off a robot keeps its last push (round 2: an 830
+ * part piece of Anvil-r drove a half grown fortress 40 km to the end of the world with nobody steering it).
+ */
+function shover() {
+  if (state.flying || state.shovedSince === undefined || time - state.shovedSince < 2) {
+    state.shover = undefined;
+    return null;
+  }
+  const dir = Math.sign(self.vel.x);
+  let best = null;
+  for (const c of contacts) {
+    if (c.side === 'friend' || c.mass < 100) continue;
+    const d = Math.hypot(c.pos.x - self.pos.x, c.pos.y - self.pos.y);
+    if (d > 150 || Math.abs(c.vel.x - self.vel.x) > 6) continue;
+    if (!best || d < best.d) best = { c, d };
+  }
+  if (!best) return null;
+  const c = best.c;
+  if (!state.shover || state.shover.id !== c.id || frame % 30 === 13) {
+    const list = scan(c.id, { has: 'throttle', acts: true, near: { x: self.pos.x, y: self.pos.y }, most: 40 });
+    const pushers = (list ?? []).filter((p) => Math.cos(p.acts) * dir > 0.5);
+    const p = pushers[0] ?? (list ?? [])[0];
+    state.shover = { id: c.id, dx: p ? p.pos.x - c.pos.x : 0, dy: p ? p.pos.y - c.pos.y : 0 };
+    if (time - (state.shoverSaid ?? -99) > 15) {
+      say(`shoved along by ${c.side === 'enemy' ? 'the enemy' : 'a wreck'} (${Math.round(c.mass)} kg): cannons on its thrusters`);
+      state.shoverSaid = time;
+    }
+  }
+  // Its thruster moves with it: kept as an offset from the piece.
+  const s0 = state.shover;
+  return { id: c.id, x: c.pos.x + s0.dx, y: c.pos.y + s0.dy, vx: c.vel.x, vy: c.vel.y, at: time, seen: true };
+}
+
 // --- the carrier's bays
 
 function bays(e) {
@@ -1198,5 +1235,5 @@ function tick() {
   }
   if (state.form === 'carrier' && state.phase === 'fight') bays(e);
   else if (frame % 30 === 5) emptyBays(e);
-  cannons(e);
+  cannons(shover() ?? e);
 }
