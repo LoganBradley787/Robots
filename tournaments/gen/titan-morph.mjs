@@ -235,8 +235,10 @@ function carrier() {
 // the top, lasers on its ends. Each step is 5 cells in and 3 up from the one below, so a cannon looking out over its
 // own side clears the step and the cannon in front of it even aimed level (round 2: on three flat tiers most cannons
 // had another cannon in their line of fire). Against an enemy on one side, that side's four and the top one shoot.
-function fortress() {
-  const f = new Form('fortress');
+// It rises in two tiers (round 2): `fortress1` is the base with its two lowest cannons and the lasers, and `fortress`
+// is the whole. The first fights while the second grows on it.
+function fortress(tier = 3) {
+  const f = new Form(tier === 3 ? 'fortress' : `fortress${tier}`);
   f.tag = 'f';
   const W = 25;
   f.fill(-W, W, -4, 'F');
@@ -251,7 +253,7 @@ function fortress() {
   for (let x = -W; x <= W; x++) f.put(x, 2, x < -18 || x > 17 ? 'A' : 'F');
   f.heart();
   // The steps: band k is rows 3k to 3k + 2, from x 5k - 23 to 22 - 5k. Frames, armor on its top row.
-  for (let k = 1; k <= 4; k++) {
+  for (let k = 1; k <= (tier === 1 ? 0 : 4); k++) {
     const x0 = 5 * k - 23;
     const x1 = 22 - 5 * k;
     for (let y = 3 * k; y <= 3 * k + 2; y++) {
@@ -259,11 +261,11 @@ function fortress() {
     }
   }
   // Cannon k stands on step k's floor: left at x 5k - 22, right at 21 - 5k (a cannon is two cells wide).
-  for (let k = 0; k <= 3; k++) {
+  for (let k = 0; k <= (tier === 1 ? 0 : 3); k++) {
     f.cannon(5 * k - 22, 3 + 3 * k, 2 * k + 1);
     f.cannon(21 - 5 * k, 3 + 3 * k, 2 * k + 2);
   }
-  f.cannon(-1, 15, 9);
+  if (tier === 3) f.cannon(-1, 15, 9);
   f.laser(-24, 3, 1);
   f.laser(24, 3, 2);
   return f;
@@ -322,7 +324,7 @@ function brick() {
   return { grid, stats: { parts, juice: Math.round(juice), mass: Math.round(mass) } };
 }
 
-const forms = [dart(), tank(), carrier(), fortress(), cocoon()];
+const forms = [dart(), tank(), carrier(), fortress(1), fortress(), cocoon()];
 
 /**
  * Where a module without a core sits from the core: module() anchors such a module on its first part in reading order

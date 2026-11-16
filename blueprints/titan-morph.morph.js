@@ -36,6 +36,7 @@ const FORMS = {
   dart: { air: true, range: 240, above: 70, vmax: 60, lean: 0.5 },
   tank: { air: true, range: 200, above: 35, vmax: 35, lean: 0.25 },
   carrier: { air: true, range: 420, above: 0, vmax: 45, lean: 0.3 },
+  fortress1: { air: false, next: 'fortress' },
   fortress: { air: false },
   cocoon: { air: false },
 };
@@ -352,6 +353,8 @@ function runJobs() {
     if (r && r.ok) free--;
   }
   if (w < 14 && state.healQ.length > 0) return;
+  // Between stages: heals only.
+  if (time < (state.pauseUntil ?? -1)) return;
   let tankNow = tank() ?? 0;
   const keepBack = state.phase === 'fight' ? reserve : 0;
   // A slot kept free for the heart while it is under fire.
@@ -493,10 +496,10 @@ function nextForm(e) {
   const flies = e && e.y - groundY() > 25 && !(time < (state.noLand ?? -1));
   const juice = tank() ?? 0;
   if (juice < 1500) return 'dart';
-  if (state.form === 'fortress' || state.form === 'cocoon') return 'dart';
+  if (isFort(state.form) || state.form === 'cocoon') return 'dart';
   // The dart is the way between forms: it goes by the tank (an air to air change) before it lands as the fortress.
   if (state.form === 'dart' && d < 500) return 'tank';
-  if (flies && juice > 2500) return 'fortress';
+  if (flies && juice > 2500) return 'fortress1';
   if (state.form !== 'carrier' && !state.been.carrier && d > 400) return 'carrier';
   if (state.form === 'tank') return 'dart';
   return 'tank';
@@ -504,8 +507,16 @@ function nextForm(e) {
 
 /** How long a form stands before it may change for the fight: the fortress three times as long, the dart a third. */
 function dwellOf(form) {
-  return form === 'fortress' ? 3 * dwell : form === 'dart' ? dwell / 3 : dwell;
+  return isFort(form) ? 3 * dwell : form === 'dart' ? dwell / 3 : dwell;
 }
+
+/** The fortress or its first tier. */
+function isFort(form) {
+  return form === 'fortress' || form === 'fortress1';
+}
+
+/** A stage done: the robot fights as it is for `pause` s, making nothing new (heals go on), before the next. */
+const pause = param('pause', 12, { min: 0, max: 60 }); // s between stages of a change (the fortress's tiers, the brick's crack)
 
 /**
  * Whether growing toward the targets has come as far as it will: all but a few of `want` there and next to nothing
@@ -574,10 +585,17 @@ function brain(e) {
       // Inside the brick: the dart grows while the inside is sold. Done when the dart is all there.
       const p = current();
       // The rest of the brick is the crack's to sell: only the dart counts here.
-      if (p && settled(p, p.want.length, Infinity)) {
+      // The dart grown, the sealed brick holds a moment, guns up, before it cracks.
+      if (p && settled(p, p.want.length, Infinity) && state.crackAt === undefined) {
+        state.crackAt = time + pause;
+        state.pauseUntil = state.crackAt;
+        say('the dart is grown inside: the brick holds, then cracks');
+      }
+      if (state.crackAt !== undefined && time >= state.crackAt) {
         goPhase('crack', 'dart', 'the dart is grown');
         setTargets(['gunports', 'dart'], []);
       } else if (danger(e)) {
+        state.pauseUntil = undefined;
         goPhase('crack', 'dart', 'the shell is breaking');
         setTargets(['dart'], []);
         state.escape = true;
@@ -613,6 +631,13 @@ function brain(e) {
     case 'fight': {
       const p = current();
       const share = state.formShareKey === planKey() ? state.formShare : 1;
+      // A tier done: once it has fought a while, the next grows on it.
+      const nextTier = FORMS[state.form]?.next;
+      if (nextTier && t > pause) {
+        goPhase('morph', nextTier, `the ${state.form} rises`);
+        setTargets([nextTier], []);
+        break;
+      }
       if (t > 8 && p && share < hurtShare && (tank() ?? 0) > 300) {
         const cur = state.form;
         if (air) {
@@ -625,9 +650,9 @@ function brain(e) {
         break;
       }
       // Held on the ground under a flying enemy: it digs in as the fortress where it is, guns up at it.
-      if (air && state.heldAt !== undefined && time - state.heldAt > 5 && (tank() ?? 0) > 2500 && e && e.y - groundY() > 25) {
-        goPhase('morph', 'fortress', 'the enemy is over it: it digs in');
-        setTargets(['fortress'], []);
+      if (air && state.heldAt !== undefined && time - state.heldAt > pause && (tank() ?? 0) > 2500 && e && e.y - groundY() > 25) {
+        goPhase('morph', 'fortress1', 'the enemy is over it: it digs in');
+        setTargets(['fortress1'], []);
         state.heldAt = undefined;
         break;
       }
@@ -677,6 +702,7 @@ function brain(e) {
         goPhase('fight', state.form, 'grown');
         setTargets([state.form], []);
         state.been[state.form] = true;
+        if (FORMS[state.form]?.next) state.pauseUntil = time + pause;
       }
       break;
     }

@@ -429,6 +429,105 @@
     }
    }
   },
+  "fortress1": {
+   "grid": [
+    ". . . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . . .",
+    ". . . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . . .",
+    ". = . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . = .",
+    ". z1 . c1 = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . c2 = . z2 .",
+    ". r1 . R1 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . R2 . . r2 .",
+    "A A A A A A A F F F F F F F F F F F F F F F F A A A A A F F F F F F F F F F F F F F F A A A A A A A A",
+    "A F F Z F F k F F Z F F Z F k Z F F Z F F Z k A Z O Z A F F k F F Z F F Z F k Z F F Z F F Z k F Z F A",
+    "A k F F Z F F Z F k Z F F Z F F Z k F Z F F Z A Z C Z A Z F F Z F k Z F F Z F F Z k F Z F F Z F F k A",
+    "A F Z F k Z F F Z F F Z k F Z F F Z F F k F F A Z Z Z A k Z F F Z F F Z k F Z F F Z F F k F F Z F F A",
+    "A F F Z F F Z k F Z F F Z F F k F F Z F F Z F A A A A A F F Z k F Z F F Z F F k F F Z F F Z F k Z F A",
+    "A Z k F Z F F Z F F k F F Z F F Z F k Z F F Z F F Z k F Z F F Z F F k F F Z F F Z F k Z F F Z F F Z A",
+    "F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F"
+   ],
+   "legend": {
+    "C": {
+     "part": "core"
+    },
+    "O": {
+     "part": "radar",
+     "tags": [
+      "radar"
+     ]
+    },
+    "Z": {
+     "part": "densebattery"
+    },
+    "A": {
+     "part": "armorplate"
+    },
+    "F": {
+     "part": "frame"
+    },
+    "k": {
+     "part": "smallreactor"
+    },
+    "R1": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "fc1.rot"
+     ],
+     "auto": false
+    },
+    "c1": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "fc1.cannon"
+     ]
+    },
+    "R2": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "fc2.rot"
+     ],
+     "auto": false
+    },
+    "c2": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "fc2.cannon"
+     ]
+    },
+    "r1": {
+     "part": "rotator",
+     "rot": 0,
+     "tags": [
+      "fl1.rot"
+     ],
+     "auto": false
+    },
+    "z1": {
+     "part": "laser",
+     "rot": 0,
+     "tags": [
+      "fl1.laser"
+     ]
+    },
+    "r2": {
+     "part": "rotator",
+     "rot": 0,
+     "tags": [
+      "fl2.rot"
+     ],
+     "auto": false
+    },
+    "z2": {
+     "part": "laser",
+     "rot": 0,
+     "tags": [
+      "fl2.laser"
+     ]
+    }
+   }
+  },
   "fortress": {
    "grid": [
     ". . . . . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . . .",
