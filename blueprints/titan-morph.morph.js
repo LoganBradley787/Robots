@@ -25,6 +25,9 @@ const quiet = param('quiet', 5, { min: 0, max: 60 }); // s a cell that lost a pa
 const reserve = param('reserve', 600, { min: 0, max: 10000 }); // juice kept in the tank for a cocoon, once it fights
 const healAt = param('healAt', 0.7, { min: 0, max: 1 }); // parts under this share of health are healed in a fight
 const verbose = param('verbose', 1, { min: 0, max: 2 }); // 1: logs each change of form and phase
+const fireHits = param('fireHits', 8, { min: 1, max: 200 }); // parts hit in 3 s that count as heavy fire
+const fireLost = param('fireLost', 3, { min: 1, max: 200 }); // or parts shot off in 8 s
+const calm = param('calm', 20, { min: 0, max: 300 }); // s without heavy fire before a cannon slot wants its cannon back
 const trace = param('trace', 0, { min: 0, max: 30 }); // s between trace lines (where it is, its tilt, the enemy); 0 for none
 
 const G = 9.81;
@@ -200,7 +203,69 @@ function gunports() {
     out.push({ part: 'heavyrotator', x: state.core.x + rx, y: roof + 1, rot: 0, tags: ['gunports', name + '.rot'], auto: false });
     out.push({ part: 'cannon', x: state.core.x + cx, y: roof + 2, rot: 0, tags: ['gunports', name + '.cannon'] });
   });
+  // Round 3 (Logan: it sat there for minutes doing nothing): laser turrets as well, so the brick shoots from its first
+  // seconds: one on each corner of the roof and two down each wall, pointing out. None stands over the dart, so the
+  // way up can be sold while they fight on. A laser is 1 wide, so flipped its cell is just -x.
+  [[-14, 'gl1'], [14, 'gl2']].forEach(([x, name]) => {
+    const rx = state.flipped ? -x : x;
+    out.push({ part: 'rotator', x: state.core.x + rx, y: roof + 1, rot: 0, tags: ['gunports', name + '.rot'], auto: false });
+    out.push({ part: 'laser', x: state.core.x + rx, y: roof + 2, rot: 0, tags: ['gunports', name + '.laser'] });
+  });
+  [[-1, 4, 'gw1'], [-1, 14, 'gw2'], [1, 4, 'gw3'], [1, 14, 'gw4']].forEach(([side, y, name]) => {
+    const rot = side > 0 ? 270 : 90;
+    out.push({ part: 'rotator', x: state.core.x + 15 * side, y: state.core.y + y, rot, tags: ['gunports', name + '.rot'], auto: false });
+    out.push({ part: 'laser', x: state.core.x + 16 * side, y: state.core.y + y, rot, tags: ['gunports', name + '.laser'] });
+  });
   return out;
+}
+
+/**
+ * Under fire, a cannon slot not yet filled gets a laser turret instead (round 3, Logan: a cannon is a sitting duck for
+ * the 8 s it takes to get a shot off, and is shot away first; a laser fires at once and is cheap to make again). The
+ * laser stands on an ordinary rotator on the heavy rotator's cell, pointing the same way. A cannon already there
+ * stays. Calm again for a while, the slot wants its cannon back and the laser in it is sold.
+ */
+function laserSlots(list) {
+  if (!state.lz) return { list, conflict: [] };
+  const rots = {};
+  for (const e of list) for (const t of e.tags ?? []) if (/\.rot$/.test(t) && e.part === 'heavyrotator') rots[t.slice(0, -4)] = e;
+  const at = liveAt();
+  const out = [];
+  const conflict = [];
+  const swap = {};
+  for (const e of list) {
+    if (e.part !== 'cannon') continue;
+    const name = (e.tags ?? []).map((t) => /^(.*)\.cannon$/.exec(t)).find((m) => m)?.[1];
+    const r = name !== undefined ? rots[name] : undefined;
+    if (!r) continue;
+    const i = e.taken !== undefined ? state.info[e.taken] : undefined;
+    if (i && i.type === 'cannon' && i.x === e.x && i.y === e.y && i.rot === e.rot) continue;
+    swap[name] = r;
+  }
+  for (const e of list) {
+    const name = (e.tags ?? []).map((t) => /^(.*)\.(cannon|rot)$/.exec(t)).find((m) => m)?.[1];
+    const r = name !== undefined ? swap[name] : undefined;
+    if (!r || (e.part !== 'cannon' && e !== r)) {
+      out.push(e);
+      continue;
+    }
+    if (e.part === 'cannon') continue;
+    const up = r.rot === 180 ? -1 : 1;
+    const tags = (r.tags ?? []).filter((t) => t !== name + '.rot');
+    const specs = [
+      { part: 'rotator', x: r.x, y: r.y, rot: r.rot, tags: [...tags, name + '.rot'], auto: false },
+      { part: 'laser', x: r.x, y: r.y + up, rot: r.rot, tags: [...tags, name + '.laser'] },
+    ];
+    for (const sp of specs) {
+      const id = at.get(`${sp.part}@${sp.x},${sp.y}/${sp.rot}`);
+      if (id !== undefined) sp.taken = id;
+    }
+    // What stands in the slot that is not the laser turret (a heavy rotator, a cannon) goes first.
+    const c = list.find((x) => x.part === 'cannon' && (x.tags ?? []).includes(name + '.cannon'));
+    for (const t of [r.taken, c?.taken]) if (t !== undefined && t !== specs[0].taken && t !== specs[1].taken) conflict.push(t);
+    out.push(...specs);
+  }
+  return { list: out, conflict };
 }
 
 /** Its live parts by anchor cell, type and turn, for matching a list of specs that is not a module. */
@@ -232,10 +297,10 @@ function plan() {
       });
     } else list = module(name, placeOf(name));
     if (!list) return null;
+    const ls = laserSlots(list);
+    list = ls.list;
+    for (const id of ls.conflict) if (liveParts().has(id)) conflict.add(id);
     for (const e of list) {
-      // Lasers wait until it is out: an enemy that sees a laser's reach keeps out of it, and one that hangs over
-      // the brick is where the cannons want it.
-      if (state.phase === 'open' && (e.part === 'laser' || e.part === 'rotator')) continue;
       total++;
       if (e.taken !== undefined) {
         const i = state.info[e.taken];
@@ -269,14 +334,20 @@ function sellOrder(p) {
       // Escaping: the way up first. Else from the inside out, the shell after, its roof and gun ports last: they are
       // what keeps it covered and armed while it is still in there.
       if (state.escape || state.cut) r += (inColumn(i) ? 0 : 1e4) - 10 * upOf(i);
-      else r += (i.type === 'armorplate' ? 1e4 : 0) + (upOf(i) > formTop(state.form) ? 2e4 : 0) + (i.type === 'cannon' || i.type === 'heavyrotator' ? 4e4 : 0) + d(id);
+      // Round 3: the reactors first (most of its juice), then the way up over the form (its roof lasers last of that,
+      // they fight till then), and then it cuts loose: the plate walls are 5 juice each and took a minute to sell.
+      else r += (i.type === 'smallreactor' ? 0 : inColumn(i) ? 1e4 + (i.type === 'laser' || i.type === 'rotator' ? 5e3 : 0) : 2e4 + (i.type === 'armorplate' ? 1e4 : 0) + (i.type === 'cannon' || i.type === 'heavyrotator' ? 4e4 : 0)) + d(id);
     }
-    else r += -d(id);
+    // Round 3: changing form, the old form's guns go last (unless the new form needs their cells), so it fires all through
+    // the change (in round 2 the dart's lasers, far from the core, were the first thing sold).
+    else r += -d(id) + (i.type === 'laser' || i.type === 'rotator' || i.type === 'cannon' || i.type === 'heavyrotator' ? 5e4 : 0);
     // In the air the lift goes last.
     if (flying && i.type === 'booster') r += 1e5;
     return r;
   };
-  return p.extra.map((id) => [rank(id), id]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  // Open and waiting for the enemy to be off: only the way up is sold, the walls stay round it.
+  const list = state.phase === 'crack' && state.escape && !state.cut && state.openAt !== undefined ? p.extra.filter((id) => inColumn(at(id))) : p.extra;
+  return list.map((id) => [rank(id), id]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 }
 
 /** Over the form being grown, in its columns: what has to go before it can fly out. */
@@ -297,6 +368,10 @@ function makeOrder(p) {
     if (air && e.part === 'booster') r -= 1e6;
     if (air && e.part === 'heavygyro') r -= 5e5;
     if (air && e.part === 'smallreactor') r -= 4e5;
+    // Round 3: then its guns, lasers first (a laser fires the moment it lands; a cannon takes 6 s to charge). One the
+    // robot cannot reach yet is refused and comes back at the next plan.
+    if (e.part === 'laser' || e.part === 'rotator') r -= 3e5;
+    else if (e.part === 'cannon' || e.part === 'heavyrotator') r -= 2e5;
     if (state.quietAt[key(e.x, e.y)] !== undefined && time - state.quietAt[key(e.x, e.y)] < quiet) r += 1e7;
     return r;
   };
@@ -318,6 +393,7 @@ function watchParts() {
     if (state.selling.has(id)) state.selling.delete(id);
     else if (i) {
       state.quietAt[key(i.x, i.y)] = time;
+      state.lossT.push(time);
       state.lostHere++;
       if (state.shellSet.has(id)) state.shellLost++;
     }
@@ -360,7 +436,7 @@ function runJobs() {
   let tankNow = tank() ?? 0;
   const keepBack = state.phase === 'fight' ? reserve : 0;
   // A slot kept free for the heart while it is under fire.
-  const spareSlot = time - (state.heartHit ?? -99) < 5 && j.free + j.jobs.length >= 3 ? 1 : 0;
+  const spareSlot = (time - (state.heartHit ?? -99) < 5 || state.lz) && j.free + j.jobs.length >= 2 ? 1 : 0;
   while (free > spareSlot && orders < 14) {
     const next = state.makeQ[0];
     const short = next !== undefined && tankNow - keepBack < 30;
@@ -451,6 +527,82 @@ function guardHeart() {
     if (r && r.ok) free--;
   }
   state.heartHit = time;
+}
+
+/**
+ * Every part, healed before it breaks (round 3, Logan: it let parts break and made them again, and only the heart's
+ * armor was healed as it went). Ten times a second it reads its own parts' health; a part that lost health since the
+ * last look was hit. The hurt are healed most urgent first: weapons, then what is being hit now, then the lowest. With
+ * no slot free, a sale or a build gives its slot up to a weapon or a part being hit that is under 60 percent (a
+ * stopped build hands back what it took). It also keeps the fire meter: heavy fire is many parts hit or shot off.
+ */
+const GUARD = { laser: 30, cannon: 30, rotator: 25, heavyrotator: 25, radar: 20, booster: 10, heavygyro: 6, armorplate: 8, smallreactor: 8, fabbay: 6 };
+function guardAll() {
+  if (frame % 6 !== 2) return;
+  const list = own();
+  if (!list) return;
+  const hp = state.hp;
+  const cand = [];
+  // What the plan sells is not healed (round 3: healing the brick's shell under fire kept it in there twice as long).
+  if (state.extraSet === undefined || state.extraOf !== state.p) {
+    state.extraOf = state.p;
+    state.extraSet = new Set(state.p ? state.p.extra : []);
+  }
+  for (const p of list) {
+    if (state.info[p.id] === undefined || state.extraSet.has(p.id)) continue;
+    const was = hp[p.id];
+    if (was !== undefined && p.health < was - 0.01) state.hitAt[p.id] = time;
+    hp[p.id] = p.health;
+    const share = p.health / p.maxHealth;
+    if (share >= 0.9) continue;
+    const hit = time - (state.hitAt[p.id] ?? -99) < 2;
+    cand.push([(GUARD[p.type] ?? 2) + (hit ? 20 : 0) + 25 * (1 - share), p, share, hit]);
+  }
+  let hits = 0;
+  for (const id in state.hitAt) {
+    if (time - state.hitAt[id] < 3) hits++;
+    else if (time - state.hitAt[id] > 30) delete state.hitAt[id];
+  }
+  while (state.lossT.length > 0 && state.lossT[0] < time - 8) state.lossT.shift();
+  if (hits >= fireHits || state.lossT.length >= fireLost) state.hot = time;
+  const lz = time - (state.hot ?? -99) < calm;
+  if (lz !== state.lz) {
+    state.lz = lz;
+    say(lz ? `under heavy fire (${hits} parts hit, ${state.lossT.length} shot off): lasers in the empty cannon slots` : 'calm: the cannon slots want their cannons');
+    if (lz) {
+      // A cannon still being made would land at one percent into the fire: stopped, its juice handed back.
+      const j = jobs();
+      for (const x of j ? j.jobs : []) {
+        const i = state.info[x.part];
+        if (x.kind !== 'heal' && x.kind !== 'scrap' && i && (i.type === 'cannon' || i.type === 'heavyrotator') && x.left > 2) stopJob(x.part);
+      }
+    }
+  }
+  if (cand.length === 0) return;
+  cand.sort((a, b) => b[0] - a[0]);
+  const j = jobs();
+  if (!j) return;
+  let free = j.free;
+  const healing = new Set(j.jobs.filter((x) => x.kind === 'heal').map((x) => x.part));
+  const top = cand.find((c) => !healing.has(c[1].id));
+  if (free <= 0 && top && top[2] < 0.6 && (top[3] || GUARD[top[1].type] >= 25) && time - (state.bumpAt ?? -9) > 0.5) {
+    const other = j.jobs.find((x) => x.kind !== 'heal');
+    if (other) {
+      stopJob(other.part);
+      state.selling.delete(other.part);
+      state.bumpAt = time;
+      free = 1;
+    }
+  }
+  for (const c of cand) {
+    if (free <= 0) break;
+    if (healing.has(c[1].id)) continue;
+    const r = heal(c[1].id);
+    if (r && r.ok) {
+      free--;
+      state.healed++;
+    }
+  }
 }
 
 function healHurt() {
@@ -610,9 +762,24 @@ function brain(e) {
         state.extraAt = time;
       }
       if (!state.cut && p.extra.length > 0 && time - (state.extraAt ?? time) > 8 && roofLeft < 3) state.escape = true;
-      if ((state.escape || danger(e)) && roofLeft < 3 && !state.cut) {
+      // Round 3: its juice in the tank (the reactors sold), or 30 s in, it opens the way up over the form. It then
+      // fights from the open shell, the walls round it and its lasers on them, and cuts loose once the enemy is off
+      // (round 3: a dart cut loose with the enemy 30 m over it was burnt to its heart in seconds), or after 60 s more,
+      // or when the walls are going.
+      const reactorsLeft = p.extra.filter((id) => state.info[id]?.type === 'smallreactor').length;
+      if (!state.escape && !state.cut && (reactorsLeft === 0 || t > 30)) {
+        state.escape = true;
+        state.openAt = time;
+        say(`it opens the way up (${reactorsLeft} reactors left in the walls, tank ${Math.round(tank() ?? 0)})`);
+      }
+      const far = !e || !e.seen || Math.hypot(e.x - self.pos.x, e.y - self.pos.y) > 220;
+      const go = far || time - (state.openAt ?? time) > 60 || state.shellLost > 120 || state.openAt === undefined;
+      if ((state.escape || danger(e)) && roofLeft < 3 && !state.cut && go) {
+        say(`cutting loose from the shell (${p.extra.length} parts of it left behind${far ? '' : ', the enemy near'})`);
+        // The gun ports stay with the shell: what the cut sells is only what touches the form.
+        if (state.targets.includes('gunports')) setTargets([state.form], []);
+        state.escape = true;
         state.cut = true;
-        say(`cutting loose from the shell (${p.extra.length} parts of it left behind)`);
       }
       if ((p.extra.length === 0 && !state.targets.includes('gunports')) || (state.cut && t > 0.5 && lifted())) {
         state.cut = false;
@@ -728,7 +895,7 @@ function formTop(name) {
 
 /** In the shell and in danger: the shell is going, the core is hurt, or the enemy is upon it. */
 function danger(e) {
-  if (state.shellLost > 20) return true;
+  if (state.shellLost > 80) return true;
   if (e && Math.hypot(e.x - self.pos.x, e.y - self.pos.y) < 90 && liftRatio() > 1.3) return true;
   return false;
 }
@@ -1202,6 +1369,11 @@ function setup() {
   state.whys = {};
   state.can = {};
   state.bolts = 0;
+  state.lossT = [];
+  state.hp = {};
+  state.hitAt = {};
+  state.healed = 0;
+  state.lz = false;
 }
 
 function tick() {
@@ -1217,7 +1389,7 @@ function tick() {
   foeSize(e);
   watchParts();
   guardHeart();
-  if (state.phase === 'fight') healHurt();
+  guardAll();
   runJobs();
   if (frame % 15 === 0) brain(e);
   if (verbose > 1 && frame % 300 === 0) {
