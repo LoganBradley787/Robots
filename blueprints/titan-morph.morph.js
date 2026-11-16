@@ -23,6 +23,7 @@ const quiet = param('quiet', 5, { min: 0, max: 60 }); // s a cell that lost a pa
 const reserve = param('reserve', 600, { min: 0, max: 10000 }); // juice kept in the tank for a cocoon, once it fights
 const healAt = param('healAt', 0.7, { min: 0, max: 1 }); // parts under this share of health are healed in a fight
 const verbose = param('verbose', 1, { min: 0, max: 2 }); // 1: logs each change of form and phase
+const trace = param('trace', 0, { min: 0, max: 30 }); // s between trace lines (where it is, its tilt, the enemy); 0 for none
 
 const G = 9.81;
 const BOOST = 400; // N, a booster at full
@@ -32,7 +33,7 @@ const GYRO = 200; // N m, a heavy gyro at full
 const FORMS = {
   dart: { air: true, range: 240, above: 70, vmax: 60, lean: 0.5 },
   tank: { air: true, range: 200, above: 35, vmax: 35, lean: 0.25 },
-  carrier: { air: true, range: 480, above: 90, vmax: 45, lean: 0.3 },
+  carrier: { air: true, range: 420, above: 0, vmax: 45, lean: 0.3 },
   fortress: { air: false },
   cocoon: { air: false },
 };
@@ -94,6 +95,63 @@ function enemy() {
 
 function groundY() {
   return ground ? ground.y : 0;
+}
+
+/**
+ * How far from the middle it may go, m: inside the arena's edge when there is one (a duel is lost past it), else well
+ * inside the ground's ends (shoved off one, it falls out of the world). Round 1 clamped to the ground's ends less
+ * 3000 m, which on the arena's 4 km ground is an empty range and sent every target to x 1000, through the enemy.
+ */
+function xLimit() {
+  if (arena) return Math.max(50, arena.x - 150);
+  if (ground) return Math.max(50, ground.x - 3000);
+  return 1e9;
+}
+
+/**
+ * The enemy's size, from the parts furthest left, right, up and down (4 cheap scans, every few seconds): `halfW` from
+ * its core to its furthest side, `low` and `top` from its core down and up.
+ */
+function foeSize(e) {
+  const f = state.foeBox;
+  // On its own beat (frame 27 of each 30): the plan's module() and spare(), and guardHeart's own(), share the 4 scans a tick.
+  if (frame % 30 !== 27 || !e || !e.seen || (f && f.id === e.id && time - f.at < 3)) return;
+  const far = 1e6;
+  const pick = (dx, dy) => {
+    const l = scan(e.id, { near: { x: e.x + dx * far, y: e.y + dy * far }, most: 1 });
+    return l && l[0] ? l[0].pos : null;
+  };
+  const L = pick(-1, 0), R = pick(1, 0), D = pick(0, -1), U = pick(0, 1);
+  if (!L || !R || !D || !U) return;
+  state.foeBox = { id: e.id, at: time, halfW: Math.max(e.x - L.x, R.x - e.x, 3) + 1, low: Math.max(e.y - D.y, 1) + 1, top: Math.max(U.y - e.y, 1) + 1 };
+}
+
+/** Its own half width, m: the furthest of its parts from its core, sideways. */
+function myHalfW() {
+  if (state.myHalfWAt === parts.length) return state.myHalfW;
+  let w = 3;
+  const cs = Math.cos(self.angle), sn = Math.sin(self.angle);
+  for (const p of liveParts().values()) w = Math.max(w, Math.abs((p.pos.x - self.pos.x) * cs + (p.pos.y - self.pos.y) * sn));
+  state.myHalfW = w + 1;
+  state.myHalfWAt = parts.length;
+  return state.myHalfW;
+}
+
+/**
+ * The enemy is over it, or will be soon: its lowest part not far below this robot's top, and their sides within
+ * `margin` m of overlapping, now or where it will be in `ahead` s. Lifting off or climbing then risks being caught
+ * under it and crushed (round 1, seed 1: it lifted off right under Anvil-r).
+ */
+function overhead(e, margin = 40, ahead = 3) {
+  if (!e) return false;
+  const box = state.foeBox && state.foeBox.id === e.id ? state.foeBox : { halfW: 40, low: 25, top: 25 };
+  const reach = box.halfW + myHalfW() + margin;
+  for (const t of [0, ahead]) {
+    const ex = e.x + e.vx * t - self.vel.x * t;
+    const ey = e.y + e.vy * t;
+    if (Math.abs(ex - self.pos.x) < reach && ey - box.low > self.pos.y - 15) return true;
+  }
+  return false;
 }
 
 /** The lowest point of the robot over the ground, m. */
@@ -406,6 +464,7 @@ function setTargets(targets, keep) {
 }
 
 function goPhase(phase, form, why) {
+  if (state.form !== form) state.prevForm = state.form;
   if (state.phase !== phase || state.form !== form) {
     state.changes++;
     say(`${phase} ${form}${why ? ': ' + why : ''} (t=${time.toFixed(0)}, tank ${Math.round(tank() ?? 0)})`);
@@ -415,25 +474,29 @@ function goPhase(phase, form, why) {
 }
 
 /**
- * The form to be next, from the fight: short of juice, the dart (it costs least); a close enemy meets the tank's
- * cannons; a far one the carrier's missiles; a flier gets the fortress's cannons from under it; a fortress that stood
- * its time flies off again as the dart.
+ * The form to be next, from the fight. The fortress is the one that wins (round 1: its cannons chipped Anvil-r down
+ * from under it), so a flying enemy gets it whenever the tank can pay; a close enemy on the ground meets the tank's
+ * cannons; the carrier's missiles do little to a titan, so it is grown once in a fight at most, for an enemy far off;
+ * short of juice, the dart (it costs least); a fortress that stood its time flies off again as the dart.
  */
 function nextForm(e) {
   const d = e ? Math.hypot(e.x - self.pos.x, e.y - self.pos.y) : 1e9;
   // A landing that failed lately (shoved along by a rammer): no ground form for a while.
   const flies = e && e.y - groundY() > 25 && !(time < (state.noLand ?? -1));
-  if ((tank() ?? 0) < 1500) return 'dart';
-  switch (state.form) {
-    case 'dart':
-      return d < 250 ? 'tank' : 'carrier';
-    case 'carrier':
-      return flies ? 'fortress' : 'tank';
-    case 'tank':
-      return flies ? 'fortress' : 'carrier';
-    default:
-      return 'dart';
-  }
+  const juice = tank() ?? 0;
+  if (juice < 1500) return 'dart';
+  if (state.form === 'fortress' || state.form === 'cocoon') return 'dart';
+  // The dart is the way between forms: it goes by the tank (an air to air change) before it lands as the fortress.
+  if (state.form === 'dart' && d < 500) return 'tank';
+  if (flies && juice > 2500) return 'fortress';
+  if (state.form !== 'carrier' && !state.been.carrier && d > 400) return 'carrier';
+  if (state.form === 'tank') return 'dart';
+  return 'tank';
+}
+
+/** How long a form stands before it may change for the fight: the fortress three times as long, the dart a third. */
+function dwellOf(form) {
+  return form === 'fortress' ? 3 * dwell : form === 'dart' ? dwell / 3 : dwell;
 }
 
 /**
@@ -542,8 +605,18 @@ function brain(e) {
         }
         break;
       }
-      if (t > dwell && p && p.want.length < Math.max(5, 0.1 * p.total)) {
-        const next = nextForm(e);
+      // Held on the ground under a flying enemy: it digs in as the fortress where it is, guns up at it.
+      if (air && state.heldAt !== undefined && time - state.heldAt > 5 && (tank() ?? 0) > 2500 && e && e.y - groundY() > 25) {
+        goPhase('morph', 'fortress', 'the enemy is over it: it digs in');
+        setTargets(['fortress'], []);
+        state.heldAt = undefined;
+        break;
+      }
+      // A ground form that has not seen the enemy for a while flies off to look for it.
+      const blind = !air && t > 10 && (!state.foe || time - state.foe.at > 25);
+      if ((blind || t > dwellOf(state.form)) && p && p.want.length < Math.max(5, 0.1 * p.total)) {
+        const next = blind ? 'dart' : nextForm(e);
+        if (next === state.form) break;
         if (FORMS[next].air && air) {
           goPhase('morph', next, `from the ${state.form}`);
           setTargets([next], []);
@@ -685,8 +758,15 @@ function idle() {
 
 /** Flies its center of mass toward (tx, ty), no faster than vmax, leaning at most `lean` radians. */
 function fly(tx, ty, vmax, lean) {
-  // Never toward the ends of the world: a robot shoved off the ground's end falls out of it.
-  if (ground) tx = clamp(tx, -ground.x + 3000, ground.x - 3000);
+  // Never past the arena's edge, nor toward the ends of the world.
+  const lim = xLimit();
+  tx = clamp(tx, -lim, lim);
+  // Lifting off and for a few seconds after: level, and slow sideways, so a lopsided start does not tip it over.
+  const low = clearance();
+  if (low < 25 || time - (state.liftAt ?? -99) < 6) {
+    lean = Math.min(lean, low < 12 ? 0.08 : 0.15);
+    vmax = Math.min(vmax, low < 12 ? 8 : 20);
+  }
   const g = groups();
   if (g.lift.length === 0) return idle();
   const c = massCenter();
@@ -725,8 +805,10 @@ function fly(tx, ty, vmax, lean) {
     dx.push(d);
     s2 += d * d;
   }
-  // Tipped far over, lifting only pushes it sideways: the lift is all spent on turning it back.
-  const base = Math.abs(ang) > 1.2 ? 0 : up / liftMax;
+  // Tipped far over, lifting only pushes it sideways: the lift is all spent on turning it back. Tipping on the way up,
+  // it lifts less until it is level again, so the spread of the lift has room to right it.
+  const tip = Math.abs(ang);
+  const base = tip > 1.2 ? 0 : (up / liftMax) * (low < 12 && tip > 0.15 ? 0.6 : 1);
   for (let i = 0; i < g.lift.length; i++) {
     const t = base + (rest * dx[i]) / (BOOST * Math.max(s2, 1));
     set(g.lift[i].id, 'throttle', clamp(t, 0, 1));
@@ -738,30 +820,29 @@ function steer(e) {
   const f = FORMS[state.form] ?? FORMS.dart;
   const gy = groundY();
   const me = self.pos;
+  const lim = xLimit();
   if (state.phase === 'land') {
     const side = e ? Math.sign(me.x - e.x) || 1 : 1;
     const h = clearance();
+    // Never land under the enemy: off to the side first, holding height, then down.
+    if (overhead(e, 60, 4)) return fly(me.x + side * 80, Math.max(me.y, gy + 25), 30, 0.25);
     // Down gently: fast while high, slow near the ground.
     const ty = me.y - Math.min(h, 4 + h * 0.5);
     return fly(me.x + side * 15, ty, h > 20 ? 20 : 4, 0.2);
   }
-  if (state.phase === 'crack') return fly(me.x, me.y + 30, 12, 0.05);
-  if (!e) {
-    // Lost it (a jammer, or it ran off to rest): go and look where it was last seen, then sweep 400 m either side.
-    const f0 = state.foe;
-    if (!f0) return fly(me.x, gy + 80, 20, 0.2);
-    const cx = f0.x + f0.vx * Math.min(time - f0.at, 5);
-    state.sweep ??= Math.sign(f0.vx) || 1;
-    const end = cx + state.sweep * 400;
-    if (Math.abs(end - me.x) < 40) state.sweep = -state.sweep;
-    if (!state.searchSaid) {
-      say('lost the enemy: searching where it was last seen');
-      state.searchSaid = true;
+  if (state.phase === 'crack') {
+    // Out of the shell: away from the enemy and low while it is anywhere near over it, straight up once clear.
+    if (e && overhead(e, 60, 4)) {
+      const side = Math.sign(me.x - e.x) || (me.x > 0 ? -1 : 1);
+      return fly(me.x + side * 60, Math.min(me.y + 6, gy + 20), 15, 0.08);
     }
-    return fly(cx + state.sweep * 400, gy + 120, f.vmax ?? 30, f.lean ?? 0.2);
+    return fly(me.x, me.y + 30, 12, 0.05);
   }
+  if (!e) return search(f);
   state.searchSaid = false;
   let side = Math.sign(me.x - e.x) || 1;
+  // Near the arena's edge, the side away from it.
+  if (Math.abs(e.x + side * f.range) > lim) side = -side;
   // Morphing in the air: stand well off while the new form is soft.
   const range = state.phase === 'morph' ? 600 : f.range;
   let tx = e.x + side * range;
@@ -786,8 +867,51 @@ function steer(e) {
       state.dodging = true;
     } else state.dodging = false;
   } else state.dodging = false;
-  ty = Math.min(ty, gy + 450);
+  // Under the enemy, or about to be: out sideways first and no higher than it is now, so it is never caught between
+  // the enemy and the ground. It climbs again once their sides are clear.
+  if (!state.dodging && overhead(e, 30, 3)) {
+    const away = Math.sign(me.x - e.x) || side;
+    const box = state.foeBox ?? { halfW: 40 };
+    tx = e.x + away * (box.halfW + myHalfW() + 80);
+    ty = Math.max(gy + 15, Math.min(me.y, e.y - 40));
+    if (time - (state.underSaid ?? -99) > 10) {
+      say(`under the enemy: out sideways before climbing (${Math.round(Math.abs(e.x - me.x))} m off, it is ${Math.round(e.y - me.y)} m up)`);
+      state.underSaid = time;
+    }
+  }
+  ty = Math.min(ty, gy + 450, arena ? arena.y - 60 : 1e9);
   fly(tx, ty, f.vmax, f.lean);
+}
+
+/**
+ * Lost it (a jammer hides a robot more than 150 m off, or it ran off to rest): to where it was last seen, then a
+ * sweep of 400 m either side of that, back and forth inside the arena, low enough to pass within 150 m of it. Never
+ * seen: toward the middle and across, the way the enemy most likely is.
+ */
+function search(f) {
+  const me = self.pos;
+  const gy = groundY();
+  const lim = xLimit();
+  const f0 = state.foe;
+  const cx = f0 ? clamp(f0.x + f0.vx * Math.min(time - f0.at, 5), -lim, lim) : 0;
+  if (state.sweepFrom === undefined || (f0 && state.sweepFrom !== f0.at)) {
+    state.sweepFrom = f0 ? f0.at : -1;
+    state.sweepLeg = 0;
+    state.sweep = f0 ? Math.sign(f0.vx) || Math.sign(cx - me.x) || 1 : (state.flipped ? -1 : 1);
+  }
+  // The first leg goes to where it was; then out and back, 400 m each way of it.
+  let tx = state.sweepLeg === 0 ? cx : clamp(cx + state.sweep * 400, -lim, lim);
+  if (Math.abs(tx - me.x) < 40) {
+    if (state.sweepLeg > 0) state.sweep = -state.sweep;
+    state.sweepLeg++;
+    tx = clamp(cx + state.sweep * 400, -lim, lim);
+  }
+  if (!state.searchSaid) {
+    say(f0 ? `lost the enemy: searching from where it was last seen (x ${Math.round(cx)})` : 'no enemy seen: searching');
+    state.searchSaid = true;
+  }
+  const ty = gy + (f0 ? Math.max(40, Math.min(110, f0.y - gy + 30)) : 80);
+  return fly(tx, ty, f.vmax ?? 30, f.lean ?? 0.2);
 }
 
 function pilot(e) {
@@ -805,6 +929,18 @@ function pilot(e) {
   if (share < 0.02) state.drained = true;
   else if (share > 0.05) state.drained = false;
   if (state.drained && state.phase !== 'land') flying = false;
+  // Never off the ground with the enemy over it or coming over: it waits on the ground, guns up, till the sky is clear.
+  // Once up, the steering keeps it out from under (steer).
+  if (flying && !state.flying && clearance() < 6 && overhead(e, 60, 4)) {
+    flying = false;
+    state.heldAt ??= time;
+    if (time - (state.holdSaid ?? -99) > 10) {
+      say(`holding on the ground: the enemy is over it (${Math.round(Math.abs(e.x - self.pos.x))} m off, ${Math.round(e.y - self.pos.y)} m up)`);
+      state.holdSaid = time;
+    }
+  }
+  if (flying && !state.flying) state.liftAt = time;
+  if (flying || state.phase !== 'fight') state.heldAt = undefined;
   if (flying !== state.flying) say(flying ? 'lifting off' : 'down');
   state.flying = flying;
   if (!flying) return idle();
@@ -884,20 +1020,48 @@ function cannons(e) {
 // --- the carrier's bays
 
 function bays(e) {
+  // One missile every 1.5 s at most, from the bay furthest from the last one, always over the top (`arc` 1): they
+  // leave straight up, clear of the deck, and spread out in the climb instead of crossing in front of the hull.
   const tagsList = ['mba', 'mbb', 'mbc', 'mbd', 'mbe'];
-  let fired = false;
-  for (const t of tagsList) {
-    const ready = get(t, 'ready');
-    if (ready === undefined) continue;
-    let go = false;
-    if (!fired && ready > 0 && e && e.seen && time - (state.lastShot ?? -9) > 0.6 && Math.hypot(e.x - self.pos.x, e.y - self.pos.y) < 900) {
-      const arc = e.y < self.pos.y - 10 ? 1 : 0;
-      send(t + get(t, 'built'), { x: e.x, y: e.y, vx: e.vx, vy: e.vy, id: e.id, arc });
-      go = true;
-      fired = true;
+  const d = e ? Math.hypot(e.x - self.pos.x, e.y - self.pos.y) : 1e9;
+  const can = e && e.seen && time - (state.lastShot ?? -9) > 1.5 && d < 900 && d > 120 && Math.abs(tilt()) < 0.25;
+  let pick = null;
+  if (can) {
+    let best = -1;
+    for (let i = 0; i < tagsList.length; i++) {
+      if (!((get(tagsList[i], 'ready') ?? 0) > 0)) continue;
+      const far = state.lastBay === undefined ? i : Math.abs(i - state.lastBay);
+      if (far > best) {
+        best = far;
+        pick = i;
+      }
+    }
+  }
+  for (let i = 0; i < tagsList.length; i++) {
+    const t = tagsList[i];
+    if (get(t, 'ready') === undefined) continue;
+    const go = i === pick;
+    if (go) {
+      send(t + get(t, 'built'), { x: e.x, y: e.y, vx: e.vx, vy: e.vy, id: e.id, arc: 1 });
       state.lastShot = time;
+      state.lastBay = i;
       state.shots++;
     }
+    set(t, 'release', go ? 1 : 0);
+  }
+}
+
+/**
+ * Out of the carrier form, a bay left holding a missile lets it go (at the enemy if it is seen, else it flies off on
+ * its own and its fuse ends it), so the bay can be sold. Round 1: a held copy, core and all, rode along on whatever the
+ * robot had become for the rest of the fight, and after the win it looked like a second core growing on it.
+ */
+function emptyBays(e) {
+  for (const t of ['mba', 'mbb', 'mbc', 'mbd', 'mbe']) {
+    const ready = get(t, 'ready');
+    if (ready === undefined) continue;
+    const go = ready > 0 && Math.abs(tilt()) < 0.4;
+    if (go && e) send(t + get(t, 'built'), { x: e.x, y: e.y, vx: e.vx, vy: e.vy, id: e.id, arc: 1 });
     set(t, 'release', go ? 1 : 0);
   }
 }
@@ -945,6 +1109,7 @@ function tick() {
     return;
   }
   const e = enemy();
+  foeSize(e);
   watchParts();
   guardHeart();
   if (state.phase === 'fight') healHurt();
@@ -956,6 +1121,11 @@ function tick() {
     state.whys = {};
   }
   pilot(e);
+  if (trace > 0 && frame % Math.round(trace * 60) === 0) {
+    const ex = e ? `e ${Math.round(e.x - self.pos.x)},${Math.round(e.y - self.pos.y)}${e.seen ? '' : ' unseen'}` : 'no enemy';
+    log(`trace ${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} ${ex}`);
+  }
   if (state.form === 'carrier' && state.phase === 'fight') bays(e);
+  else if (frame % 30 === 5) emptyBays(e);
   cannons(e);
 }

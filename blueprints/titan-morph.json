@@ -431,18 +431,23 @@
   },
   "fortress": {
    "grid": [
-    ". . . . . . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . .",
-    ". . . . . . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . .",
-    ". . . . . . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . .",
-    ". . . . . . . . . . . . . . . . . . . = = . . . . c7 = . . . = = . . . . . . . . . . . . . . . . . . .",
-    ". . . . . . . . . . . . . . . . . . . = = . . . . R7 . . . . = = . . . . . . . . . . . . . . . . . . .",
-    ". . . . . . . . . . . . . . . . . . . = = . A A A A A A A . = = . . . . . . . . . . . . . . . . . . .",
-    ". . . . . . . . . . . . . . . . . . . c5 = . A Z Z Z Z Z A . c6 = . . . . . . . . . . . . . . . . . . .",
-    ". . . = = . . . = = . . . = = . . . . R5 . . A Z Z Z Z Z A . R6 . . . . . = = . . . = = . . . = = . . .",
-    ". . . = = . . . = = . . . = = . . A A A A A A A A A A A A A A A A A . . = = . . . = = . . . = = . . .",
-    ". = . = = . . . = = . . . = = . . A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A . . = = . . . = = . . . = = . = .",
-    ". z1 . c1 = . . . c2 = . . . c8 = . . A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A . . c9 = . . . c3 = . . . c4 = . z2 .",
-    ". r1 . R1 . . . . R2 . . . . R8 . . . A Z Z Z Z Z Z Z Z Z Z Z Z Z Z Z A . . R9 . . . . R3 . . . . R4 . . r2 .",
+    ". . . . . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . = = . . . . c9 = . . . . . = = . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . = = . . . . R9 . . . . . . = = . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . = = . . A A A A A A . . . = = . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . = = . . . c7 = . . A F F F F A . . . c8 = . . . = = . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . = = . . . R7 . . . A F F F F A . . . R8 . . . . = = . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . = = . . A A A A A A A A A A A A A A A A . . . = = . . . . . . . . . . . . .",
+    ". . . . . . . . = = . . . c5 = . . A F F F F F F F F F F F F F F A . . . c6 = . . . = = . . . . . . . .",
+    ". . . . . . . . = = . . . R5 . . . A F F F F F F F F F F F F F F A . . . R6 . . . . = = . . . . . . . .",
+    ". . . . . . . . = = . . A A A A A A A A A A A A A A A A A A A A A A A A A A . . . = = . . . . . . . .",
+    ". . . = = . . . c3 = . . A F F F F F F F F F F F F F F F F F F F F F F F F A . . . c4 = . . . = = . . .",
+    ". . . = = . . . R3 . . . A F F F F F F F F F F F F F F F F F F F F F F F F A . . . R4 . . . . = = . . .",
+    ". = . = = . . A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A . . . = = . = .",
+    ". z1 . c1 = . . A F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F A . . . c2 = . z2 .",
+    ". r1 . R1 . . . A F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F F A . . . R2 . . r2 .",
     "A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A",
     "A Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z A Z O Z A k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z A",
     "A k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z A Z C Z A Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k Z Z Z k A",
@@ -501,36 +506,6 @@
      "rot": 0,
      "tags": [
       "fc2.cannon"
-     ]
-    },
-    "R8": {
-     "part": "heavyrotator",
-     "rot": 0,
-     "tags": [
-      "fc8.rot"
-     ],
-     "auto": false
-    },
-    "c8": {
-     "part": "cannon",
-     "rot": 0,
-     "tags": [
-      "fc8.cannon"
-     ]
-    },
-    "R9": {
-     "part": "heavyrotator",
-     "rot": 0,
-     "tags": [
-      "fc9.rot"
-     ],
-     "auto": false
-    },
-    "c9": {
-     "part": "cannon",
-     "rot": 0,
-     "tags": [
-      "fc9.cannon"
      ]
     },
     "R3": {
@@ -606,6 +581,36 @@
      "rot": 0,
      "tags": [
       "fc7.cannon"
+     ]
+    },
+    "R8": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "fc8.rot"
+     ],
+     "auto": false
+    },
+    "c8": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "fc8.cannon"
+     ]
+    },
+    "R9": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "fc9.rot"
+     ],
+     "auto": false
+    },
+    "c9": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "fc9.cannon"
      ]
     },
     "r1": {
@@ -714,9 +719,11 @@
       "height": 60,
       "arcSpeed": 50,
       "clear": 0.4,
-      "clearDist": 15,
+      "clearDist": 25,
       "thrust": 400,
-      "gyroTorque": 200
+      "gyroTorque": 200,
+      "spread": 0.4,
+      "passBy": 30
      },
      "source": {
       "file": "titan-morph.missile-up.guide.js"

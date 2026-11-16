@@ -231,7 +231,10 @@ function carrier() {
   return f;
 }
 
-// The fortress: a wide armored base on the ground, cannon turrets on three tiers in a triangle, lasers on its ends.
+// The fortress: a wide armored base on the ground and a stepped pyramid on it, a cannon turret on each step and one on
+// the top, lasers on its ends. Each step is 5 cells in and 3 up from the one below, so a cannon looking out over its
+// own side clears the step and the cannon in front of it even aimed level (round 2: on three flat tiers most cannons
+// had another cannon in their line of fire). Against an enemy on one side, that side's four and the top one shoot.
 function fortress() {
   const f = new Form('fortress');
   f.tag = 'f';
@@ -244,19 +247,20 @@ function fortress() {
   }
   f.fill(-W, W, 2, 'A');
   f.heart();
-  // Tier 2: a block in the middle, armor outside, batteries in.
-  for (let y = 3; y <= 6; y++) for (let x = -8; x <= 8; x++) f.put(x, y, Math.abs(x) === 8 || y === 6 ? 'A' : 'Z');
-  // Tier 3: a smaller block on top.
-  for (let y = 7; y <= 9; y++) for (let x = -3; x <= 3; x++) f.put(x, y, Math.abs(x) === 3 || y === 9 ? 'A' : 'Z');
-  f.cannon(-22, 3, 1);
-  f.cannon(-17, 3, 2);
-  f.cannon(-12, 3, 8);
-  f.cannon(11, 3, 9);
-  f.cannon(16, 3, 3);
-  f.cannon(21, 3, 4);
-  f.cannon(-6, 7, 5);
-  f.cannon(5, 7, 6);
-  f.cannon(0, 10, 7);
+  // The steps: band k is rows 3k to 3k + 2, from x 5k - 23 to 22 - 5k. Frames inside, armor on its ends and its top.
+  for (let k = 1; k <= 4; k++) {
+    const x0 = 5 * k - 23;
+    const x1 = 22 - 5 * k;
+    for (let y = 3 * k; y <= 3 * k + 2; y++) {
+      for (let x = x0; x <= x1; x++) f.put(x, y, x === x0 || x === x1 || y === 3 * k + 2 ? 'A' : 'F');
+    }
+  }
+  // Cannon k stands on step k's floor: left at x 5k - 22, right at 21 - 5k (a cannon is two cells wide).
+  for (let k = 0; k <= 3; k++) {
+    f.cannon(5 * k - 22, 3 + 3 * k, 2 * k + 1);
+    f.cannon(21 - 5 * k, 3 + 3 * k, 2 * k + 2);
+  }
+  f.cannon(-1, 15, 9);
   f.laser(-24, 3, 1);
   f.laser(24, 3, 2);
   return f;
@@ -339,7 +343,12 @@ for (const f of forms) {
 const b = brick();
 const fab = JSON.parse(fs.readFileSync(path.join(out, 'fab-drone.json'), 'utf8'));
 const missile = JSON.parse(JSON.stringify(fab.recipes['missile-up']));
-for (const s of missile.scripts) s.source.file = `${NAME}.missile-up.${s.id}.js`;
+for (const s of missile.scripts) {
+  s.source.file = `${NAME}.missile-up.${s.id}.js`;
+  // Round 2 (Logan: they flew up, hit each other and the carrier): straight on for 25 m before turning, arcs spread
+  // further apart, and 30 m kept over any friendly robot near the line (the carrier is 29 wide).
+  if (s.id === 'guide') Object.assign(s.params, { clearDist: 25, spread: 0.4, passBy: 30 });
+}
 
 const bp = {
   format: 1,
