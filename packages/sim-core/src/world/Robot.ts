@@ -14,7 +14,7 @@ export interface PartInstance {
   rot: Rotation;
   tags: string[];
   health: number;
-  /** Faces (after rotation) this part no longer attaches through: a fired decoupler's release face. */
+  /** Faces (after rotation) this part no longer attaches through: a fired decoupler's release face, a loose copy's outer faces. */
   cut?: Face[];
   /** A rotator's aim: radians relative to its base, within its range. */
   aim?: number;
@@ -49,6 +49,13 @@ export interface PartInstance {
   progress?: number;
   built?: number;
   holds?: string;
+  /**
+   * M12: a part of a copy whose bay was sold while it held it (`repair.ts`, `loosen`): loose for good. It stays
+   * sealed (`sealedParts`: no power, no pool, no script may scrap or heal it), a core among them never wakes
+   * (`rebuildRobot`), and the faces that led out of the copy were cut, so it fell off as a piece of its own and nothing
+   * made later joins it. Undefined for every other part. Hashed once set.
+   */
+  loose?: boolean;
   /** A reactor's heat (0 to 1) and what it made last tick as times its rating. Undefined is 0. Hashed for reactors. */
   heat?: number;
   load?: number;

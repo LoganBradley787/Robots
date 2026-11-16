@@ -116,6 +116,11 @@ export type WorldEvent =
   | { tick: number; robot: number; kind: 'buildBlocked'; part: string; why: string }
   /** Batch: the copy (`scope`) a fabricator let go never left its hollow; from now on bays push it out like a piece with no core. */
   | { tick: number; robot: number; kind: 'copyStuck'; part: string; scope: string }
+  /**
+   * M12: a fabricator was sold (a script's scrap job) while it held the copy `scope`: the copy is loose for good, parts
+   * that fall as a piece of their own with no core in charge (`PartInstance.loose`).
+   */
+  | { tick: number; robot: number; kind: 'copyLoose'; part: string; scope: string }
   /** Batch: a grapple's hook caught something (`to` is the robot it caught, 0 for the ground or a loose body) and tied a rope of `length` meters. */
   | { tick: number; robot: number; kind: 'hooked'; part: string; to: number; length: number }
   /** Batch: a grapple's rope is gone: released on purpose, or lost (either end's part was destroyed). */
@@ -4017,6 +4022,8 @@ export class World {
           h.addInt(part.built ?? 0);
           h.addString(part.holds ?? '');
         }
+        // A loose copy's part (M12). Other parts add nothing.
+        if (part.loose === true) h.addString('loose');
         // A gun's cooldown (M13). Other parts add nothing.
         if (part.def.gun !== undefined) h.addInt(part.cooldown ?? 0);
         // A laser's grant this tick and what it burned last (M14). Other parts add nothing.
@@ -4182,9 +4189,10 @@ export class World {
 /** The frozen channel values of the robot's own parts, copied out of a parent's (latching, `04`). */
 function latchedFor(values: ReadonlyMap<string, ReadonlyMap<string, number>>, robot: Robot): Map<string, Map<string, number>> {
   const out = new Map<string, Map<string, number>>();
-  for (const id of robot.parts.keys()) {
+  for (const [id, part] of robot.parts) {
     const v = values.get(id);
-    if (v) out.set(id, new Map(v));
+    // A loose part keeps nothing: it was sealed, so nothing it was set to ever ran.
+    if (v && part.loose !== true) out.set(id, new Map(v));
   }
   return out;
 }

@@ -13,7 +13,7 @@ export interface PartLists {
   /** Every part. */
   all: PartInstance[];
   /**
-   * The ids of the parts of copies its bays hold (`sealedParts`). They are off: no part of a copy in here is in a pool
+   * The ids of the parts of copies its bays hold, and of loose ones (`sealedParts`). They are off: no part of a copy in here is in a pool
    * or in the lists below that feed one, and each asks for power in vain.
    */
   sealed: ReadonlySet<string>;
@@ -70,15 +70,22 @@ const NO_PARTS: ReadonlySet<string> = new Set();
 /**
  * The parts of the copies this robot's bays hold (doc 05, Sealed bays), read off the bays, so a copy is free the moment
  * its bay lets go or is gone. A copy whose core runs this robot is the robot now (it woke in a piece that broke off
- * with its bay): there is nothing left to seal it from.
+ * with its bay): there is nothing left to seal it from. A loose part (a copy whose bay was sold holding it) is sealed
+ * for good, bay or no bay.
  */
 function sealedParts(robot: Robot): ReadonlySet<string> {
   let scopes: Set<string> | undefined;
-  for (const part of robot.parts.values()) if (part.holding === true && part.holds !== undefined) (scopes ??= new Set()).add(part.holds);
-  if (!scopes) return NO_PARTS;
-  const running = robot.primaryCoreId === undefined ? undefined : robot.parts.get(robot.primaryCoreId)?.tags[0];
-  if (running !== undefined) scopes.delete(running);
+  let loose = false;
+  for (const part of robot.parts.values()) {
+    if (part.holding === true && part.holds !== undefined) (scopes ??= new Set()).add(part.holds);
+    if (part.loose === true) loose = true;
+  }
+  if (!scopes && !loose) return NO_PARTS;
+  if (scopes) {
+    const running = robot.primaryCoreId === undefined ? undefined : robot.parts.get(robot.primaryCoreId)?.tags[0];
+    if (running !== undefined) scopes.delete(running);
+  }
   const out = new Set<string>();
-  for (const part of robot.parts.values()) if (scopes.has(part.tags[0] ?? '')) out.add(part.id);
+  for (const part of robot.parts.values()) if (part.loose === true || scopes?.has(part.tags[0] ?? '') === true) out.add(part.id);
   return out;
 }

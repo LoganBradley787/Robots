@@ -509,6 +509,42 @@ function finishBuild(host: RepairHost, robot: Robot, job: RepairJob, placed: Pla
   host.events.push({ tick: host.tick, robot: robot.id, kind: 'partRebuilt', part: part.id, partType: def.id, x: pose.x, y: pose.y, cost: job.paid });
 }
 
+/**
+ * A bay sold while it holds a copy (Logan, 2026-11-15: "the parts should just become loose, like they are just there
+ * and they just fall"). The copy is not let go: its core does not wake and it is not the robot's. Each of its parts is
+ * loose for good (`PartInstance.loose`: sealed for good, a core that never wakes), and every face of theirs that does
+ * not lead into another part of the copy is cut, so the rebuild splits it off as its own piece with nothing in charge,
+ * whatever was made next to it while it was held, and a part made beside it later (this tick's builds land after this)
+ * cannot attach to it. A face is cut on all of a part's cells at once, so a part of many cells may come apart from the
+ * rest of the copy too: every piece of it is loose all the same. A copy whose core runs the robot is the robot
+ * (`sealedParts`): there is nothing to let go of.
+ */
+function loosen(host: RepairHost, robot: Robot, bay: PartInstance): void {
+  const scope = bay.holds;
+  bay.holding = false;
+  bay.holds = undefined;
+  const running = robot.parts.get(robot.primaryCoreId ?? '')?.tags[0];
+  if (scope === undefined || scope === running) return;
+  const copy: PartInstance[] = [];
+  for (const p of robot.parts.values()) if (p.tags[0] === scope) copy.push(p);
+  if (copy.length === 0) return;
+  const inside = new Set<number>();
+  for (const p of copy) for (const k of keptCellsOf(p).keys) inside.add(k);
+  for (const p of copy) {
+    const cut = [...(p.cut ?? [])];
+    for (const c of cellsOf(p)) {
+      for (const f of c.faces) {
+        const d = faceDir(f);
+        if (!inside.has(cellKey(c.x + d.x, c.y + d.y)) && !cut.includes(f)) cut.push(f);
+      }
+    }
+    // Replaced, never changed in place: the kept cells compare it by reference.
+    if (cut.length > (p.cut?.length ?? 0)) p.cut = cut;
+    p.loose = true;
+  }
+  host.events.push({ tick: host.tick, robot: robot.id, kind: 'copyLoose', part: bay.id, scope });
+}
+
 /** Counts a scrap or a build down. True once it is done and may land: a robot of many jobs lands them together, on the beat. */
 function due(host: RepairHost, robot: Robot, job: RepairJob): boolean {
   if (job.left > 0 && --job.left > 0) return false;
@@ -531,6 +567,7 @@ function runJob(host: RepairHost, robot: Robot, r: RepairState, job: RepairJob):
     const gave = scrapGives(worthNow(part, host.dt), part.health / part.def.health);
     r.tank += gave;
     const pose = host.pose(robot, part);
+    if (part.holding === true) loosen(host, robot, part);
     robot.parts.delete(part.id);
     host.shrank(robot);
     host.events.push({ tick: host.tick, robot: robot.id, kind: 'partScrapped', part: part.id, partType: part.def.id, x: pose.x, y: pose.y, gave });

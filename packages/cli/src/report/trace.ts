@@ -209,6 +209,9 @@ export class Tracer {
         case 'buildBlocked':
           push(e.robot, 'buildBlocked', `${e.part} cannot build: ${e.why}`);
           break;
+        case 'copyLoose':
+          push(e.robot, 'copyLoose', `${e.part} was sold holding ${e.scope}: its parts are loose, a piece that falls with nothing in charge`);
+          break;
         case 'copyStuck':
           push(e.robot, 'copyStuck', `${e.part} gave up on ${e.scope}: it never left the hollow, so the bay pushes it out like a piece with no core`);
           break;

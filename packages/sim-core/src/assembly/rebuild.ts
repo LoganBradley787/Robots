@@ -77,7 +77,8 @@ interface Piece {
  *
  * Returns the pieces, the robot itself first (it keeps its id), or [] when no part is left. The robot keeps the piece
  * with its active core, or else the largest piece. Every other piece is a new robot; one with exactly one core
- * wakes that core (`04`: a dormant core wakes when its sub-assembly splits off). The robot itself never wakes a
+ * wakes that core (`04`: a dormant core wakes when its sub-assembly splits off), unless that core is loose (a copy
+ * whose bay was sold holding it: `PartInstance.loose`). The robot itself never wakes a
  * dormant core: shoot the pilot and the jet does not fly by its missiles (Q1).
  *
  * The pieces come from assembling its live parts (`assembleParts`), except for a robot that only lost parts and
@@ -160,7 +161,8 @@ export function rebuildRobot(host: RebuildHost, robot: Robot): Robot[] {
         brokeFrom: robot.id,
         ...(robot.firstCopy !== undefined ? { firstCopy: robot.firstCopy } : {}),
       };
-      if (piece.cores === 1) {
+      // A loose core (a copy whose bay was sold holding it) never wakes: its piece is parts that fall.
+      if (piece.cores === 1 && all.get(rootId)?.loose !== true) {
         made.primaryCoreId = rootId;
         made.woke = true;
         const scope = robot.blueprint.cores?.find((c) => c.core === rootId)?.scope;

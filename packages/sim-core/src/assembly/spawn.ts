@@ -36,6 +36,7 @@ export function newPart(def: PartDef, p: PlacedPart): PartInstance {
     progress: undefined,
     built: undefined,
     holds: undefined,
+    loose: undefined,
     heat: undefined,
     load: undefined,
     cooked: undefined,
