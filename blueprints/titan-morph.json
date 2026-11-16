@@ -434,10 +434,10 @@
     ". . . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . . .",
     ". . . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . . .",
     ". = . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . = .",
-    ". z1 . c1 = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . c2 = . z2 .",
-    ". r1 . R1 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . R2 . . r2 .",
-    "A A A A A A A F F F F F F F F F F F F F F F F A A A A A F F F F F F F F F F F F F F F A A A A A A A A",
-    "A F F Z F F k F F Z F F Z F k Z F F Z F F Z k A Z O Z A F F k F F Z F F Z F k Z F F Z F F Z k F Z F A",
+    ". z1 . c1 = . . . . . . . . . . . . . = . . . . . . . . . . . . . = . . . . . . . . . . . . . c2 = . z2 .",
+    ". r1 . R1 . . . . . . . . . . . . . . z3 . . . . . . . . . . . . . z4 . . . . . . . . . . . . . R2 . . r2 .",
+    "A A A A A A A F F F F F F F F F F . r3 . F F F A A A A A F F F . r4 . F F F F F F F F F A A A A A A A A",
+    "A F F Z F F k F F Z F F Z F k Z F F F F F Z k A Z O Z A F F k F F Z F F Z F k Z F F Z F F Z k F Z F A",
     "A k F F Z F F Z F k Z F F Z F F Z k F Z F F Z A Z C Z A Z F F Z F k Z F F Z F F Z k F Z F F Z F F k A",
     "A F Z F k Z F F Z F F Z k F Z F F Z F F k F F A Z Z Z A k Z F F Z F F Z k F Z F F Z F F k F F Z F F A",
     "A F F Z F F Z k F Z F F Z F F k F F Z F F Z F A A A A A F F Z k F Z F F Z F F k F F Z F F Z F k Z F A",
@@ -524,6 +524,36 @@
      "rot": 0,
      "tags": [
       "fl2.laser"
+     ]
+    },
+    "r3": {
+     "part": "rotator",
+     "rot": 0,
+     "tags": [
+      "fl3.rot"
+     ],
+     "auto": false
+    },
+    "z3": {
+     "part": "laser",
+     "rot": 0,
+     "tags": [
+      "fl3.laser"
+     ]
+    },
+    "r4": {
+     "part": "rotator",
+     "rot": 0,
+     "tags": [
+      "fl4.rot"
+     ],
+     "auto": false
+    },
+    "z4": {
+     "part": "laser",
+     "rot": 0,
+     "tags": [
+      "fl4.laser"
      ]
     }
    }

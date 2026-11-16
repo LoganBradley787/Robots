@@ -203,18 +203,13 @@ function gunports() {
     out.push({ part: 'heavyrotator', x: state.core.x + rx, y: roof + 1, rot: 0, tags: ['gunports', name + '.rot'], auto: false });
     out.push({ part: 'cannon', x: state.core.x + cx, y: roof + 2, rot: 0, tags: ['gunports', name + '.cannon'] });
   });
-  // Round 3 (Logan: it sat there for minutes doing nothing): laser turrets as well, so the brick shoots from its first
-  // seconds: one on each corner of the roof and two down each wall, pointing out. None stands over the dart, so the
-  // way up can be sold while they fight on. A laser is 1 wide, so flipped its cell is just -x.
-  [[-14, 'gl1'], [14, 'gl2']].forEach(([x, name]) => {
+  // Round 3 (Logan: it sat there for minutes doing nothing): four laser turrets on the roof as well, so the brick
+  // shoots from its first seconds. They stand over the dart, so they are the last of the way up to be sold. (Lasers on
+  // its walls too got it rammed onto its roof by Anvil-r.) A laser is 1 wide, so flipped its cell is just -x.
+  [[-8, 'gl1'], [-3, 'gl2'], [3, 'gl3'], [8, 'gl4']].forEach(([x, name]) => {
     const rx = state.flipped ? -x : x;
     out.push({ part: 'rotator', x: state.core.x + rx, y: roof + 1, rot: 0, tags: ['gunports', name + '.rot'], auto: false });
     out.push({ part: 'laser', x: state.core.x + rx, y: roof + 2, rot: 0, tags: ['gunports', name + '.laser'] });
-  });
-  [[-1, 4, 'gw1'], [-1, 14, 'gw2'], [1, 4, 'gw3'], [1, 14, 'gw4']].forEach(([side, y, name]) => {
-    const rot = side > 0 ? 270 : 90;
-    out.push({ part: 'rotator', x: state.core.x + 15 * side, y: state.core.y + y, rot, tags: ['gunports', name + '.rot'], auto: false });
-    out.push({ part: 'laser', x: state.core.x + 16 * side, y: state.core.y + y, rot, tags: ['gunports', name + '.laser'] });
   });
   return out;
 }
@@ -328,7 +323,10 @@ function sellOrder(p) {
   const rank = (id) => {
     const i = at(id);
     let r = 0;
-    if (p.conflict.has(id)) r -= 1e6;
+    // A part on a cell the target needs goes first, unless it is a gun: that goes after the rest of the old form, so it
+    // fires on while the new one grows round it (round 3: the dart's lasers stood on cells the fortress wants).
+    const gun = i.type === 'laser' || i.type === 'rotator' || i.type === 'cannon' || i.type === 'heavyrotator';
+    if (p.conflict.has(id)) r -= gun && state.phase !== 'crack' && state.phase !== 'open' ? 2e4 : 1e6; // a gun: 3e4 with the 5e4 below
     if (state.phase === 'open') r += (i.type === 'smallreactor' ? 0 : 1000) + d(id);
     else if (state.phase === 'crack') {
       // Escaping: the way up first. Else from the inside out, the shell after, its roof and gun ports last: they are
@@ -345,9 +343,7 @@ function sellOrder(p) {
     if (flying && i.type === 'booster') r += 1e5;
     return r;
   };
-  // Open and waiting for the enemy to be off: only the way up is sold, the walls stay round it.
-  const list = state.phase === 'crack' && state.escape && !state.cut && state.openAt !== undefined ? p.extra.filter((id) => inColumn(at(id))) : p.extra;
-  return list.map((id) => [rank(id), id]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  return p.extra.map((id) => [rank(id), id]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 }
 
 /** Over the form being grown, in its columns: what has to go before it can fly out. */
@@ -391,6 +387,8 @@ function watchParts() {
     if (now.has(id)) continue;
     const i = state.info[id];
     if (state.selling.has(id)) state.selling.delete(id);
+    // Left behind with the shell when it cut loose: not shot off.
+    else if (state.cutFrom && state.cutFrom.has(id)) state.cutFrom.delete(id);
     else if (i) {
       state.quietAt[key(i.x, i.y)] = time;
       state.lossT.push(time);
@@ -762,24 +760,19 @@ function brain(e) {
         state.extraAt = time;
       }
       if (!state.cut && p.extra.length > 0 && time - (state.extraAt ?? time) > 8 && roofLeft < 3) state.escape = true;
-      // Round 3: its juice in the tank (the reactors sold), or 30 s in, it opens the way up over the form. It then
-      // fights from the open shell, the walls round it and its lasers on them, and cuts loose once the enemy is off
-      // (round 3: a dart cut loose with the enemy 30 m over it was burnt to its heart in seconds), or after 60 s more,
-      // or when the walls are going.
+      // Round 3: its juice in the tank (the reactors sold), or 60 s in, the roof guns go too (the last of the way up to
+      // be sold), and once the way up is open it cuts loose: the plate walls are 5 juice each and took a minute to sell.
       const reactorsLeft = p.extra.filter((id) => state.info[id]?.type === 'smallreactor').length;
-      if (!state.escape && !state.cut && (reactorsLeft === 0 || t > 30)) {
-        state.escape = true;
-        state.openAt = time;
-        say(`it opens the way up (${reactorsLeft} reactors left in the walls, tank ${Math.round(tank() ?? 0)})`);
+      if (state.targets.includes('gunports') && (reactorsLeft === 0 || t > 60)) {
+        say(`its juice is in the tank (${reactorsLeft} reactors left, tank ${Math.round(tank() ?? 0)}): the roof guns go, the way up opens`);
+        setTargets([state.form], []);
+        break;
       }
-      const far = !e || !e.seen || Math.hypot(e.x - self.pos.x, e.y - self.pos.y) > 220;
-      const go = far || time - (state.openAt ?? time) > 60 || state.shellLost > 120 || state.openAt === undefined;
-      if ((state.escape || danger(e)) && roofLeft < 3 && !state.cut && go) {
-        say(`cutting loose from the shell (${p.extra.length} parts of it left behind${far ? '' : ', the enemy near'})`);
-        // The gun ports stay with the shell: what the cut sells is only what touches the form.
-        if (state.targets.includes('gunports')) setTargets([state.form], []);
+      if ((state.escape || danger(e)) && roofLeft < 3 && !state.cut) {
+        say(`cutting loose from the shell (${p.extra.length} parts of it left behind)`);
         state.escape = true;
         state.cut = true;
+        state.cutFrom = new Set(p.extra);
       }
       if ((p.extra.length === 0 && !state.targets.includes('gunports')) || (state.cut && t > 0.5 && lifted())) {
         state.cut = false;
@@ -895,7 +888,7 @@ function formTop(name) {
 
 /** In the shell and in danger: the shell is going, the core is hurt, or the enemy is upon it. */
 function danger(e) {
-  if (state.shellLost > 80) return true;
+  if (state.shellLost > 20) return true;
   if (e && Math.hypot(e.x - self.pos.x, e.y - self.pos.y) < 90 && liftRatio() > 1.3) return true;
   return false;
 }
@@ -981,7 +974,9 @@ function fly(tx, ty, vmax, lean) {
   const c = massCenter();
   const vx = self.vel.x;
   const vy = self.vel.y;
-  const vxWant = clamp((tx - c.x) * 0.4, -vmax, vmax);
+  let vxWant = clamp((tx - c.x) * 0.4, -vmax, vmax);
+  // Round 3: toward the arena's edge it slows as it nears it (rammed while flying out there, it was carried over it).
+  if (vxWant * c.x > 0) vxWant = sign(vxWant) * Math.min(Math.abs(vxWant), Math.max(2, (lim - Math.abs(c.x)) * 0.15));
   const vyWant = clamp((ty - c.y) * 0.5, -Math.min(vmax, 25), Math.min(vmax, 30));
   const liftMax = g.lift.length * BOOST;
   const upMax = liftMax / c.m - G;
@@ -1080,7 +1075,9 @@ function steer(e) {
     const my = ry + vy * tc;
     if (Math.hypot(mx, my) < 70) {
       ty = ry >= 0 || me.y - gy < 60 ? me.y + 90 : me.y - 60;
-      tx = me.x + side * 120;
+      // Out past half way to the edge, it dodges toward the middle (round 3: a dodge outward and the ram after it
+      // carried it out of the arena).
+      tx = me.x + (Math.abs(me.x) > 0.5 * lim ? -Math.sign(me.x) : side) * 120;
       if (!state.dodging && time - (state.dodgeSaid ?? -9) > 5) {
         say(`dodging a ram (passes ${Math.round(Math.hypot(mx, my))} m off in ${tc.toFixed(1)} s)`);
         state.dodgeSaid = time;
@@ -1091,7 +1088,8 @@ function steer(e) {
   // Under the enemy, or about to be: out sideways first and no higher than it is now, so it is never caught between
   // the enemy and the ground. It climbs again once their sides are clear.
   if (!state.dodging && overhead(e, 30, 3)) {
-    const away = Math.sign(me.x - e.x) || side;
+    let away = Math.sign(me.x - e.x) || side;
+    if (Math.abs(e.x + away * (box.halfW + myHalfW() + 80)) > 0.8 * lim) away = -away;
     tx = e.x + away * (box.halfW + myHalfW() + 80);
     ty = Math.max(gy + 15, Math.min(me.y, e.y - 40));
     if (time - (state.underSaid ?? -99) > 10) {

@@ -268,6 +268,17 @@ function fortress(tier = 3) {
   if (tier === 3) f.cannon(-1, 15, 9);
   f.laser(-24, 3, 1);
   f.laser(24, 3, 2);
+  // Round 3: the first tier keeps the dart's two lasers where they stand (on a frame, as on the dart), so digging in
+  // under the enemy it fires all through the growing; the first step of the whole fortress covers their cells.
+  if (tier === 1) {
+    for (const x of [-7, 7]) {
+      f.put(x, 1, 'F');
+      f.laser(x, 2, x < 0 ? 3 : 4);
+      // Nothing beside the rotator: a frame there would hold the turret to the base and lock it (as on the dart).
+      f.cells.delete(`${x - 1},2`);
+      f.cells.delete(`${x + 1},2`);
+    }
+  }
   return f;
 }
 
