@@ -649,7 +649,10 @@ function nextForm(e) {
   const juice = tank() ?? 0;
   if (juice < 1500) return 'dart';
   if (isFort(state.form) || state.form === 'cocoon') return 'dart';
-  // The dart is the way between forms: it goes by the tank (an air to air change) before it lands as the fortress.
+  // Round 3: the dart goes to the fortress (the tank, grown in the air with a rammer after it for a minute and more,
+  // did little and was rammed out of the arena twice), unless it just came from one: then the tank, so the forms take
+  // turns.
+  if (juice > 2500 && !(state.form === 'dart' && isFort(state.prevForm)) && !(time < (state.noLand ?? -1))) return 'fortress1';
   if (state.form === 'dart' && d < 500) return 'tank';
   if (flies && juice > 2500) return 'fortress1';
   if (state.form !== 'carrier' && !state.been.carrier && d > 400) return 'carrier';
@@ -1074,7 +1077,7 @@ function steer(e) {
     const mx = rx + vx * tc;
     const my = ry + vy * tc;
     if (Math.hypot(mx, my) < 70) {
-      ty = ry >= 0 || me.y - gy < 60 ? me.y + 90 : me.y - 60;
+      ty = (ry >= 0 || me.y - gy < 60) && !(arena && me.y + 90 > arena.y - 90) ? me.y + 90 : me.y - 60;
       // Out past half way to the edge, it dodges toward the middle (round 3: a dodge outward and the ram after it
       // carried it out of the arena).
       tx = me.x + (Math.abs(me.x) > 0.5 * lim ? -Math.sign(me.x) : side) * 120;
