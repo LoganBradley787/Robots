@@ -2381,7 +2381,13 @@ const WEAPONS = ['toplaser', 'sidelaser', 'cannon'];
  */
 function timeToUse(spec) {
   const why = armWhy() || (calm(spec.x, spec.y) ? '' : 'that spot lost a part');
-  if (why !== '') say(`weapons held: ${why}`);
+  // Said when the reason changes, else every 2 s: with a loadout every few ticks, each new distance was a log line.
+  const kind = why.replace(/[\d.]+/g, '');
+  if (why !== '' && (kind !== state.heldKind || time - (state.heldAt ?? -100) >= 2)) {
+    say(`weapons held: ${why}`);
+    state.heldKind = kind;
+    state.heldAt = time;
+  }
   return why === '';
 }
 
