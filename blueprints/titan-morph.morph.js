@@ -356,9 +356,8 @@ function inColumn(i) {
 /** The order to make what is wanted: the target's own order, lift first in the air. */
 function makeOrder(p) {
   const air = state.flying;
-  // Quick parts first: one more job runs for every 100 parts the robot has, so a form grown frames and batteries
-  // first grows faster than one grown in module order with its cannons (18 s each) and reactors (15 s) early. The
-  // module's own order (parts touching the robot first) still counts, so it does not try far parts it cannot reach.
+  // Any number of jobs run at once (2026-11-18), so the order counts only when the tank or the tick's 16 orders run
+  // short: quick parts first, in the module's own order (parts touching the robot first).
   const rank = (e, i) => {
     // Reactors early too, whatever their time: lift without them drains the batteries (round 2, seed 2: a half grown
     // tank fell out of the sky with its reactors still to come).
@@ -376,13 +375,15 @@ function makeOrder(p) {
   return p.want.map((e, i) => [rank(e, i), e]).sort((a, b) => a[0] - b[0]).map((x) => x[1]).filter((e) => !(state.quietAt[key(e.x, e.y)] !== undefined && time - state.quietAt[key(e.x, e.y)] < quiet));
 }
 
-// --- the jobs, on the half second beat
+// --- the jobs: any number at once, landing on the half second beat
 
 /** Notices parts that landed (to heal them) and parts that went (shot off, or sold). */
 function watchParts() {
   const live = liveParts();
   const n = live.size;
   if (n === state.lastN && frame % 30 !== 1) return;
+  // Parts landed or went: plan again now, not at the next half second.
+  if (n !== state.lastN) state.replan = true;
   state.lastN = n;
   const now = new Set(live.keys());
   for (const id of state.known) {
@@ -407,74 +408,99 @@ function watchParts() {
 
 function runJobs() {
   const w = frame % 30;
-  if (w === 10) {
+  // A new plan as soon as what was ordered has landed, so the next ring of a growing form is ordered on the next beat
+  // (2026-11-18: any number of jobs run at once, so the plan, not the jobs, sets the pace). One every half second anyway.
+  if (state.replan || w === 10) {
     const p = plan();
     if (p) {
+      state.replan = false;
       state.p = p;
       state.makeQ = makeOrder(p);
-      const order = sellOrder(p).slice(0, 200);
-      state.sellQ = state.cut ? cutList(p) : (spare(order) ?? []);
+      const order = sellOrder(p).filter((id) => !state.selling.has(id)).slice(0, 200);
+      state.sellQ = state.cut ? cutList(p).filter((id) => !state.selling.has(id)) : (spare(order) ?? []);
       state.formShare = p.total > 0 ? 1 - p.want.length / p.total : 1;
       state.formShareKey = p.key;
     }
   }
   const j = jobs();
   if (!j) return;
+  // Orders left this tick (16 a tick): every order spends one, refused or not.
   let free = j.free;
-  let orders = 0;
-  // Heals first, between beats: a part that just landed is at one percent and dies to anything.
-  while (free > 0 && orders < 12 && state.healQ.length > 0 && (w < 16 || state.makeQ.length + state.sellQ.length === 0)) {
+  // Heals first: a part that just landed is at one percent and dies to anything.
+  while (free > 0 && state.healQ.length > 0) {
     const id = state.healQ.shift();
     if (!liveParts().has(id)) continue;
-    const r = heal(id);
-    orders++;
-    if (r && r.ok) free--;
+    heal(id);
+    free--;
   }
-  if (w < 14 && state.healQ.length > 0) return;
   // Between stages: heals only.
   if (time < (state.pauseUntil ?? -1)) return;
   let tankNow = tank() ?? 0;
   const keepBack = state.phase === 'fight' ? reserve : 0;
-  // A slot kept free for the heart while it is under fire.
-  const spareSlot = (time - (state.heartHit ?? -99) < 5 || state.lz) && j.free + j.jobs.length >= 2 ? 1 : 0;
-  while (free > spareSlot && orders < 14) {
-    const next = state.makeQ[0];
+  // Cells a build is under way on: ordering them again only spends an order.
+  const building = new Set();
+  for (const x of j.jobs) {
+    const i = x.kind === 'build' ? state.info[x.part] : undefined;
+    if (i) building.add(key(i.x, i.y));
+  }
+  // Cells next to a part that has landed: tried first, as make() needs a part that has landed to touch.
+  let near;
+  const reachable = (e) => {
+    if (!near) {
+      near = new Set();
+      for (const id of liveParts().keys()) {
+        const i = state.info[id];
+        if (i) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) near.add(key(i.x + dx, i.y + dy));
+      }
+    }
+    return near.has(key(e.x, e.y));
+  };
+  const later = [];
+  while (free > 0) {
+    let next = state.makeQ[0];
+    while (next !== undefined && (building.has(key(next.x, next.y)) || !reachable(next))) {
+      const e = state.makeQ.shift();
+      if (!building.has(key(e.x, e.y))) later.push(e);
+      next = state.makeQ[0];
+    }
+    if (next === undefined && later.length > 0 && state.sellQ.length === 0) next = later[0];
     const short = next !== undefined && tankNow - keepBack < 30;
     if (state.sellQ.length > 0 && (next === undefined || short || state.cut || state.sellFirst)) {
       const id = state.sellQ.shift();
-      if (!liveParts().has(id)) continue;
+      if (!liveParts().has(id) || state.selling.has(id)) continue;
       const r = scrap(id);
-      orders++;
+      free--;
       if (r && r.ok) {
-        free--;
         state.selling.add(id);
         state.sold++;
       }
       continue;
     }
     if (next === undefined || state.cut) break;
-    state.makeQ.shift();
+    if (next === later[0]) later.shift();
+    else state.makeQ.shift();
     const spec = { part: next.part, x: next.x, y: next.y, rot: next.rot, tags: next.tags };
     if (next.makes !== undefined) spec.makes = next.makes;
     if (next.auto === false) spec.auto = false;
     if (next.size !== undefined) spec.size = next.size;
     const r = make(spec);
-    orders++;
+    free--;
     if (r && r.ok) {
-      free--;
       tankNow -= r.cost;
+      building.add(key(next.x, next.y));
       state.info[r.id] = { type: next.part, x: next.x, y: next.y, rot: next.rot };
       state.made.add(r.id);
       state.making++;
     } else if (r) {
       const why = String(r.why).replace(/[0-9,]+/g, '#');
       state.whys[why] = (state.whys[why] ?? 0) + 1;
-      if (r.why === 'busy') break;
       if (r.why === 'tank short' && state.sellQ.length === 0) break;
     }
   }
+  // What could not be reached yet waits for the next plan, in its order.
+  if (later.length > 0) state.makeQ = later.concat(state.makeQ);
   // Forget what is gone, so the robot's memory of its layout stays small.
-  if (w === 20 && state.gone.length > 0 && orders < 16) {
+  if (w === 20 && state.gone.length > 0 && free > 0) {
     forget(state.gone.splice(0, 400));
   }
 }
@@ -509,22 +535,11 @@ function guardHeart() {
   if (!j) return;
   let free = j.free;
   const healing = new Set(j.jobs.filter((x) => x.kind === 'heal').map((x) => x.part));
-  // No slot free and the heart under a beam: a sale or a build waiting for the beat gives its slot up (a stopped
-  // build hands back what it took; a stopped sale gave nothing yet). It is started again next beat.
-  const worst = hurt[0];
-  if (free <= 0 && !healing.has(worst.id) && worst.health < 0.7 * worst.maxHealth) {
-    const other = j.jobs.find((x) => x.kind !== 'heal');
-    if (other) {
-      stopJob(other.part);
-      state.selling.delete(other.part);
-      free = 1;
-    }
-  }
   for (const p of hurt) {
     if (free <= 0) break;
     if (healing.has(p.id)) continue;
-    const r = heal(p.id);
-    if (r && r.ok) free--;
+    heal(p.id);
+    free--;
   }
   state.heartHit = time;
 }
@@ -532,9 +547,8 @@ function guardHeart() {
 /**
  * Every part, healed before it breaks (round 3, Logan: it let parts break and made them again, and only the heart's
  * armor was healed as it went). Ten times a second it reads its own parts' health; a part that lost health since the
- * last look was hit. The hurt are healed most urgent first: weapons, then what is being hit now, then the lowest. With
- * no slot free, a sale or a build gives its slot up to a weapon or a part being hit that is under 60 percent (a
- * stopped build hands back what it took). It also keeps the fire meter: heavy fire is many parts hit or shot off.
+ * last look was hit. The hurt are healed most urgent first: weapons, then what is being hit now, then the lowest, as
+ * many as the tick's orders allow. It also keeps the fire meter: heavy fire is many parts hit or shot off.
  */
 const GUARD = { laser: 30, cannon: 30, rotator: 25, heavyrotator: 25, radar: 20, booster: 10, heavygyro: 6, armorplate: 8, smallreactor: 8, fabbay: 6 };
 function guardAll() {
@@ -584,24 +598,12 @@ function guardAll() {
   if (!j) return;
   let free = j.free;
   const healing = new Set(j.jobs.filter((x) => x.kind === 'heal').map((x) => x.part));
-  const top = cand.find((c) => !healing.has(c[1].id));
-  if (free <= 0 && top && top[2] < 0.6 && (top[3] || GUARD[top[1].type] >= 25) && time - (state.bumpAt ?? -9) > 0.5) {
-    const other = j.jobs.find((x) => x.kind !== 'heal');
-    if (other) {
-      stopJob(other.part);
-      state.selling.delete(other.part);
-      state.bumpAt = time;
-      free = 1;
-    }
-  }
   for (const c of cand) {
     if (free <= 0) break;
     if (healing.has(c[1].id)) continue;
     const r = heal(c[1].id);
-    if (r && r.ok) {
-      free--;
-      state.healed++;
-    }
+    free--;
+    if (r && r.ok) state.healed++;
   }
 }
 

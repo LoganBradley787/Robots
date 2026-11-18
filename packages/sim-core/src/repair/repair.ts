@@ -10,7 +10,7 @@ import type { StateHasher } from '../replay/StateHasher';
 import type { WorldEvent } from '../world/World';
 import type { PartInstance, Robot } from '../world/Robot';
 import { partLists } from '../world/partLists';
-import { createCost, healCost, jobsAtOnce, jobSeconds, LAND_EVERY, SCRAP_TIME, scrapGives, START_HEALTH, worth, worthNow } from './numbers';
+import { createCost, healCost, jobSeconds, LAND_EVERY, SCRAP_TIME, scrapGives, START_HEALTH, worth, worthNow } from './numbers';
 import { cos, sin } from '../math/fdlibm';
 
 /**
@@ -211,10 +211,9 @@ function startJob(robot: Robot, job: RepairJob): void {
 
 type Order = { ok: true; seconds: number; cost: number } | { ok: false; why: string };
 
-/** Why no more jobs can start on this part, if so. */
+/** Why no more jobs can start on this part, if so: one job on a part at a time. A robot may run any number. */
 function busy(robot: Robot, id: string): string | undefined {
-  const jobs = robot.repair?.jobs ?? [];
-  return jobs.length >= jobsAtOnce(robot.parts.size) || jobs.some((j) => j.part === id) ? 'busy' : undefined;
+  return (robot.repair?.jobs ?? []).some((j) => j.part === id) ? 'busy' : undefined;
 }
 
 /** A part a script may scrap or heal: on its robot and not sealed in a bay, whose copies cost nothing but energy. */
@@ -335,7 +334,6 @@ function make(host: RepairHost, robot: Robot, raw: unknown, dry: boolean): MakeA
   const tank = robot.repair?.tank ?? 0;
   if (tank < cost) return { ok: false, why: 'tank short', needs: cost, has: tank };
   if (dry) return { ok: true, seconds, cost };
-  if ((robot.repair?.jobs.length ?? 0) >= jobsAtOnce(robot.parts.size)) return { ok: false, why: 'busy' };
   const r = robot.repair as RepairState;
   const id = nextId(robot, r);
   const tags = [...spec.tags, id];
@@ -545,16 +543,16 @@ function loosen(host: RepairHost, robot: Robot, bay: PartInstance): void {
   host.events.push({ tick: host.tick, robot: robot.id, kind: 'copyLoose', part: bay.id, scope });
 }
 
-/** Counts a scrap or a build down. True once it is done and may land: a robot of many jobs lands them together, on the beat. */
-function due(host: RepairHost, robot: Robot, job: RepairJob): boolean {
+/** Counts a scrap or a build down. True once it is done and may land: alone, at once; with others, together on the beat. */
+function due(host: RepairHost, r: RepairState, job: RepairJob): boolean {
   if (job.left > 0 && --job.left > 0) return false;
-  return jobsAtOnce(robot.parts.size) === 1 || host.tick % LAND_EVERY === 0;
+  return r.jobs.length === 1 || host.tick % LAND_EVERY === 0;
 }
 
 /** A job's tick. True when it is over. */
 function runJob(host: RepairHost, robot: Robot, r: RepairState, job: RepairJob): boolean {
   if (job.kind === 'build') {
-    if (!due(host, robot, job)) return false;
+    if (!due(host, r, job)) return false;
     finishBuild(host, robot, job, job.placed as PlacedPart);
     return true;
   }
@@ -563,7 +561,7 @@ function runJob(host: RepairHost, robot: Robot, r: RepairState, job: RepairJob):
   if (!part || part.health <= 0) return true;
   const juice = worth(part.def, part.footprint);
   if (job.kind === 'scrap') {
-    if (!due(host, robot, job)) return false;
+    if (!due(host, r, job)) return false;
     const gave = scrapGives(worthNow(part, host.dt), part.health / part.def.health);
     r.tank += gave;
     const pose = host.pose(robot, part);
@@ -795,7 +793,8 @@ export function repairCall(host: RepairHost, robot: Robot, op: string, text: str
     case 'job':
       return JSON.stringify(jobReading(host, robot, robot.repair?.jobs[0]));
     case 'jobs':
-      return JSON.stringify({ free: jobsAtOnce(robot.parts.size) - (robot.repair?.jobs.length ?? 0), jobs: (robot.repair?.jobs ?? []).map((j) => jobReading(host, robot, j)) });
+      // `free` is filled in by the prelude: the orders the script has left this tick, the one limit on starting jobs.
+      return JSON.stringify({ jobs: (robot.repair?.jobs ?? []).map((j) => jobReading(host, robot, j)) });
     case 'lost': {
       const list = lostParts(host, robot, arg);
       return typeof list === 'string' ? `!${list}` : JSON.stringify(list);

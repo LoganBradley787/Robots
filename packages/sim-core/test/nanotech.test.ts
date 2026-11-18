@@ -109,7 +109,8 @@ describe('make', () => {
       { ok: true, id: 'n1', seconds: BUILD_FRAME, cost: createCost(1) },
       // Its cell is held while it is made, so nothing else is made into it.
       { ok: false, why: 'cell 2,1 is being made (n1)' },
-      { ok: false, why: 'busy' },
+      // Any number of jobs at once: the next cell starts too.
+      { ok: true, id: 'n2', seconds: BUILD_FRAME, cost: createCost(1) },
       { ok: false, why: "give it { part, x, y, rot }, like { part: 'laser', x: 3, y: 5, rot: 90 }" },
     ]);
     w.dispose();
@@ -173,7 +174,7 @@ describe('make', () => {
     // A tank filled by hand: the sale is tested above.
     r.repair = { tank: 200, jobs: [] };
     for (let i = 0; i < 4 + ticks(jobSeconds(registry.get('fabbay'))); i++) w.step();
-    expect(answers(w)).toMatchObject([{ ok: false, why: "no recipe 'pie' (recipes: dart)" }, { ok: true, id: 'n1' }, { ok: false, why: 'busy' }]);
+    expect(answers(w)).toMatchObject([{ ok: false, why: "no recipe 'pie' (recipes: dart)" }, { ok: true, id: 'n1' }, { ok: true, id: 'n2' }]);
     expect(r.blueprint.parts.find((p) => p.id === 'n1')).toMatchObject({ part: 'fabbay', makes: 'dart', tags: ['bay', 'n1'] });
     expect(r.parts.get('n1')?.built).toBe(0);
     w.dispose();

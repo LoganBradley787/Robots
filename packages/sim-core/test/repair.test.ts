@@ -185,7 +185,7 @@ describe('build', () => {
   it('refuses what it should, and says why', async () => {
     const orders = {
       1: "scrap('frame@4,0')",
-      2: "scrap('frame@3,0')",
+      2: "scrap('frame@4,0')",
       40: "scrap('frame@3,0')",
       70: "build('core@2,0')",
       71: "build('nothing@9,9')",
@@ -668,15 +668,10 @@ describe('around the edges', () => {
 
 describe('many jobs at once', () => {
   const ROW = { parts: [{ part: 'core', x: 0, y: 0 }, ...Array.from({ length: 149 }, (_, i) => ({ part: 'frame', x: i + 1, y: 0 }))] };
-  it('a robot runs one job, and one more for each 100 parts it has', async () => {
-    const orders = { 3: 'jobs()', 4: `[scrap('frame@149,0'), scrap('frame@148,0'), scrap('frame@147,0')]`, 5: 'jobs()' };
+  it('a robot runs any number of jobs, and free is the orders left this tick', async () => {
+    const orders = { 3: 'jobs().free', 4: `[scrap('frame@149,0'), scrap('frame@148,0'), scrap('frame@147,0')].map((r) => r.ok)`, 5: '[jobs().free, jobs().jobs.map((j) => j.part)]' };
     const { w } = await run(ROW, orders, 8);
-    const [none, tried, some] = answers(w) as [{ free: number }, { ok: boolean; why?: string }[], { free: number; jobs: { part: string }[] }];
-    expect(none.free).toBe(2);
-    expect(tried.map((t) => t.ok)).toEqual([true, true, false]);
-    expect(tried[2]?.why).toBe('busy');
-    expect(some.free).toBe(0);
-    expect(some.jobs.map((j) => j.part)).toEqual(['frame@149,0', 'frame@148,0']);
+    expect(answers(w)).toEqual([16, [true, true, true], [16, ['frame@149,0', 'frame@148,0', 'frame@147,0']]]);
     w.dispose();
   });
   it('stopJob(id) stops that job and leaves the others', async () => {

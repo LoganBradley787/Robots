@@ -133,7 +133,7 @@ describe('titan-mirage-rw: the repair script', () => {
     w.dispose();
   }, 240000);
 
-  it('down with nothing else to sell: it goes under the bay floor and flies again', async () => {
+  it('down with nothing else to sell: it makes its lift back and flies again', async () => {
     const { w, r } = await flying(withRepair({ minDense: 300, float: 0 }));
     sixBays(r);
     steps(w, 2);
@@ -141,7 +141,8 @@ describe('titan-mirage-rw: the repair script', () => {
     steps(w, 0.1);
     const left = count(r, 'propeller');
     steps(w, 50);
-    expect(count(r, 'fabbay')).toBeLessThan(6);
+    // Since any number of jobs run at once (2026-11-18) it makes its lift back before it has to sell a bay: 44
+    // propellers to 260 with all 7 bays kept. Before, it went under the bay floor to pay for them.
     expect(count(r, 'propeller')).toBeGreaterThan(left + 80);
     steps(w, 70);
     expect(partWorldPose(w, r, r.primaryCoreId as string).y).toBeGreaterThan(100);

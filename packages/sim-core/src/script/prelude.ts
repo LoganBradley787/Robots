@@ -136,7 +136,12 @@ export const PRELUDE = String.raw`
   globalThis.stopJob = function (id) { repairCall('stop', id === undefined ? [] : [id]); };
   globalThis.tank = function () { return repairCall('tank'); };
   globalThis.job = function () { return repairCall('job'); };
-  globalThis.jobs = function () { return repairCall('jobs'); };
+  // A robot may run any number of jobs: free is the orders this script has left this tick.
+  globalThis.jobs = function () {
+    var r = repairCall('jobs');
+    if (r !== null && typeof r === 'object') r.free = 16 - orders;
+    return r;
+  };
   globalThis.lost = function (opts) { return listing('lost', opts); };
   globalThis.own = function (opts) { return listing('own', opts); };
   globalThis.spare = function (ids) { return listing('spare', ids); };
