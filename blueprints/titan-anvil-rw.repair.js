@@ -1,6 +1,7 @@
 // Repair of titan-anvil-rw: what it gives up and what it makes, in what order. The engine only takes orders (`scrap`,
-// `build`, `heal`): every decision is here, and the pilot flies on whatever is left. It wakes twice a second. Param
-// `repair` 0 turns it all off.
+// `build`, `heal`): every decision is here, and the pilot flies on whatever is left. It looks `every` ticks, and every
+// `busyEvery` while jobs it ordered are running: a job is a few ticks and lands the tick it is done, and a new part must
+// touch one that has landed, so it grows back a ring at a time, a look for each. Param `repair` 0 turns it all off.
 //
 // A brick that rams: a hard hit breaks what is near the contact, about 6 m deep, so what it loses is one face at a time.
 // What it makes, most wanted first:
@@ -60,7 +61,8 @@
 // with 190 in the tank.
 
 const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
-const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks
+const every = param('every', 10, { min: 1, max: 60 }); // ticks between looks with no job running
+const busyEvery = param('busyEvery', 3, { min: 1, max: 60 }); // and with jobs running: what lands opens the next ring (a plate is 4 ticks)
 const keepR = param('keepR', 6, { min: 1, max: 30 }); // cells round the core that make the keep
 const quiet = param('quiet', 3, { min: 0, max: 30 }); // s since a region lost a part before it counts as calm
 const region = param('region', 10, { min: 1, max: 80 }); // cells to a side of a region
@@ -762,7 +764,9 @@ function think() {
   const busy = new Set(work.jobs.map((j) => j.part));
   let free = work.free;
   const g = groups();
-  // Grounded: shed down to `liftMargin`, counting what is being shed already; still stuck past that, 3 percent a look.
+  // Grounded: shed down to `liftMargin`, counting what is being shed already; still stuck past that, 3 percent each
+  // half second (it was a look, when a look was half a second: at a look every few ticks it sold a third of itself a
+  // second).
   const lift = liftKg();
   const stuckNow = stuck(lift);
   let going = 0;
@@ -772,7 +776,9 @@ function think() {
   state.shedding = (state.shedding || stuckNow) && (over > 0 || stuckNow);
   const grounded = state.shedding;
   if (grounded && free > 0) {
-    const want = stuckNow ? Math.max(over, 0.03 * self.mass - going) : over;
+    const more = stuckNow && time - (state.pushedAt ?? -1) >= 0.5;
+    const want = more ? Math.max(over, 0.03 * self.mass - going) : over;
+    if (more) state.pushedAt = time;
     if (want > 0) free = shed(want, free, busy, new Set(work.jobs.filter((j) => j.kind === 'scrap').map((j) => j.part)));
   }
   // What it builds must leave its lift at `liftMargin` (a lift booster adds lift); shedding, only lift and the keep.
@@ -827,6 +833,8 @@ function think() {
       if (!w.lift && (w.why !== 'keep' || w.shed) && w.why !== 'bridge' && w.kg > room && !armor(w)) continue;
       if (free > 0 && money >= w.cost) {
         const done = build(w.id);
+        // A refused order counts toward the 16 a tick too.
+        free--;
         if (done.ok) {
           delete state.shed[w.id];
           built.add(w.id);
@@ -835,7 +843,6 @@ function think() {
           money -= w.cost;
           room += w.lift ? BOOST_N / 9.81 / margin - w.kg : -w.kg;
           addedKg += w.kg;
-          free--;
           made[w.why] = (made[w.why] ?? 0) + 1;
         } else if (done.why === 'blocked') state.blocked[w.id] = time;
         continue;
@@ -913,8 +920,8 @@ function think() {
     }
     if (n > 0) made.healed = (made.healed ?? 0) + n;
   };
-  // A robot has a job for each 100 parts it has: stripped to 200, making its way up took every one of them, and it
-  // healed nothing. In the air healing comes first; on the ground it gets half.
+  // Its 16 orders a look: stripped to 200 parts (when it had a job for each 100), making its way up took every one, and
+  // it healed nothing. In the air healing comes first; on the ground it gets half.
   healFresh(grounded ? Math.ceil(free / 2) : free);
   make(wish.filter((w) => !w.hard));
   healFresh(free);
@@ -988,18 +995,24 @@ function think() {
 }
 
 function tick() {
-  // Its first look waits for a tick of the beat its builds land on (every 30 ticks) away from the landing, so a look and
-  // a landing never fall on the same tick. Which tick is its own draw (`random` is seeded per robot): two of it in one
-  // world, spawned together, looked on the same tick and doubled the cost of that tick.
-  if (!state.onBeat) {
-    state.onBeat = true;
-    const at = 3 + Math.floor(random() * 25);
-    const wait = (at - (Math.round(time * 60) % 30) + 30) % 30;
-    if (wait > 1) {
+  // Its first look on a tick of its own draw (`random` is seeded per robot): two of it in one world, spawned together,
+  // looked on the same tick and doubled the cost of that tick.
+  if (!state.started) {
+    state.started = true;
+    const wait = Math.floor(random() * every);
+    if (wait > 0) {
       sleep(wait - 1);
       return;
     }
   }
-  if (repairOn >= 1) think();
-  sleep(every - 1);
+  if (repairOn < 1) {
+    sleep(every - 1);
+    return;
+  }
+  think();
+  // Jobs running (what it just ordered, or a heal): it looks again as soon as they land. It looked twice a second when
+  // jobs waited for slots and landed on the half second; with neither, a sale, a build and the next ring each waited
+  // up to half a second, and it grew back a ring a beat.
+  const running = (jobs()?.jobs.length ?? 0) > 0;
+  sleep((running ? busyEvery : every) - 1);
 }

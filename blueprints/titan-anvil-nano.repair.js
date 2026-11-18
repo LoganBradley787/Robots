@@ -1,6 +1,7 @@
 // Repair of titan-anvil-rw: what it gives up and what it makes, in what order. The engine only takes orders (`scrap`,
-// `build`, `heal`): every decision is here, and the pilot flies on whatever is left. It wakes twice a second. Param
-// `repair` 0 turns it all off.
+// `build`, `heal`): every decision is here, and the pilot flies on whatever is left. It looks `every` ticks, and every
+// `busyEvery` while jobs it ordered are running: a job is a few ticks and lands the tick it is done, and a new part must
+// touch one that has landed, so it grows back a ring at a time, a look for each. Param `repair` 0 turns it all off.
 //
 // A brick that rams: a hard hit breaks what is near the contact, about 6 m deep, so what it loses is one face at a time.
 // What it makes, most wanted first:
@@ -56,7 +57,8 @@
 // with 190 in the tank.
 
 const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
-const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks
+const every = param('every', 10, { min: 1, max: 60 }); // ticks between looks (and between loadouts) with no job running
+const busyEvery = param('busyEvery', 3, { min: 1, max: 60 }); // and with jobs running: what lands opens the next ring (a plate is 4 ticks)
 const keepR = param('keepR', 6, { min: 1, max: 30 }); // cells round the core that make the keep
 const quiet = param('quiet', 3, { min: 0, max: 30 }); // s since a region lost a part before it counts as calm
 const region = param('region', 10, { min: 1, max: 80 }); // cells to a side of a region
@@ -717,7 +719,7 @@ function backbone(gone) {
  * Nano: what holds its keep to the hull (round 5, seed 5 against rw: shells through holes ate the hull round its keep
  * until the keep, 64 parts, hung by 3 parts for 36 s and then by 1, and fell off the rest of it, 1,700 parts; its core
  * died 4 s later. Its tank was empty all that time, and what of the keep it did make back was nearest the core, under
- * it). Every 2 s, and every look while it is thin: the paths sharing no part from the keep to its reactors (`ties`),
+ * it). Every 2 s, and twice a second while it is thin: the paths sharing no part from the keep to its reactors (`ties`),
  * up to `neckK`. Under `neckMin` it is thin: the lost parts that join the keep's side of the smallest cut to the
  * other side again, through at most `neckSpan` lost cells, are made first, ahead of the keep (see wants), and the parts
  * of the cut are healed to full first with the keep (see healFresh). Returns those lost parts, shortest way first.
@@ -725,8 +727,15 @@ function backbone(gone) {
 function neckNow(gone) {
   if (neckOn < 1) return [];
   const thin = !!state.neck && state.neck.n < neckMin;
-  if (!thin && time - (state.neckAt ?? -100) < 2) return [];
+  // Twice a second while thin (every look, when a look was half a second): in between, the way it found, less what of
+  // it was made since.
+  if (time - (state.neckAt ?? -100) < (thin ? 0.5 : 2)) {
+    if (!thin) return [];
+    const now = new Map(gone.map((p) => [p.id, p]));
+    return (state.neckWay ?? []).filter((id) => now.has(id)).map((id) => now.get(id));
+  }
   state.neckAt = time;
+  state.neckWay = [];
   const keep = new Set();
   for (const p of parts) {
     const c = cellOf(p.id);
@@ -778,6 +787,7 @@ function neckNow(gone) {
     }
     queue = more;
   }
+  state.neckWay = out.map((p) => p.id);
   return out;
 }
 
@@ -994,7 +1004,9 @@ function think() {
   const busy = new Set(work.jobs.map((j) => j.part));
   let free = work.free;
   const g = groups();
-  // Grounded: shed down to `liftMargin`, counting what is being shed already; still stuck past that, 3 percent a look.
+  // Grounded: shed down to `liftMargin`, counting what is being shed already; still stuck past that, 3 percent each
+  // half second (it was a look, when a look was half a second: at a look every few ticks it sold a third of itself a
+  // second).
   const lift = liftKg();
   const stuckNow = stuck(lift);
   let going = 0;
@@ -1006,7 +1018,9 @@ function think() {
   if (!grounded) state.shedSince = -1;
   else if (!(state.shedSince >= 0)) state.shedSince = time;
   if (grounded && free > 0) {
-    const want = stuckNow ? Math.max(over, 0.03 * self.mass - going) : over;
+    const more = stuckNow && time - (state.pushedAt ?? -1) >= 0.5;
+    const want = more ? Math.max(over, 0.03 * self.mass - going) : over;
+    if (more) state.pushedAt = time;
     if (want > 0) free = shed(want, free, busy, new Set(work.jobs.filter((j) => j.kind === 'scrap').map((j) => j.part)));
   }
   // What it builds must leave its lift at `liftMargin` (a lift booster adds lift); shedding, only lift and the keep.
@@ -1048,6 +1062,8 @@ function think() {
       if (!w.lift && ((w.why !== 'keep' && w.why !== 'neck') || w.shed) && w.why !== 'bridge' && w.kg > room) continue;
       if (free > 0 && money >= w.cost) {
         const done = build(w.id);
+        // A refused order counts toward the 16 a tick too.
+        free--;
         if (done.ok) {
           delete state.shed[w.id];
           if (w.why === 'bridge') state.bridge[w.id] = true;
@@ -1057,7 +1073,6 @@ function think() {
           if (w.why === 'keep' || w.why === 'neck' || w.why === 'front gun') state.fresh[w.id] = state.keepFresh[w.id] = true;
           money -= w.cost;
           room += w.lift ? BOOST_N / 9.81 / margin - w.kg : -w.kg;
-          free--;
           made[w.why] = (made[w.why] ?? 0) + 1;
         } else if (done.why === 'blocked') state.blocked[w.id] = time;
         continue;
@@ -1143,8 +1158,8 @@ function think() {
     }
     if (n > 0) made.healed = (made.healed ?? 0) + n;
   };
-  // A robot has a job for each 100 parts it has: stripped to 200, making its way up took every one of them, and it
-  // healed nothing. In the air healing comes first; on the ground it gets half.
+  // Its 16 orders a look: stripped to 200 parts (when it had a job for each 100), making its way up took every one, and
+  // it healed nothing. In the air healing comes first; on the ground it gets half.
   healFresh(grounded ? Math.ceil(free / 2) : free);
   // Starved: what its keep and hurt groups need, it cannot pay for; its modules go to it (see loadout).
   // Batteries it may still sell for them come first: those are what it has most of.
@@ -1229,7 +1244,7 @@ function think() {
 }
 
 // Nanotech (titan-anvil-nano, Logan 2026-11-05: "top-mounted lasers, more guns, a cannon maybe ... It builds it, it uses
-// it, and then it gets rid of it"). Each half beat, between two looks of the repair above (`loadout`), it reads the
+// it, and then it gets rid of it"). On a tick of its own, between looks of the repair above (`loadout`), it reads the
 // fight and makes from its blueprint's modules what the fight calls for, or sells what it no longer does:
 // - `toplaser`: a laser turret at each end of its roof, for anything over its roof (its own lasers only look down, and
 //   its guns barely scratch armor) or a swarm in the air. The turrets swing over the top only.
@@ -1247,7 +1262,7 @@ function think() {
 // it started with, or grounded and shedding for `miniGround` s), it makes itself into a small Anvil round its core:
 // every part outside that shape, or not what the shape has there, is sold (`spare` keeps it in one piece: the
 // mismatches inside first, then the outside from the far end in, its boosters last so it keeps flying) and forgotten,
-// and what the shape lacks is made (lost parts of it built again by id). Each half beat while it does. The shape has
+// and what the shape lacks is made (lost parts of it built again by id). Each look and loadout while it does. The shape has
 // every booster group the pilot flies by (la lb pa pb ra rb), four reactors, its two inner pop-out lasers and its keep:
 // 679 parts, 5.2 t, its lift 1.6 times its weight. Done, the repair above goes on with the shape it has now, and the
 // roof turrets go on its new roof.
@@ -1320,7 +1335,7 @@ const stallOn = param('stall', 1, { min: 0, max: 1 }); // 1: in a long stalemate
 const stallR = param('stallR', 150, { min: 0, max: 1000 }); // m: the main enemy this near
 const stallFor = param('stallFor', 60, { min: 1, max: 600 }); // s it has lost no more than `stallLoss` parts with it that near
 const stallLoss = param('stallLoss', 20, { min: 0, max: 1000 }); // parts
-const loadOrders = param('loadOrders', 8, { min: 1, max: 16 }); // orders a half beat at most
+const loadOrders = param('loadOrders', 16, { min: 1, max: 16 }); // orders a loadout at most (it has its own tick: 8 left the rest to the repair's jobs when it had few)
 const miniOn = param('mini', 1, { min: 0, max: 1 }); // 0: it never makes itself into its mini shape
 const miniAt = param('miniAt', 0.45, { min: 0, max: 1 }); // share of its starting parts under which it does
 const miniCalm = param('miniCalm', 800, { min: 0, max: 5000 }); // m: no enemy in mind this near for it to start
@@ -2491,8 +2506,8 @@ function clearLine(i, spec) {
     held.ids.push(id);
   }
   say(`weapons: sold ${ids.length} guns that fire along where ${i.inst} goes`);
-  // Made the same look all the same: the sales land on the same half second, and a look later its first cannon was not
-  // charged by the first ram (fired 0 times in 4 of 6 duels, to 1 or 2 with it made at once).
+  // Made the same look all the same: a look later its first cannon was not charged by the first ram (fired 0 times in
+  // 4 of 6 duels, to 1 or 2 with it made at once).
   return true;
 }
 
@@ -2503,8 +2518,8 @@ function clearLine(i, spec) {
  * m/s and more. Every `guardEvery` ticks while it has weapons on and the main enemy within `guardR` m: with contact
  * under `sellAt` s off (or the enemy closer than `touchR` and 30 m, or it chose to ram), what can still fire before it
  * does is left to: a charged cannon (its turret script lets go at point blank) or one that fills in time, a laser
- * burning the enemy; until `lastSell` s, then it goes too. Everything else is sold now (a sale lands within half a
- * second: a cannon's job is 0.09 s, a laser's 0.03, and what lands is landed on the half second), every juice back.
+ * burning the enemy; until `lastSell` s, then it goes too. Everything else is sold now (a sale lands in a few ticks:
+ * a cannon's job is 0.09 s, a laser's 0.03), every juice back.
  */
 function guard() {
   const ws = weaponsNow();
@@ -2576,7 +2591,7 @@ function standWatch(ws) {
 /** Whether a module instance is wanted: its module is, and it is on the side its module is wanted on, if it has one. */
 const instOn = (i, on) => on[i.mod] && (i.side === undefined || !state.sideOf?.[i.mod] || i.side === state.sideOf[i.mod]);
 
-/** Half a beat after each look: reads the fight, makes what it wants of its modules and sells what it does not. */
+/** On its own tick between looks: reads the fight, makes what it wants of its modules and sells what it does not. */
 function loadout() {
   if (nanoOn < 1) return;
   const lostNow = lost() ?? [];
@@ -2941,59 +2956,42 @@ function roofUp() {
 }
 
 function tick() {
-  // Its first look waits for a tick of the beat its builds land on (every 30 ticks) away from the landing, so a look and
-  // a landing never fall on the same tick. Which tick is its own draw (`random` is seeded per robot): two of it in one
-  // world, spawned together, looked on the same tick and doubled the cost of that tick.
   // The first ticks' radar picture, before the jammer pods are lit (see see()): it looks every tick until then.
   if (frame < 3) {
     see();
     return;
   }
-  if (!state.onBeat) {
-    state.onBeat = true;
-    const at = 3 + Math.floor(random() * 25);
-    // Its loadout (nanotech) half a beat on, and never on a landing either.
-    state.half = [29, 0, 1].includes((at + 15) % 30) ? 12 : 15;
-    const wait = (at - (Math.round(time * 60) % 30) + 30) % 30;
-    if (wait > 1) {
-      sleep(wait - 1);
-      return;
-    }
+  const now = Math.round(time * 60);
+  // Three things on ticks of their own, as each takes up to 4 scans and 16 orders: the look (`think`), the loadout
+  // (nanotech), and the guard (see guard) every `guardEvery` ticks while it has weapons on and the enemy is near. The
+  // first look on a tick of its own draw (`random` is seeded per robot): two of it spawned together looked on the same
+  // tick and doubled the cost of that tick. Its loadout half a look on.
+  if (!state.started) {
+    state.started = true;
+    state.thinkAt = now + Math.floor(random() * every);
+    state.loadAt = state.thinkAt + Math.max(1, Math.floor(every / 2));
+    state.guardAt = now;
   }
   if (repairOn < 1) {
     sleep(every - 1);
     return;
   }
-  const half = every >= 4 ? Math.min(state.half, every - 2) : 0;
-  // Its guard (see guard) between the two, every `guardEvery` ticks while it has weapons on and the enemy is near:
-  // never on the tick of a look, so its few scans and orders never take a look's.
-  const now = Math.round(time * 60);
-  if (state.phase === 2) {
-    if (now < state.nextLook) {
-      guard();
-      sleep(Math.max(0, Math.min(guardEvery, state.nextLook - now) - 1));
-      return;
-    }
-    state.phase = state.nextPhase;
-  }
-  let wait;
-  if (half === 0 || state.phase !== 1) {
+  // Jobs running (what it just ordered, or a heal): it looks again as soon as they land. It looked twice a second when
+  // jobs waited for slots and landed on the half second; with neither, a sale, a build and the next ring each waited
+  // up to half a second, and it grew back a ring a beat.
+  const next = () => ((jobs()?.jobs.length ?? 0) > 0 ? busyEvery : every);
+  if (state.guardOn && now >= state.guardAt) {
+    guard();
+    state.guardAt = now + guardEvery;
+  } else if (now >= state.thinkAt && state.thinkAt <= state.loadAt) {
     think();
-    state.phase = 1;
-    wait = half;
-  }
-  if (wait === undefined || wait === 0) {
+    state.thinkAt = now + next();
+  } else if (now >= state.loadAt) {
     if (state.mini && !state.mini.done) transform();
     else loadout();
-    state.phase = 0;
-    wait = every - half;
+    state.loadAt = now + next();
   }
-  if (state.guardOn && wait > guardEvery) {
-    state.nextLook = now + wait;
-    state.nextPhase = state.phase;
-    state.phase = 2;
-    sleep(guardEvery - 1);
-    return;
-  }
-  sleep(wait - 1);
+  let at = Math.min(state.thinkAt, state.loadAt);
+  if (state.guardOn) at = Math.min(at, Math.max(state.guardAt, now + 1));
+  sleep(Math.max(0, at - now - 1));
 }
