@@ -185,6 +185,7 @@ function setup() {
   state.bridge = {}; // what it built, grounded, to reach its lift: never shed
   state.fresh = {}; // lift boosters and bridge parts it made, until they are healed to full
   state.keepFresh = {}; // of those, the keep's: healed first
+  state.armFresh = {}; // and of those, what its loadout made for a weapon: healed by the loadout at once
   state.refill = {}; // batteries sold for juice: a frame goes in each one's cell (see refill)
   state.dense = minDense; // the batteries it keeps: its mini shape keeps a share of what it has then
   state.denseHard = minDenseHard;
@@ -837,6 +838,7 @@ function shed(want, free, busy, gone) {
   for (const s of head) if (!may.has(s.p.id)) state.held[s.p.id] = time;
   let kg = 0;
   let n = 0;
+  let refused = false;
   for (const s of head) {
     if (free <= 0 || kg >= want) break;
     if (!may.has(s.p.id)) continue;
@@ -846,21 +848,21 @@ function shed(want, free, busy, gone) {
       kg += s.p.mass;
       free--;
       n++;
-    } else if (done.why === 'too many orders this tick') break;
+    } else {
+      // Refused: the rest of the spare() list, pairs too, holds together only sold whole.
+      refused = true;
+      break;
+    }
   }
   for (const [a, b] of pairs) {
-    if (free < 2 || kg >= want) break;
+    if (free < 2 || kg >= want || refused) break;
     if (!may.has(a) || !may.has(b)) continue;
     const one = scrap(a);
-    if (!one.ok) {
-      if (one.why === 'too many orders this tick') break;
-      continue;
-    }
+    if (!one.ok) break;
     const two = scrap(b);
     if (!two.ok) {
       stopJob(a);
-      if (two.why === 'too many orders this tick') break;
-      continue;
+      break;
     }
     for (const id of [a, b]) {
       state.shed[id] = true;
@@ -910,7 +912,7 @@ function sellToSteer(short, free, busy) {
       got += gives;
       free--;
       n++;
-    } else if (done.why === 'too many orders this tick') break;
+    } else break; // refused: the rest of the spare() list holds together only sold whole
   }
   if (n > 0) log(`can't steer: sold ${n} for ${got.toFixed(1)} toward its push sides (${Math.round(100 * groups().pa.now / Math.max(1, state.had.pa))} and ${Math.round(100 * groups().pb.now / Math.max(1, state.had.pb))} percent)`);
 }
@@ -954,7 +956,7 @@ function lastResort(want, free, busy) {
       kg += p.mass;
       free--;
       n++;
-    } else if (done.why === 'too many orders this tick') break;
+    } else break; // refused: the rest of the spare() list holds together only sold whole
   }
   if (n > 0) log(`last resort: sold ${n} ${what} (${kg.toFixed(0)} kg) to get up: mass ${self.mass.toFixed(0)}, lift ${(liftKg() / self.mass).toFixed(2)}`);
   return free;
@@ -1190,16 +1192,12 @@ function think() {
         // A pair: both, or neither.
         if (free < 2 || !may.has(s.pair) || busy.has(s.pair) || state.sold[s.pair]) continue;
         const one = scrap(s.id);
-        if (!one.ok) {
-          if (one.why === 'too many orders this tick') break;
-          continue;
-        }
+        if (!one.ok) break;
         const two = scrap(s.pair);
         if (!two.ok) {
           // The first goes back: one side sold alone turns it (14 sold off one side to 12 off the other, 2026-11-03).
           stopJob(s.id);
-          if (two.why === 'too many orders this tick') break;
-          continue;
+          break;
         }
         for (const id of [s.id, s.pair]) {
           state.sold[id] = true;
@@ -1219,7 +1217,7 @@ function think() {
         got += s.gives;
         free--;
         n++;
-      } else if (done.why === 'too many orders this tick') break;
+      } else break; // refused: the rest of the spare() list holds together only sold whole
     }
     if (n > 0) log(`sell ${n} for ${why || 'the float'}: need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
     // Can't steer: a push side all but gone, what would bring it back unpaid, and nothing else to sell.
@@ -1947,7 +1945,7 @@ function shield(gone, orders) {
           got += gives;
           free--;
           sold++;
-        }
+        } else break; // refused: the rest of the spare() list holds together only sold whole
       }
     }
   }
@@ -2051,6 +2049,19 @@ function power(orders) {
   let free = work.free;
   const cost = COST.reactor ?? 76;
   if (plan) {
+    // What of the block was refused (see the block's sale, below), in its order: a sale under way it would cut off has
+    // landed by now, or it waits again.
+    const busy = new Set(work.jobs.map((j) => j.part));
+    const live = new Set(parts.map((p) => p.id));
+    for (const id of plan.ids) {
+      if (free <= 0 || orders <= 0) break;
+      if (state.sold[id] || busy.has(id) || !live.has(id)) continue;
+      const done = scrap(id);
+      orders--;
+      if (!done.ok) break;
+      state.sold[id] = true;
+      free--;
+    }
     // The batteries past the block, sold as orders and jobs come free (a look has 10 orders for this).
     while (plan.more.length > 0 && free > 0 && orders > 0) {
       const id = plan.more.shift();
@@ -2061,12 +2072,13 @@ function power(orders) {
         // A frame goes back where a battery was, not where a plate was (see the plates that pay for one, below).
         if (!/^armorplate@/.test(id)) state.refill[id] = cellOf(id);
         free--;
-      } else if (done.why === 'too many orders this tick') {
+      } else {
+        // Refused (out of orders, or a sale or build under way it would cut off): it waits for the next loadout, and
+        // what comes after it in the list waits too, as the list holds together only sold whole and in order.
         plan.more.unshift(id);
         break;
       }
     }
-    const live = new Set(parts.map((p) => p.id));
     const left = plan.ids.filter((id) => live.has(id));
     if (left.length > 0) {
       // Still selling the block (or one was turned down: it gives the block up after 10 s). The reactor goes in as soon
@@ -2160,6 +2172,14 @@ function power(orders) {
           if (q.type === 'densebattery') bats++;
         }
       }
+      // Sold from the middle out (2026-11-18, the welder): sold all at once, the middle hung on only through the sales
+      // round it and was refused ('cut off by a sale'), and no reactor was made. From the middle out, each part still
+      // holds on through the outside until its own sale; one refused waits for the next loadout (see the plan, above).
+      const mid = (id) => {
+        const c = cellOf(id);
+        return Math.hypot(c.x - x - 1, c.y - y - 1);
+      };
+      ids.sort((a, b) => mid(a) - mid(b));
       if (ok && bats >= fewest) blocks.push({ x, y, ids, bats, d: Math.hypot(x + 1 - m.x, y + 1 - m.y) });
     }
   }
@@ -2235,11 +2255,12 @@ function power(orders) {
       }
     }
     for (const id of b.ids) {
-      if (scrap(id).ok) {
-        state.sold[id] = true;
-        free--;
-      }
+      const r = scrap(id);
       orders--;
+      // Refused (a sale under way it would cut off, likely the middle's): the rest wait for the next loadout.
+      if (!r.ok) break;
+      state.sold[id] = true;
+      free--;
     }
     // Its frames are not put back where the reactor goes.
     for (const id in state.refill) {
@@ -2314,7 +2335,7 @@ function deep(gone, orders) {
       if (sold >= deepMakes || free <= 0 || orders <= 0) break;
       const r = scrap(id);
       orders--;
-      if (!r.ok) continue;
+      if (!r.ok) break; // refused: the rest of the spare() list holds together only sold whole
       state.sold[id] = true;
       const c = cellOf(id);
       state.deepCells.push({ id, x: c.x, y: c.y, rot, g: k, at: time });
@@ -2457,10 +2478,7 @@ function sellWeapon(w, why) {
   for (const id of ids) {
     if (free <= 0 || !may.has(id)) continue;
     const r = scrap(id);
-    if (!r.ok) {
-      if (r.why === 'too many orders this tick') break;
-      continue;
-    }
+    if (!r.ok) break; // refused: the rest of the spare() list holds together only sold whole
     state.sold[id] = true;
     free--;
     n++;
@@ -2677,10 +2695,7 @@ function loadout() {
       if (!may.has(id)) continue;
       const r = scrap(id);
       orders--;
-      if (!r.ok) {
-        if (r.why === 'too many orders this tick') break;
-        continue;
-      }
+      if (!r.ok) break; // refused: the rest of the spare() list holds together only sold whole
       state.sold[id] = true;
       free--;
       n++;
@@ -2740,7 +2755,7 @@ function loadout() {
           // A wall weapon and what turns it are healed first, with the keep (round 5: made at 1 percent, one stray shell
           // of its own takes it, and the 8 lost unfired against rw were healed once or never). Sold before contact, a
           // healed part gives its heal back.
-          if (WEAPONS.includes(i.mod)) state.keepFresh[r.id] = true;
+          if (WEAPONS.includes(i.mod)) state.keepFresh[r.id] = state.armFresh[r.id] = true;
           money -= r.cost;
           free--;
           have.add(own);
@@ -2763,6 +2778,28 @@ function loadout() {
     }
     // What the repair above holds is not the rest's.
     if (mod === 'sidelaser') money = Math.min(money, spendable());
+  }
+  // What it made for a weapon, healed here at once with what it may spend, the weakest first (2026-11-18: looking every
+  // few ticks, a roof turret's rotator sat at 1 percent for 14 ticks while its laser was made, as its repair heals only
+  // with what is over its float, and the enemy's beam took it; the laser fell off with it and its spot was lost).
+  const arm = Object.keys(state.armFresh).filter((id) => !busy.has(id)).slice(0, 100);
+  if (arm.length > 0 && free > 0 && orders > 0 && money > 0.05) {
+    const mine = own({ of: arm });
+    if (mine) {
+      const alive = new Set(mine.map((q) => q.id));
+      for (const id of arm) if (!alive.has(id)) delete state.armFresh[id];
+      const weak = mine.filter((q) => q.health < q.maxHealth).sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
+      for (const q of mine) if (q.health >= q.maxHealth) delete state.armFresh[q.id];
+      for (const q of weak) {
+        if (free <= 0 || orders <= 0 || money < 0.05) break;
+        const pay = Math.min(q.heal, money);
+        const share = q.health / q.maxHealth;
+        const r = heal(q.id, share + ((1 - share) * pay) / Math.max(q.heal, 1e-6));
+        orders--;
+        free--;
+        if (r.ok) money -= pay;
+      }
+    }
   }
   state.loadNeed = need + (state.shieldNeed ?? 0) + (state.jamNeed ?? 0);
   state.stallHold = stallNeed;
@@ -2902,10 +2939,7 @@ function transform() {
       if (!may.has(id)) continue;
       const r = scrap(id);
       orders--;
-      if (!r.ok) {
-        if (r.why === 'too many orders this tick') break;
-        continue;
-      }
+      if (!r.ok) break; // refused: the rest of the spare() list holds together only sold whole
       state.sold[id] = true;
       free--;
       sold++;

@@ -624,6 +624,7 @@ function shed(want, free, busy, gone) {
   for (const s of head) if (!may.has(s.p.id)) state.held[s.p.id] = time;
   let kg = 0;
   let n = 0;
+  let refused = false;
   for (const s of head) {
     if (free <= 0 || kg >= want) break;
     if (!may.has(s.p.id)) continue;
@@ -633,21 +634,21 @@ function shed(want, free, busy, gone) {
       kg += s.p.mass;
       free--;
       n++;
-    } else if (done.why === 'too many orders this tick') break;
+    } else {
+      // Refused: the rest of the spare() list, pairs too, holds together only sold whole.
+      refused = true;
+      break;
+    }
   }
   for (const [a, b] of pairs) {
-    if (free < 2 || kg >= want) break;
+    if (free < 2 || kg >= want || refused) break;
     if (!may.has(a) || !may.has(b)) continue;
     const one = scrap(a);
-    if (!one.ok) {
-      if (one.why === 'too many orders this tick') break;
-      continue;
-    }
+    if (!one.ok) break;
     const two = scrap(b);
     if (!two.ok) {
       stopJob(a);
-      if (two.why === 'too many orders this tick') break;
-      continue;
+      break;
     }
     for (const id of [a, b]) {
       state.shed[id] = true;
@@ -700,7 +701,7 @@ function sellToSteer(short, free, busy) {
       got += gives;
       free--;
       n++;
-    } else if (done.why === 'too many orders this tick') break;
+    } else break; // refused: the rest of the spare() list holds together only sold whole
   }
   if (n > 0) log(`can't steer: sold ${n} for ${got.toFixed(1)} toward its push sides (${Math.round(100 * groups().pa.now / Math.max(1, state.had.pa))} and ${Math.round(100 * groups().pb.now / Math.max(1, state.had.pb))} percent)`);
 }
@@ -744,7 +745,7 @@ function lastResort(want, free, busy) {
       kg += p.mass;
       free--;
       n++;
-    } else if (done.why === 'too many orders this tick') break;
+    } else break; // refused: the rest of the spare() list holds together only sold whole
   }
   if (n > 0) log(`last resort: sold ${n} ${what} (${kg.toFixed(0)} kg) to get up: mass ${self.mass.toFixed(0)}, lift ${(liftKg() / self.mass).toFixed(2)}`);
   return free;
@@ -943,16 +944,12 @@ function think() {
         // A pair: both, or neither.
         if (free < 2 || !may.has(s.pair) || busy.has(s.pair) || state.sold[s.pair]) continue;
         const one = scrap(s.id);
-        if (!one.ok) {
-          if (one.why === 'too many orders this tick') break;
-          continue;
-        }
+        if (!one.ok) break;
         const two = scrap(s.pair);
         if (!two.ok) {
           // The first goes back: one side sold alone turns it (14 sold off one side to 12 off the other, 2026-11-03).
           stopJob(s.id);
-          if (two.why === 'too many orders this tick') break;
-          continue;
+          break;
         }
         for (const id of [s.id, s.pair]) {
           state.sold[id] = true;
@@ -970,7 +967,7 @@ function think() {
         got += s.gives;
         free--;
         n++;
-      } else if (done.why === 'too many orders this tick') break;
+      } else break; // refused: the rest of the spare() list holds together only sold whole
     }
     if (n > 0) log(`sell ${n} for ${why || 'the float'}: need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
     // Can't steer: a push side all but gone, what would bring it back unpaid, and nothing else to sell.
