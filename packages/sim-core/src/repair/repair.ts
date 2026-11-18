@@ -159,6 +159,26 @@ function homeOf(registry: PartRegistry, robot: Robot, placed: PlacedPart): PartI
 }
 
 /**
+ * The live part a placed part would attach to that the welder reaches and that no sale is under way on, or why there
+ * is none: `not touching`, or `cut off by a sale` when all it touches hangs on through a part being sold.
+ */
+function reachedHome(registry: PartRegistry, robot: Robot, placed: PlacedPart, w: WelderReach): PartInstance | string {
+  const live = cellsOfRobot(robot);
+  let touching = false;
+  for (const c of placedCells(registry, placed)) {
+    for (const f of c.faces) {
+      const d = faceDir(f);
+      const there = live.get(cellKey(c.x + d.x, c.y + d.y));
+      if (!there?.faces.includes(opposite(f))) continue;
+      touching = true;
+      const i = w.graph.index.get(there.part.id);
+      if (i === undefined || (w.reached[i] === 1 && w.selling[i] === 0)) return there.part;
+    }
+  }
+  return touching ? 'cut off by a sale' : 'not touching';
+}
+
+/**
  * Why a placed part's cells are not free in the robot's layout, if so: a live part has one, or a job is making a part
  * there (two parts in one cell would join wrong). `self` is the job asking, which holds its own cells.
  */
@@ -187,8 +207,8 @@ function claimed(host: RepairHost, robot: Robot, placed: PlacedPart, self?: Repa
 function fit(host: RepairHost, robot: Robot, placed: PlacedPart, self?: RepairJob): PartInstance | string {
   const taken = claimed(host, robot, placed, self);
   if (taken !== undefined) return taken;
-  const home = homeOf(host.registry, robot, placed);
-  if (!home) return 'not touching';
+  const home = reachedHome(host.registry, robot, placed, welderReach(robot));
+  if (typeof home === 'string') return home;
   const pose = host.pose(robot, home);
   const c = cos(pose.angle);
   const s = sin(pose.angle);
@@ -228,6 +248,25 @@ function scrap(host: RepairHost, robot: Robot, id: string): Order {
   if (typeof part === 'string') return { ok: false, why: part };
   const why = busy(robot, id);
   if (why !== undefined) return { ok: false, why };
+  const w = welderReach(robot);
+  const i = w.graph.index.get(id);
+  if (i !== undefined) {
+    if (w.reached[i] === 0) return { ok: false, why: 'cut off by a sale' };
+    // Nothing being sold or made may be left past this sale. A heal there just stops: it is paid as it goes.
+    const after = welderReach(robot, i);
+    const heals: string[] = [];
+    for (const job of robot.repair?.jobs ?? []) {
+      if (job.kind === 'build') {
+        if (job.placed && typeof reachedHome(host.registry, robot, job.placed, after) === 'string') return { ok: false, why: 'would cut off a job' };
+        continue;
+      }
+      const j = after.graph.index.get(job.part);
+      if (j === undefined || after.reached[j] === 1) continue;
+      if (job.kind === 'heal') heals.push(job.part);
+      else return { ok: false, why: 'would cut off a job' };
+    }
+    for (const h of heals) stop(robot, h);
+  }
   const seconds = jobSeconds(part.def, part.footprint) * SCRAP_TIME;
   const ticks = ticksFor(seconds, host.dt);
   startJob(robot, { kind: 'scrap', part: id, left: ticks, ticks, paid: 0, to: 0, rate: 0 });
@@ -257,6 +296,8 @@ function heal(host: RepairHost, robot: Robot, id: string, upTo: number): Order {
   if (typeof part === 'string') return { ok: false, why: part };
   const why = busy(robot, id);
   if (why !== undefined) return { ok: false, why };
+  const i = attachGraph(robot).index.get(id);
+  if (i !== undefined && welderReach(robot).reached[i] === 0) return { ok: false, why: 'cut off by a sale' };
   const to = Math.min(1, upTo);
   if (!(part.health < to * part.def.health)) return { ok: false, why: 'full' };
   if ((robot.repair?.tank ?? 0) <= 0) return { ok: false, why: 'tank short' };
@@ -687,6 +728,46 @@ function attachGraph(robot: Robot): AttachGraph {
   return graph;
 }
 
+/** What the welder reaches: see `welderReach`. */
+interface WelderReach {
+  graph: AttachGraph;
+  /** By the graph's index: 1 for a part the welder reaches. */
+  reached: Uint8Array;
+  /** By the graph's index: 1 for a part being sold (and the one `welderReach` was asked to treat so). */
+  selling: Uint8Array;
+}
+
+/**
+ * The parts the welder reaches (Logan, 2026-11-18): every part joined to the core through parts no sale is under way
+ * on. A part being sold is reached but leads nowhere, like a branch being sawed: what hangs on only through it stays on
+ * the robot and works, but nothing is made on it, sold or healed until that sale is done, and no sale may start that
+ * would leave a sale or a build past it. Any number of branches may be sawed at once. Until then two sales of
+ * different lengths could strand a part mid sale: titan-morph's plates sold round a reactor still being sold, and the
+ * reactor fell with its juice. `cut` is one more part, by index, to treat as being sold.
+ */
+function welderReach(robot: Robot, cut?: number): WelderReach {
+  const graph = attachGraph(robot);
+  const { live, index, root, next } = graph;
+  const selling = new Uint8Array(live.length);
+  for (const job of robot.repair?.jobs ?? []) {
+    const i = job.kind === 'scrap' ? index.get(job.part) : undefined;
+    if (i !== undefined) selling[i] = 1;
+  }
+  if (cut !== undefined) selling[cut] = 1;
+  const reached = new Uint8Array(live.length);
+  if (live.length === 0) return { graph, reached, selling };
+  reached[root] = 1;
+  const queue = selling[root] === 1 ? [] : [root];
+  for (let k = 0; k < queue.length; k++) {
+    for (const j of next[queue[k] as number] as number[]) {
+      if (reached[j] === 1) continue;
+      reached[j] = 1;
+      if (selling[j] === 0) queue.push(j);
+    }
+  }
+  return { graph, reached, selling };
+}
+
 /** Most parts `spare` looks at in one call: each costs a walk over the whole robot. */
 const SPARE_MOST = 200;
 
@@ -701,25 +782,35 @@ function spareParts(robot: Robot, arg: unknown): string[] | string {
   if (arg.length > SPARE_MOST) return `spare(): at most ${SPARE_MOST} parts a call`;
   const { live, index, root, next } = attachGraph(robot);
   if (live.length === 0) return [];
-  // What holds to the root now: a part already cut off does not count against a sale. A part being scrapped is as good
-  // as gone: else two sales a look apart, each fine alone, cut it in two together (Anvil-rw lost 4 reactors so).
+  // What holds to the root now: a part already cut off does not count against a sale. A part being scrapped leads
+  // nowhere (else two sales a look apart, each fine alone, cut it in two together: Anvil-rw lost 4 reactors so), but
+  // it must stay reached until it is done: a sale that would strand it is the welder's to refuse (`welderReach`).
   const gone = new Uint8Array(live.length);
+  const selling = new Uint8Array(live.length);
   for (const job of robot.repair?.jobs ?? []) {
     const i = job.kind === 'scrap' ? index.get(job.part) : undefined;
-    if (i !== undefined && i !== root) gone[i] = 1;
+    if (i !== undefined && i !== root) gone[i] = selling[i] = 1;
   }
   const reach = (): number => {
     const seen = new Uint8Array(live.length);
     const queue = [root];
     seen[root] = 1;
+    let ends = 0;
     for (let k = 0; k < queue.length; k++) {
       for (const j of next[queue[k] as number] as number[]) {
-        if (seen[j] || gone[j]) continue;
+        if (seen[j]) continue;
+        if (gone[j]) {
+          if (selling[j]) {
+            seen[j] = 1;
+            ends++;
+          }
+          continue;
+        }
         seen[j] = 1;
         queue.push(j);
       }
     }
-    return queue.length;
+    return queue.length + ends;
   };
   let held = reach();
   const out: string[] = [];

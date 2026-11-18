@@ -30,6 +30,8 @@ const verbose = param('verbose', 1, { min: 0, max: 2 }); // 1: logs each change 
 const fireHits = param('fireHits', 8, { min: 1, max: 200 }); // parts hit in 3 s that count as heavy fire
 const fireLost = param('fireLost', 3, { min: 1, max: 200 }); // or parts shot off in 8 s
 const calm = param('calm', 20, { min: 0, max: 300 }); // s without heavy fire before a cannon slot wants its cannon back
+const standShare = param('standShare', 0.85, { min: 0, max: 1 }); // changing form, its old cover stays till this share of the new one is there
+const hop = param('hop', 3, { min: 0, max: 60 }); // s the dart flies out of the brick, low, before it digs in as the fortress
 const trace = param('trace', 0, { min: 0, max: 30 }); // s between trace lines (where it is, its tilt, the enemy); 0 for none
 
 const G = 9.81;
@@ -408,9 +410,10 @@ function watchParts() {
 
 function runJobs() {
   const w = frame % 30;
-  // A new plan as soon as what was ordered has landed, so the next ring of a growing form is ordered on the next beat
-  // (2026-11-18: any number of jobs run at once, so the plan, not the jobs, sets the pace). One every half second anyway.
-  if (state.replan || w === 10) {
+  // A new plan once what was ordered has landed, at most every third tick (a ring takes 4 ticks or more to land), on
+  // ticks the guards' own() and foeSize's 4 scans leave free; one every half second anyway. Since 2026-11-18 parts
+  // land every tick, and a plan each tick spent the tick's scans and kept every queue in flux.
+  if ((state.replan && frame % 3 === 0 && w !== 27) || w === 12) {
     const p = plan();
     if (p) {
       state.replan = false;
@@ -456,6 +459,12 @@ function runJobs() {
     return near.has(key(e.x, e.y));
   };
   const later = [];
+  // Changing form, what the old form has on cells the new one does not need is its cover: it stays until the new form
+  // stands (`standShare` of it there), unless the tank needs it to go on growing. Without the beat, sales ran
+  // the moment every reachable cell was ordered, so it sold its cover a tick into a change (2026-11-18: a 783 part
+  // brick sold 773 of them, then lost).
+  const p0 = state.p;
+  const holdCover = (state.phase === 'morph' || state.phase === 'cocoon') && p0 && p0.key === planKey() && p0.want.length > (1 - standShare) * p0.total;
   while (free > 0) {
     let next = state.makeQ[0];
     while (next !== undefined && (building.has(key(next.x, next.y)) || !reachable(next))) {
@@ -466,15 +475,27 @@ function runJobs() {
     if (next === undefined && later.length > 0 && state.sellQ.length === 0) next = later[0];
     const short = next !== undefined && tankNow - keepBack < 30;
     if (state.sellQ.length > 0 && (next === undefined || short || state.cut || state.sellFirst)) {
-      const id = state.sellQ.shift();
-      if (!liveParts().has(id) || state.selling.has(id)) continue;
-      const r = scrap(id);
-      free--;
-      if (r && r.ok) {
-        state.selling.add(id);
-        state.sold++;
+      // Holding its cover: only what stands on the new form's cells goes (the new form needs them).
+      const at = holdCover && !short ? state.sellQ.findIndex((x) => p0.conflict.has(x)) : 0;
+      // Nothing it may sell: a cell its plan could not see a way to yet, tried anyway.
+      if (at < 0) {
+        if (next === undefined) next = later[0];
+      } else {
+        const id = state.sellQ.splice(at, 1)[0];
+        if (!liveParts().has(id) || state.selling.has(id)) continue;
+        const r = scrap(id);
+        free--;
+        if (r && r.ok) {
+          state.selling.add(id);
+          state.sold++;
+        } else if (r && !state.cut) {
+          // spare() said the list holds together sold as a whole, in order: one refused (cut off by a sale, or it would
+          // cut off one) and the rest may strand what it held (2026-11-18: dense batteries fell so). Plan again.
+          state.sellQ = [];
+          state.replan = true;
+        }
+        continue;
       }
-      continue;
     }
     if (next === undefined || state.cut) break;
     if (next === later[0]) later.shift();
@@ -565,7 +586,7 @@ function guardAll() {
   for (const p of list) {
     if (state.info[p.id] === undefined || state.extraSet.has(p.id)) continue;
     const was = hp[p.id];
-    if (was !== undefined && p.health < was - 0.01) state.hitAt[p.id] = time;
+    if (was !== undefined && p.health < was - 0.01) state.hitAt[p.id] = state.lastHit = time;
     hp[p.id] = p.health;
     const share = p.health / p.maxHealth;
     if (share >= 0.9) continue;
@@ -622,6 +643,7 @@ function setTargets(targets, keep) {
 
 function goPhase(phase, form, why) {
   if (state.form !== form) state.prevForm = state.form;
+  state.hop = false;
   if (state.phase !== phase || state.form !== form) {
     state.changes++;
     say(`${phase} ${form}${why ? ': ' + why : ''} (t=${time.toFixed(0)}, tank ${Math.round(tank() ?? 0)})`);
@@ -656,6 +678,7 @@ function nextForm(e) {
 
 /** How long a form stands before it may change for the fight: the fortress three times as long, the dart a third. */
 function dwellOf(form) {
+  if (form === 'dart' && state.hop) return hop;
   return isFort(form) ? 3 * dwell : form === 'dart' ? dwell / 3 : dwell;
 }
 
@@ -665,7 +688,8 @@ function isFort(form) {
 }
 
 /** A stage done: the robot fights as it is for `pause` s, making nothing new (heals go on), before the next. */
-const pause = param('pause', 12, { min: 0, max: 60 }); // s the fortress's first tier fights before the second grows
+// Since parts land the tick they are done (2026-11-18) a tier grows in a second or two, so the pause is what shows it.
+const pause = param('pause', 4, { min: 0, max: 60 }); // s the fortress's first tier fights before the second grows
 
 /**
  * Whether growing toward the targets has come as far as it will: all but a few of `want` there and next to nothing
@@ -696,7 +720,9 @@ function current() {
  * half round the core, so what was its roof is now under it and its lift points at the sky again.
  */
 function turnOver() {
-  if (Math.abs(tilt()) < 2.0) {
+  // Only lying on the ground: a flier tumbling in the air rights itself with its gyros (2026-11-18: a dart rolled by a
+  // ram 40 m up grew itself again upside down in mid air, and left the arena).
+  if (Math.abs(tilt()) < 2.0 || clearance() > 5) {
     state.overSince = undefined;
     return false;
   }
@@ -777,6 +803,9 @@ function brain(e) {
         goPhase('fight', state.form, 'out');
         setTargets([state.form], []);
         state.been[state.form] = true;
+        // With the juice for it, a short low hop out of the brick and down again as the fortress, grown before the
+        // enemy gets there (2026-11-18: a dart that flew about for 10 s first was caught landing).
+        state.hop = (tank() ?? 0) > 2500;
       }
       break;
     }
@@ -808,12 +837,19 @@ function brain(e) {
         state.heldAt = undefined;
         break;
       }
-      // A ground form that has not seen the enemy for a while flies off to look for it.
-      const blind = !air && t > 10 && (!state.foe || time - state.foe.at > 25);
+      // A ground form that has not seen the enemy for a while flies off to look for it. Not while it is being hit: a
+      // jammed enemy shooting from out of sight is right there (2026-11-18: the fortress flew off as a dart under fire
+      // from an Anvil-rw it could not see, and was shot down).
+      const blind = !air && t > 10 && (!state.foe || time - state.foe.at > 25) && time - (state.lastHit ?? -99) > 15;
       // Held on the ground under the enemy, it waits to dig in rather than change form there.
       if (state.heldAt !== undefined) break;
-      if ((blind || t > dwellOf(state.form)) && p && p.want.length < Math.max(5, 0.1 * p.total)) {
-        const next = blind ? 'dart' : nextForm(e);
+      // Not with the enemy close: a form that is fighting it out stays as it is (2026-11-18: the fortress turned into a
+      // dart with the enemy 41 m off). Hurt, it still goes to the cocoon (above).
+      const close = e && e.seen && Math.hypot(e.x - self.pos.x, e.y - self.pos.y) < 300;
+      if ((blind || (t > dwellOf(state.form) && (!close || state.hop))) && p && p.want.length < Math.max(5, 0.1 * p.total)) {
+        // Looking for a jammed enemy that went off to mend: as the armored tank when the tank can pay (the dart it
+        // searched as was shot down when it found it, 2026-11-18).
+        const next = blind ? ((tank() ?? 0) > 2500 ? 'tank' : 'dart') : nextForm(e);
         if (next === state.form) break;
         if (FORMS[next].air && air) {
           goPhase('morph', next, `from the ${state.form}`);
@@ -1095,6 +1131,8 @@ function steer(e) {
     }
   }
   ty = Math.min(ty, gy + 450, arena ? arena.y - 60 : 1e9);
+  // Hopping out of the brick: low, so it is down again in moments.
+  if (state.hop) ty = Math.min(ty, gy + 20);
   fly(tx, ty, f.vmax, f.lean);
 }
 
@@ -1138,7 +1176,9 @@ function pilot(e) {
   if (state.phase === 'crack' && state.cut && lifted()) flying = true;
   // A landing that drags on (shoved about, or hanging over the enemy) ends in a drop from low down: a frame keel
   // takes a fall of about 25 m.
-  if (state.phase === 'land') flying = !landed() && !(time - state.since > 20 && clearance() < 20);
+  // Once down it stays down: bouncing on its keel it read as landed and not, and lifted off and set down a dozen times
+  // in half a second (2026-11-18).
+  if (state.phase === 'land') flying = state.flying ? !landed() && !(time - state.since > 20 && clearance() < 20) : clearance() > 4;
   // Out of energy it lands, and waits for a fifth of its store before it lifts again.
   const share = self.energy.capacity > 0 ? self.energy.stored / self.energy.capacity : 1;
   if (share < 0.02) state.drained = true;

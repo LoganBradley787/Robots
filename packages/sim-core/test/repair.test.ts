@@ -666,22 +666,61 @@ describe('around the edges', () => {
   });
 });
 
+describe('the welder reaches only what no sale cuts off', () => {
+  const step = (w: World, n: number): void => {
+    for (let i = 0; i < n; i++) w.step();
+  };
+  it('no sale further out on a branch being sold, and none further in that would strand it', async () => {
+    const orders = { 3: `[scrap('frame@2,0'), scrap('frame@3,0'), scrap('frame@1,0')].map((r) => r.ok || r.why)` };
+    const { w } = await run({ grid: ['C  F  F  F'] }, orders, 6);
+    expect(answers(w)).toEqual([[true, 'cut off by a sale', 'would cut off a job']]);
+    w.dispose();
+  });
+  it('nothing is healed or made on what hangs on through a sale', async () => {
+    const orders = { 3: `[scrap('frame@1,0').ok, heal('armorplate@2,0').why, make({ part: 'frame', x: 2, y: 1 }).why]` };
+    const { w, r } = await run({ grid: ['C  F  A'] }, orders, 1);
+    r.repair = { tank: 100, jobs: [] };
+    const plate = r.parts.get('armorplate@2,0') as PartInstance;
+    plate.health = plate.def.health / 2;
+    step(w, 5);
+    expect(answers(w)).toEqual([[true, 'cut off by a sale', 'cut off by a sale']]);
+    w.dispose();
+  });
+  it('a heal past a new sale just stops', async () => {
+    const orders = { 3: `heal('armorplate@2,0').ok`, 4: `[scrap('frame@1,0').ok, jobs().jobs.map((j) => j.kind + ' ' + j.part)]` };
+    const { w, r } = await run({ grid: ['C  F  A'] }, orders, 1);
+    r.repair = { tank: 100, jobs: [] };
+    const plate = r.parts.get('armorplate@2,0') as PartInstance;
+    plate.health = plate.def.health * 0.01;
+    step(w, 5);
+    expect(answers(w)).toEqual([true, [true, ['scrap frame@1,0']]]);
+    w.dispose();
+  });
+  it('spare() never offers a part that holds one being sold', async () => {
+    const orders = { 3: `[scrap('frame@2,0').ok, spare(['frame@1,0'])]` };
+    const { w } = await run({ grid: ['C  F  F'] }, orders, 6);
+    expect(answers(w)).toEqual([[true, []]]);
+    w.dispose();
+  });
+});
+
 describe('many jobs at once', () => {
-  const ROW = { parts: [{ part: 'core', x: 0, y: 0 }, ...Array.from({ length: 149 }, (_, i) => ({ part: 'frame', x: i + 1, y: 0 }))] };
+  // A core with a frame on each side: four branches, so sales on them never cut each other off.
+  const ROW = { parts: [{ part: 'core', x: 5, y: 5 }, { part: 'frame', x: 6, y: 5 }, { part: 'frame', x: 4, y: 5 }, { part: 'frame', x: 5, y: 6 }, { part: 'frame', x: 5, y: 4 }] };
   it('a robot runs any number of jobs, and free is the orders left this tick', async () => {
-    const orders = { 3: 'jobs().free', 4: `[scrap('frame@149,0'), scrap('frame@148,0'), scrap('frame@147,0')].map((r) => r.ok)`, 5: '[jobs().free, jobs().jobs.map((j) => j.part)]' };
+    const orders = { 3: 'jobs().free', 4: `[scrap('frame@6,5'), scrap('frame@4,5'), scrap('frame@5,6')].map((r) => r.ok)`, 5: '[jobs().free, jobs().jobs.map((j) => j.part)]' };
     const { w } = await run(ROW, orders, 8);
-    expect(answers(w)).toEqual([16, [true, true, true], [16, ['frame@149,0', 'frame@148,0', 'frame@147,0']]]);
+    expect(answers(w)).toEqual([16, [true, true, true], [16, ['frame@6,5', 'frame@4,5', 'frame@5,6']]]);
     w.dispose();
   });
   it('stopJob(id) stops that job and leaves the others', async () => {
-    const orders = { 4: `[scrap('frame@149,0'), scrap('frame@148,0')]`, 5: `stopJob('frame@149,0')`, 6: 'jobs()' };
+    const orders = { 4: `[scrap('frame@6,5'), scrap('frame@4,5')]`, 5: `stopJob('frame@6,5')`, 6: 'jobs()' };
     const { w } = await run(ROW, orders, 8);
-    expect((answers(w)[2] as { jobs: { part: string }[] }).jobs.map((j) => j.part)).toEqual(['frame@148,0']);
+    expect((answers(w)[2] as { jobs: { part: string }[] }).jobs.map((j) => j.part)).toEqual(['frame@4,5']);
     w.dispose();
   });
   it('each job lands the tick it is done, whatever else runs', async () => {
-    const orders = { 4: `scrap('frame@149,0')`, 10: `scrap('frame@148,0')` };
+    const orders = { 4: `scrap('frame@6,5')`, 10: `scrap('frame@4,5')` };
     const { w } = await run(ROW, orders, 120);
     const ticks = kinds(w, 'partScrapped').map((e) => e.tick);
     expect(ticks.length).toBe(2);
