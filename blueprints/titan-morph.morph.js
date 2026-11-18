@@ -488,6 +488,11 @@ function runJobs() {
         if (r && r.ok) {
           state.selling.add(id);
           state.sold++;
+        } else if (r && !state.cut) {
+          // spare() said the list holds together sold as a whole, in order: one refused (cut off by a sale, or it would
+          // cut off one) and the rest may strand what it held (2026-11-18: dense batteries fell so). Plan again.
+          state.sellQ = [];
+          state.replan = true;
         }
         continue;
       }
