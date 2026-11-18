@@ -13,7 +13,7 @@ import { World, type WorldEvent } from '../src/world/World';
 import type { PartInstance, Robot } from '../src/world/Robot';
 import { createQuickJsHost } from '../src/script/quickjs';
 import type { ScriptHost } from '../src/script/types';
-import { createCost, CREATE_SHARE, healCost, jobSeconds, LAND_EVERY, SCRAP_RETURN, scrapGives, START_HEALTH, TIME_SCALE, worth } from '../src/repair/numbers';
+import { createCost, CREATE_SHARE, healCost, jobSeconds, SCRAP_RETURN, scrapGives, START_HEALTH, TIME_SCALE, worth } from '../src/repair/numbers';
 import { defaultRegistry } from '../src/parts/registry';
 import { partWorldPose } from '../src/metrics/robotMetrics';
 import { buildReplay, runReplay } from '../src/replay/replayFile';
@@ -680,13 +680,12 @@ describe('many jobs at once', () => {
     expect((answers(w)[2] as { jobs: { part: string }[] }).jobs.map((j) => j.part)).toEqual(['frame@148,0']);
     w.dispose();
   });
-  it('what ends near the same time lands on the beat, as one rebuild', async () => {
+  it('each job lands the tick it is done, whatever else runs', async () => {
     const orders = { 4: `scrap('frame@149,0')`, 10: `scrap('frame@148,0')` };
     const { w } = await run(ROW, orders, 120);
     const ticks = kinds(w, 'partScrapped').map((e) => e.tick);
     expect(ticks.length).toBe(2);
-    expect(ticks[0]).toBe(ticks[1]);
-    expect((ticks[0] as number) % LAND_EVERY).toBe(0);
+    expect((ticks[1] as number) - (ticks[0] as number)).toBe(6);
     w.dispose();
   });
 });

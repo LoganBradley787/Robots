@@ -19,12 +19,13 @@ export const CREATE_SHARE = 0.5;
 export const TIME_SCALE = 0.03;
 /** A scrap's seconds, as times the seconds to build the part. */
 export const SCRAP_TIME = 0.5;
-/**
- * A robot running more than one job lands what finishes on every this many ticks, so jobs share a rebuild. A robot may
- * run any number of jobs at once since 2026-11-18 (Logan, titan-morph growing a wing one plate at a time): until then
- * it ran one, and one more for each 100 parts it had left, and with jobs near instant that limit was all the waiting.
+/*
+ * A robot may run any number of jobs at once, and each lands the tick it is done (Logan, 2026-11-18). Until then a
+ * robot ran one job, and one more for each 100 parts it had left, and with more than one, what finished waited for
+ * the half second so jobs shared one rebuild (`LAND_EVERY`, 30 ticks). With jobs near instant those were all the
+ * waiting: a wing grew a plate at a time, and a sold brick vanished in one tick. Rebuilding every tick costs a titan
+ * about 2 percent of its run (Anvil-rw against Anvil-r, 300 s).
  */
-export const LAND_EVERY = 30;
 /** A created part's health, of its full health: a whole part that dies to anything. */
 export const START_HEALTH = 0.01;
 /** Seconds per kg for a part with no `build`: what a stock fabricator bay takes (`fabbay.json`). */

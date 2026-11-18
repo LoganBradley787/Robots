@@ -10,7 +10,7 @@ import type { StateHasher } from '../replay/StateHasher';
 import type { WorldEvent } from '../world/World';
 import type { PartInstance, Robot } from '../world/Robot';
 import { partLists } from '../world/partLists';
-import { createCost, healCost, jobSeconds, LAND_EVERY, SCRAP_TIME, scrapGives, START_HEALTH, worth, worthNow } from './numbers';
+import { createCost, healCost, jobSeconds, SCRAP_TIME, scrapGives, START_HEALTH, worth, worthNow } from './numbers';
 import { cos, sin } from '../math/fdlibm';
 
 /**
@@ -543,16 +543,15 @@ function loosen(host: RepairHost, robot: Robot, bay: PartInstance): void {
   host.events.push({ tick: host.tick, robot: robot.id, kind: 'copyLoose', part: bay.id, scope });
 }
 
-/** Counts a scrap or a build down. True once it is done and may land: alone, at once; with others, together on the beat. */
-function due(host: RepairHost, r: RepairState, job: RepairJob): boolean {
-  if (job.left > 0 && --job.left > 0) return false;
-  return r.jobs.length === 1 || host.tick % LAND_EVERY === 0;
+/** Counts a scrap or a build down. True once it is done: it lands that tick. */
+function due(job: RepairJob): boolean {
+  return !(job.left > 0 && --job.left > 0);
 }
 
 /** A job's tick. True when it is over. */
 function runJob(host: RepairHost, robot: Robot, r: RepairState, job: RepairJob): boolean {
   if (job.kind === 'build') {
-    if (!due(host, r, job)) return false;
+    if (!due(job)) return false;
     finishBuild(host, robot, job, job.placed as PlacedPart);
     return true;
   }
@@ -561,7 +560,7 @@ function runJob(host: RepairHost, robot: Robot, r: RepairState, job: RepairJob):
   if (!part || part.health <= 0) return true;
   const juice = worth(part.def, part.footprint);
   if (job.kind === 'scrap') {
-    if (!due(host, r, job)) return false;
+    if (!due(job)) return false;
     const gave = scrapGives(worthNow(part, host.dt), part.health / part.def.health);
     r.tank += gave;
     const pose = host.pose(robot, part);
