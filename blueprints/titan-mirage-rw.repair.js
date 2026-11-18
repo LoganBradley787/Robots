@@ -1,8 +1,13 @@
 // Repair of titan-mirage-rw: what it gives up and what it makes, in what order. The engine only takes orders (`scrap`,
-// `build`, `heal`): every decision is here, and the helm flies on whatever is left. It wakes twice a second, and ends
-// each look with `sleep`, so a quiet hull pays nothing for it. Param `repair` 0 turns it all off.
+// `build`, `heal`): every decision is here, and the helm flies on whatever is left. Param `repair` 0 turns it all off.
 //
-// A look makes a list of wants, most wanted first, and works down it with the jobs it has free:
+// Jobs are near instant and any number run at once, each landing the tick it is done (2026-11-18), so the waiting is all
+// in how often it looks: while it has work under way it looks again every `fast` ticks (a ring of parts every few ticks,
+// as each new part must touch one that has landed); quiet, it wakes every `idle` ticks and looks only if it lost a part,
+// or every `every` ticks to heal. Until 2026-11-18 it looked twice a second, to the engine's old half second beat, and
+// a keep breached three rings deep took a second and a half to close.
+//
+// A look makes a list of wants, most wanted first, and works down it with the orders it has left this tick (16):
 // 1. The keep: anything lost round the core goes back at once, under fire or not. A blast is halved by every part in
 //    the way, whatever its health, so a part at 1 percent is as good as a whole one until it dies. What ends a Mirage
 //    is one volley through the keep with the core at full health.
@@ -17,7 +22,8 @@
 // What it cannot pay for it sells for, from `sell()`, and only for a want (a `float` ahead of need is off): for a want, the
 // batteries in the stern block first, then batteries that hold nothing up, then bottom row propellers while it has lift
 // to spare, then plates and bays far from the core for a want it cannot do without, then the hull's far end a column
-// at a time while it stays up. It stops where `sell()` says, and never sells what would cut it in two (`spare`).
+// at a time while it stays up. It stops where `sell()` says, and never sells what would cut it in two (`spare`). For a
+// dear want (`dear`) it first asks `canMake` whether the cell is free: it sells nothing for a part it could not place.
 //
 // The stern block is half its weight and has half the lift it needs, so the hull is a seesaw: a column off the bow moves
 // its weight aft, and cut at 120 it sinks though it has 1.7 times its weight in propellers (Logan's replays, 2026-11-02).
@@ -27,7 +33,9 @@
 // the keep and an emergency apart. What it scrapped itself is not fire: `state.sold` keeps it apart from what was shot.
 
 const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
-const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks
+const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks when nothing happens
+const fast = param('fast', 3, { min: 1, max: 30 }); // ticks between looks while it has jobs under way or just gave orders
+const idle = param('idle', 6, { min: 1, max: 30 }); // ticks between wakes when quiet: it looks if it lost a part
 const keepR = param('keepR', 8, { min: 1, max: 30 }); // cells round the core that make the keep
 const safe = param('safe', 1.15, { min: 1, max: 3 }); // times its weight in lift held level: under this, propellers come before all but the keep
 const wanted = param('wanted', 1.3, { min: 1, max: 3 }); // times its weight: under this it makes propellers once the region is calm
@@ -35,7 +43,7 @@ const sellTo = param('sellTo', 1.4, { min: 1, max: 3 }); // times its weight: it
 const neck = param('neck', 2, { min: 1, max: 8 }); // rows joined across a column at or under which it is a link in danger (whole, 4)
 const quiet = param('quiet', 6, { min: 0, max: 30 }); // s since a region of the hull lost a part before it counts as calm
 const region = param('region', 12, { min: 1, max: 60 }); // cells along the hull to a region
-const bayQuiet = param('bayQuiet', 8, { min: 0, max: 60 }); // s a bay's region must be calm: a volley comes about every 11 s, and a bay takes 30 to make
+const bayQuiet = param('bayQuiet', 8, { min: 0, max: 60 }); // s a bay's region must be calm: a volley comes about every 11 s (a bay takes about 1 s to make, 30 before 2026-11-02)
 const bayDense = param('bayDense', 70, { min: 0, max: 300 }); // dense batteries it keeps against the keep: bays do not get these
 const spar = param('spar', 20, { min: 0, max: 170 }); // cells from the core where the spar is kept longest
 const bayMend = param('bayMend', 0.8, { min: 0, max: 1 }); // share of health under which a standing bay is healed: bays are what fires, and what stops ghosts short of the keep
@@ -54,6 +62,8 @@ const trimTo = param('trimTo', 1.05, { min: 1, max: 3 }); // times its weight he
 const trimMin = param('trimMin', 40, { min: 0, max: 170 }); // cells from the core it never trims under
 const lightenTo = param('lightenTo', 1.1, { min: 1, max: 3 }); // times its weight held level: under 1 it sells for weight up to this
 const blockWait = param('blockWait', 10, { min: 0, max: 120 }); // s before it tries again to make a part whose cell was blocked
+const dear = param('dear', 20, { min: 0, max: 200 }); // juice a want costs before it asks `canMake` whether the cell is free, before it sells for it
+const linkTip = param('linkTip', 20, { min: 0, max: 170 }); // columns that hang past a link under fire before it is worth making back there
 // s a part it made is not for sale, but for weight (2026-11-11): with an empty tank it sold the batteries of the stern
 // block it had just made for the next ones there, and a part it sold is never wanted back; a keep breach ended with 9 of
 // its 22 parts gone for good
@@ -86,6 +96,9 @@ function setup() {
   state.blocked = {}; // part: when its cell was last found blocked
   state.under = null; // since when it has been under its own weight (lift held level under 1)
   state.made = {}; // part: when it last made it
+  state.lookAt = -1000; // frame of the last look
+  state.n = parts.length; // parts it had then
+  state.busy = false; // it had jobs under way or gave orders at the last look
 }
 
 /** Cells from the core toward the bow. */
@@ -316,17 +329,19 @@ const dead = (c) => Math.abs(c.x - state.c.x) > 3 && Math.abs(c.y - state.c.y) >
  * Logan's replay 091616 and lost its core at 653 s, where with them it flew again and lived. Never its reactors, which
  * drive the propellers.
  */
-function lighten(l, bays) {
+function lighten(l, bays, going) {
   const ranked = [];
   for (const p of parts) {
     if (state.sold[p.id] || (p.tags.length > 0 && /^g.\d/.test(p.tags[0]))) continue;
     if (!(p.type === 'armorplate' && dead(cellOf(p.id))) && !(bays && p.type === 'fabbay')) continue;
-    const gain = liftNow(new Set([p.id])).times - l.times;
+    const gain = liftNow(new Set([...going, p.id])).times - l.times;
     if (gain > 0.002) ranked.push({ p, gain });
   }
   ranked.sort((a, b) => b.gain - a.gain);
   const out = [];
-  const gone = new Set();
+  // What is being scrapped already counts as gone: looking every few ticks, it sold for weight again what was still
+  // on its way off (2026-11-18).
+  const gone = new Set(going);
   for (const { p } of ranked) {
     if (liftNow(gone).times >= lightenTo) break;
     gone.add(p.id);
@@ -423,7 +438,9 @@ function wants(gone, h, l) {
     list.push({ id: p.id, cost: p.create, why, hard });
   };
   const close = (p) => Math.max(Math.abs(colOf(p.type, p.x) - state.c.x), Math.abs(p.y - state.c.y));
-  const reach = gone.filter((p) => p.touching);
+  // What has a job on it already, or was found blocked, is out before any list below is cut short: looking every few
+  // ticks, a cut list of propellers being made left none to order.
+  const reach = gone.filter((p) => p.touching && !h.busy.has(p.id) && !(time - (state.blocked[p.id] ?? -1000) < blockWait));
   // 1: the keep, nearest the core first, cheapest first, under fire or not.
   const keep = reach.filter((p) => close(p) <= keepR && p.type !== 'reactor').sort((a, b) => close(a) - close(b) || a.create - b.create);
   for (const p of keep) add(p, 'keep', true);
@@ -439,7 +456,10 @@ function wants(gone, h, l) {
   }
   // 3: the link: the columns with the fewest rows joined, what is nearest the core first: a cut there loses it the most.
   // Past where the hull ends now is no link at all, and with lift to spare it is not worth going back for.
-  for (const n of h.necks.filter((q) => l.times < wanted || fore(q.x) < h.end).slice(0, 12)) {
+  // Under fire, only a link with `linkTip` columns or more past it: the bow tip, which every volley hits, it made again
+  // fifty parts at a time and lost again within 25 s (2026-11-18, once it looked every few ticks).
+  const linkFor = (q) => (l.times < wanted || fore(q.x) < h.end) && (h.end - fore(q.x) >= linkTip || calm(q.x));
+  for (const n of h.necks.filter(linkFor).slice(0, 12)) {
     const near = reach.filter((p) => Math.abs(colOf(p.type, p.x) - n.x) <= 1 && p.y >= 1 && p.y <= 7 && p.type !== 'propeller');
     for (const p of near.sort((a, b) => a.create - b.create)) add(p, 'link', true);
   }
@@ -456,7 +476,10 @@ function wants(gone, h, l) {
   // Once it has sold a bay, the only money for one is the next bay: it sold 80s to pay 50s, six in a row, and walked its
   // bays down the hull.
   for (const p of h.dense.length > bayDense && !state.baySold ? bays : []) {
+    // A bay being made is on its way: the next one is wanted (one at a time with the old one job, 2026-11-18).
+    if (h.busy.has(p.id)) continue;
     const path = route(p, gone);
+    if (path && h.busy.has(path[0].id)) break;
     if (!path) continue;
     // A bay whose cells were found blocked waits, and the next one is tried: the ghost a shot bay held lies on the deck
     // where the bay was, a robot of its own, and it can lie there for minutes. Wanted first, it kept every other lost
@@ -520,7 +543,9 @@ function think() {
   h.busy = new Set(work.jobs.map((j) => j.part));
   // Where the keep has holes: what it lost there, and plates shot to nothing that are still on the books this tick.
   const holes = gone.filter((p) => Math.max(Math.abs(p.x - state.c.x), Math.abs(p.y - state.c.y)) <= keepR).map((p) => ({ x: p.x, y: p.y }));
-  const l = liftNow();
+  // Lift as it will be once what is being scrapped is off.
+  const going = new Set(work.jobs.filter((j) => j.kind === 'scrap').map((j) => j.part));
+  const l = liftNow(going);
   let free = work.free;
   // Under `safe`, nothing heavy that holds no one up: on the ground after a chop (Logan's replay 2026-11-02-211337) it
   // put plates and a reactor back on the heavy end, and the lift it could hold level fell from 0.54 to 0.41 of its
@@ -563,6 +588,17 @@ function think() {
       continue;
     }
     if (money < w.cost) {
+      // A dear part whose cell is blocked is not sold for (2026-11-18): the ghost a shot bay at the bow tip held lay in
+      // its cell all fight, and it sold 18 batteries for that bay at 45 s and held the juice idle until 190 s.
+      if (w.cost >= dear && free > 0) {
+        const lp = gone.find((g) => g.id === w.id);
+        const fits = lp ? canMake({ part: lp.type, x: lp.x, y: lp.y, rot: lp.rot }) : null;
+        free--;
+        if (fits && !fits.ok && fits.why === 'blocked') {
+          state.blocked[w.id] = time;
+          continue;
+        }
+      }
       need += w.cost;
       hard = hard || w.hard;
       if (why === '') why = w.why;
@@ -610,7 +646,7 @@ function think() {
   // Under its own weight: what lifts it most, sold whatever the tank holds (`lighten`).
   if (l.times < 1) state.under ??= time;
   else state.under = null;
-  const light = l.times < 1 ? lighten(l, time - state.under >= bayWeight) : [];
+  const light = l.times < 1 ? lighten(l, time - state.under >= bayWeight, going) : [];
   if ((short > 0 || light.length > 0) && free > 0) {
     let n = 0;
     // Never what would cut it in two (Logan's replay 2026-11-02-225238): falling, it sold the spar a battery at a time
@@ -637,11 +673,21 @@ function think() {
   } else if (need === 0 && free > 0 && money > float) {
     mend(free, money - float, h, bayList);
   }
+  state.busy = work.jobs.length > 0 || free < work.free;
   const list = Object.keys(made).map((k) => `${k} ${made[k]}`).join(', ');
   if (list !== '') say(`made ${list}: lift ${l.times.toFixed(2)}, link ${h.worst}${h.necks.length > 0 ? ` at ${fore(h.necks[0].x)}` : ''}, tank ${money.toFixed(1)}, ${gone.length} lost`);
 }
 
 function tick() {
-  if (repairOn >= 1) think();
-  sleep(every - 1);
+  if (repairOn < 1) {
+    sleep(30);
+    return;
+  }
+  // Quiet, a wake costs a look only if it lost a part (or `every` ticks have gone, for heals).
+  if (state.busy || parts.length !== state.n || frame - state.lookAt >= every) {
+    state.lookAt = frame;
+    think();
+    state.n = parts.length;
+  }
+  sleep((state.busy ? fast : idle) - 1);
 }

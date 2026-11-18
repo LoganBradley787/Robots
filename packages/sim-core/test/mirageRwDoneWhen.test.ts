@@ -99,9 +99,11 @@ describe('titan-mirage-rw: the repair script', () => {
   it('the link nearly cut: the hull comes back before anything else is asked for', async () => {
     const { w, r } = await flying();
     const gone = shoot(r, (p) => p.x >= 40 && p.x <= 42 && p.y >= 1 && p.y <= 7 && p.def.id !== 'propeller');
-    steps(w, 1);
+    // Looked at on the first tick: since it looks every few ticks while it works (2026-11-18), the link is joined
+    // again well inside a second (it was looked at after 1 s and given 7 more).
+    w.step();
     expect(joined(r, 40)).toBeLessThanOrEqual(2);
-    steps(w, 7);
+    steps(w, 1);
     // Joined again past the script's `neck` (2) at every column of the cut: a link is made back until it is no longer
     // one in danger, not part for part (with nothing sold ahead of need, a spar battery of the cut stays lost).
     for (let x = 39; x <= 42; x++) expect(joined(r, x)).toBeGreaterThanOrEqual(3);
