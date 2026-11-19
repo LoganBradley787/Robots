@@ -1,6 +1,11 @@
 // Repair of titan-bastion-rw: what it gives up and what it makes, in what order. The engine only takes orders (`scrap`,
-// `build`, `heal`): every decision is here, and the pilot fights on whatever is left. It wakes twice a second, and ends
-// each look with `sleep`, so a quiet fortress pays nothing for it. Param `repair` 0 turns it all off.
+// `build`, `heal`): every decision is here, and the pilot fights on whatever is left. Param `repair` 0 turns it all off.
+//
+// Jobs are near instant and any number run at once, each landing the tick it is done (2026-11-18), so the waiting is all
+// in how often it looks: while it has jobs under way it looks every `fast` ticks (a well fills a ring at a time, as a new
+// part must touch one that has landed); quiet, it wakes every `idle` ticks and looks only if it lost a part, or every
+// `every` ticks to heal. Until 2026-11-18 it looked twice a second (four times dug into), to the engine's old half
+// second beat, and a well ten rows deep took ten looks to fill.
 //
 // A fortress that never moves: a 141 by 9 slab of plates, the core one row under its top, a tower of plates over the
 // core, 20 dart bays on the wings, two pod bays that keep a jammer's bubble over the core, six lasers on the tower and
@@ -37,8 +42,9 @@
 // Never what `spare` says would cut it in two.
 
 const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
-const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks
-const siegeEvery = param('siegeEvery', 15, { min: 1, max: 30 }); // ticks between looks while the keep is being dug
+const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks when nothing happens, to heal
+const fast = param('fast', 3, { min: 1, max: 30 }); // ticks between looks while it has jobs under way
+const idle = param('idle', 6, { min: 1, max: 30 }); // ticks between wakes when quiet: it looks if it lost a part
 const keepR = param('keepR', 10, { min: 1, max: 40 }); // cells round the core that make the keep
 const coverR = param('coverR', 22, { min: 1, max: 60 }); // cells round the core whose lost plates it makes with what is over half the float
 const quiet = param('quiet', 4, { min: 0, max: 30 }); // s since a region lost a part before it counts as calm
@@ -102,9 +108,13 @@ function setup() {
   state.held = {}; // part: when `spare` last turned it down (it holds something else on)
   state.bayJuice = []; // { t, juice }: what went to dart bays, for `bayBudget`
   state.fresh = {}; // what it made, until it is healed to full
+  state.healing = {}; // part: { pay, s } of a heal under way, which pays as it goes
   state.spent = {}; // juice spent by what for, for its log
   state.tellAt = 0;
   state.last = '';
+  state.lookAt = -1000; // frame of the last look
+  state.n = parts.length; // parts it had then
+  state.busy = false; // it had jobs under way after the last look
   const c = state.c;
   // What it lost before this script ran too (none at a spawn): the script swapped in mid fight.
   const all = parts.map((p) => ({ id: p.id, type: p.type, tags: p.tags })).concat((lost() ?? []).map((p) => ({ id: p.id, type: p.type, tags: p.tags })));
@@ -334,10 +344,9 @@ function offers(short, hard, busy, live, at, most) {
     return out;
   }
   if (got >= short) return out;
-  // Last: its reactors past `minReactors`, the furthest first: 150 in one job, where a plate is 5, and jobs are what runs
-  // out (stripped to a thousand parts it had 11 a beat, and each plate in the well took a sale, a build and a heal; it
-  // was dug faster than that). Then plates, batteries and bays, the furthest from the core first. Its core with nothing
-  // over it is a core lost to the next dart.
+  // Last: its reactors past `minReactors`, the furthest first: 150 in one order, where a plate is 5, and orders are what
+  // runs out (16 a look, and each plate in the well takes a sale, a build and a heal). Then plates, batteries and bays,
+  // the furthest from the core first. Its core with nothing over it is a core lost to the next dart.
   for (const id of CHEST) {
     if (out.length >= most || reactors <= minReactors) break;
     if (!ok(id) || out.some((s) => s.id === id)) continue;
@@ -383,31 +392,60 @@ function think() {
   for (const p of lost({ touching: true }) ?? []) if (!state.sold[p.id]) rim.set(p.id, p);
   const work = jobs();
   let money = tank();
-  for (const j of work.jobs) if (j.kind === 'scrap') money += state.due[j.part] ?? 0;
+  // A heal pays from the tank as it goes and stops when the tank is empty, so what the heals under way have still to pay
+  // is not money: spent again on a build, it left them half done, to be ordered again a look later.
+  const healing = {};
+  for (const j of work.jobs) {
+    if (j.kind === 'scrap') money += state.due[j.part] ?? 0;
+    else if (j.kind === 'heal' && state.healing[j.part]) {
+      const h = state.healing[j.part];
+      money -= h.s > 0 ? h.pay * Math.min(1, j.left / h.s) : 0;
+      healing[j.part] = h;
+    }
+  }
+  state.healing = healing;
   const busy = new Set(work.jobs.map((j) => j.part));
+  // What is being scrapped counts as gone for the sieve: looking every few ticks, it would cut next to a hole still on
+  // its way out.
+  for (const j of work.jobs) {
+    if (j.kind !== 'scrap') continue;
+    const c = cellOf(j.part);
+    at.delete(key(c.x, c.y));
+  }
+  // The orders it has left this tick (16), refused ones counted too.
   let free = work.free;
   const wish = wants(rim, live, eyes, power, lasers).filter((w) => !busy.has(w.id));
   const made = {};
   let need = 0;
   let hard = false;
   let why = '';
+  // Juice it may still put into dart bays this minute, less what this look sold for: it sold 250 for five bays when
+  // `bayBudget` let it make two, and held 100 to 180 idle in the tank for minutes (2026-11-18).
+  let bayLeft = bayRoom();
   const make = (list) => {
     for (const w of list) {
+      if (w.bay && bayLeft < w.cost) continue;
       if (free > 0 && money >= w.cost) {
-        if (w.bay && bayRoom() < w.cost) continue;
         const done = build(w.id);
+        free--;
         if (done.ok) {
-          if (w.bay) state.bayJuice.push({ t: time, juice: w.cost });
+          if (w.bay) {
+            state.bayJuice.push({ t: time, juice: w.cost });
+            bayLeft -= w.cost;
+          }
           state.fresh[w.id] = true;
           state.spent[w.why] = (state.spent[w.why] ?? 0) + w.cost;
           money -= w.cost;
-          free--;
           made[w.why] = (made[w.why] ?? 0) + 1;
-        } else if (done.why === 'too many orders this tick') return;
+        } else if (done.why === 'too many orders this tick') {
+          free = 0;
+          return;
+        }
         else if (done.why !== 'busy' && done.why !== 'tank short') state.blocked[w.id] = time;
         continue;
       }
       if (money < w.cost) {
+        if (w.bay) bayLeft -= w.cost;
         need += w.cost;
         hard = hard || w.hard;
         if (why === '') why = w.why;
@@ -449,12 +487,14 @@ function think() {
   heals.sort((a, b) => a.rank - b.rank || a.health / a.maxHealth - b.health / b.maxHealth);
   let healed = 0;
   for (const q of heals) {
-    if (free <= 0 || busy.has(q.id) || q.rank >= 9) continue;
+    // A heal of under 0.05 is never ordered (`pay` below), so it is not sold for either: it sold a plate a look for one,
+    // a dozen in a row (2026-11-18).
+    if (free <= 0 || busy.has(q.id) || q.rank >= 9 || q.heal < 0.05) continue;
     const urgent = q.rank < 5;
     const dartBay = q.type === 'fabbay' && !pods.has(q.id);
     let pay = Math.min(q.heal, urgent ? money : money - float / 2);
     if (dartBay) {
-      pay = Math.min(pay, bayRoom());
+      pay = Math.min(pay, bayLeft);
       if (pay < 0.05) continue;
     }
     if (pay < 0.05) {
@@ -467,15 +507,22 @@ function think() {
     }
     const share = q.health / q.maxHealth;
     const done = heal(q.id, share + ((1 - share) * pay) / Math.max(q.heal, 1e-6));
+    free--;
     if (done.ok) {
-      if (dartBay) state.bayJuice.push({ t: time, juice: pay });
+      if (dartBay) {
+        state.bayJuice.push({ t: time, juice: pay });
+        bayLeft -= pay;
+      }
+      state.healing[q.id] = { pay, s: done.seconds };
       const what = pods.has(q.id) ? 'heal pods' : 'heal ' + q.type;
       state.spent[what] = (state.spent[what] ?? 0) + pay;
       money -= pay;
-      free--;
       healed++;
       busy.add(q.id);
-    } else if (done.why === 'too many orders this tick') break;
+    } else if (done.why === 'too many orders this tick') {
+      free = 0;
+      break;
+    }
   }
   if (healed > 0) made.healed = healed;
   if (money > float / 2) make(wish.filter((w) => !w.hard));
@@ -496,15 +543,21 @@ function think() {
       if (free <= 0 || got >= short) break;
       if (!may.has(s.id)) continue;
       const done = scrap(s.id);
+      free--;
       if (done.ok) {
         state.sold[s.id] = true;
         state.due[s.id] = s.gives;
         got += s.gives;
-        free--;
         n++;
-      } else if (done.why === 'too many orders this tick') break;
+      } else {
+        // `spare` said the list holds together sold whole and in order: with one refused (cut off by a sale under way,
+        // or it would cut off a job), what comes after it may strand a part that hung on through it (2026-11-18,
+        // titan-morph's dense batteries). The next look asks `spare` again.
+        if (done.why === 'too many orders this tick') free = 0;
+        break;
+      }
     }
-    if (n > 0) log(`sell ${n} for ${why || 'the float'}: need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
+    if (n > 0) say(`sell ${n} for ${why || 'the float'}: need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
   }
   if (time >= state.tellAt) {
     state.tellAt = time + 60;
@@ -512,22 +565,21 @@ function think() {
   }
   const list = Object.keys(made).map((k) => `${k} ${made[k]}`).join(', ');
   if (list !== '') say(`made ${list}: tank ${money.toFixed(1)}, ${rim.size} lost at its edge, ${eyes} radars`);
-  // Its keep dug into: twice as many looks, so twice the orders (16 a look) go into the well.
-  state.siege = wish.some((w) => w.why === 'keep') || heals.some((q) => q.rank < 2);
+  // Busy: jobs under way (what it made lands in a few ticks, and the next ring can go on), or it ran out of orders with
+  // wants left.
+  state.busy = free <= 0 || (jobs()?.jobs.length ?? 0) > 0;
 }
 
 function tick() {
-  // Its first look waits for a tick of the beat its builds land on (every 30 ticks) away from the landing, so a look and
-  // a landing never fall on the same tick; which tick is its own draw (`random` is seeded per robot).
-  if (!state.onBeat) {
-    state.onBeat = true;
-    const at = 3 + Math.floor(random() * 12);
-    const wait = (at - (Math.round(time * 60) % 30) + 30) % 30;
-    if (wait > 1) {
-      sleep(wait - 1);
-      return;
-    }
+  if (repairOn < 1) {
+    sleep(30);
+    return;
   }
-  if (repairOn >= 1) think();
-  sleep((state.siege ? Math.min(every, siegeEvery) : every) - 1);
+  // Quiet, a wake costs a look only if it lost a part (or `every` ticks have gone, for heals).
+  if (state.busy || parts.length !== state.n || frame - state.lookAt >= every) {
+    state.lookAt = frame;
+    think();
+    state.n = parts.length;
+  }
+  sleep((state.busy ? fast : idle) - 1);
 }
