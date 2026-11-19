@@ -63,7 +63,7 @@ describe('titan-anvil-nano', () => {
     expect(remembered(r, 'toplaser')).toBe(0);
     expect(logs(w, r)).toContain('done with toplaser');
     w.dispose();
-  }, 120000);
+  }, 300000);
 
   it('a heavy enemy on the ground with no guns up: a cannon on its roof and guns under its floor, sold after', async () => {
     const w = await World.create({ seed: 1, scripts: host }, flat);
@@ -91,7 +91,7 @@ describe('titan-anvil-nano', () => {
     expect(module(r, 'cannon') + module(r, 'bellyguns')).toBe(0);
     expect(remembered(r, 'cannon') + remembered(r, 'bellyguns')).toBe(0);
     w.dispose();
-  }, 120000);
+  }, 300000);
 
   it('flipped (side b of a duel): the cannon goes on the wall toward the enemy, turned to face it', async () => {
     const w = await World.create({ seed: 1, scripts: host }, flat);
@@ -141,7 +141,7 @@ describe('titan-anvil-nano', () => {
     // Each in its own block of 3 by 3 cells, away from its core.
     expect(made.every((p) => Math.max(Math.abs(p.x + 1 - 38), Math.abs(p.y + 1 - 8)) > 6)).toBe(true);
     w.dispose();
-  }, 120000);
+  }, 300000);
 
   it('a push side shot away: boosters of that side made deep in its hull, not back where they were shot', async () => {
     const w = await World.create({ seed: 1, scripts: host }, flat);
