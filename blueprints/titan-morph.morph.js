@@ -33,6 +33,11 @@ const calm = param('calm', 20, { min: 0, max: 300 }); // s without heavy fire be
 const standShare = param('standShare', 0.85, { min: 0, max: 1 }); // changing form, its old cover stays till this share of the new one is there
 const hop = param('hop', 3, { min: 0, max: 60 }); // s the dart flies out of the brick, low, before it digs in as the fortress
 const trace = param('trace', 0, { min: 0, max: 30 }); // s between trace lines (where it is, its tilt, the enemy); 0 for none
+const giantMass = param('giantMass', 6000, { min: 0, max: 1e6 }); // kg: an enemy this heavy gets the bastion
+const bastionHurt = param('bastionHurt', 0.35, { min: 0, max: 1 }); // the bastion goes to the cocoon only under this share
+const float = param('float', 800, { min: 0, max: 10000 }); // juice kept over `reserve` for mending; the rest heals the bastion's ballast
+const gunMove = param('gunMove', 10, { min: 1, max: 120 }); // s the enemy keeps to one side before the bastion's guns move to it
+const arc = (param('arc', 100, { min: 10, max: 120 }) * Math.PI) / 180; // degrees out from straight up a side cannon swings
 
 const G = 9.81;
 // Seconds a job to make each part takes (its def's build time, times 3).
@@ -47,6 +52,7 @@ const FORMS = {
   carrier: { air: true, range: 420, above: 0, vmax: 45, lean: 0.3 },
   fortress1: { air: false, next: 'fortress' },
   fortress: { air: false },
+  bastion: { air: false },
   cocoon: { air: false },
 };
 
@@ -97,12 +103,21 @@ function enemy() {
     if (c.side !== 'enemy' || !c.core || c.mass < 30) continue;
     if (!best || c.mass > best.mass) best = c;
   }
+  if (best) state.bigFoe = Math.max(state.bigFoe ?? 0, best.mass);
   if (best) state.foe = { id: best.id, x: best.pos.x, y: best.pos.y, vx: best.vel.x, vy: best.vel.y, mass: best.mass, at: time, cx: best.center.x, cy: best.center.y };
   const f = state.foe;
   if (!f || time - f.at > 30) return null;
   // Where it should be by now, if it was lost for a moment (a jammer).
   const dt0 = Math.min(time - f.at, 3);
   return { ...f, x: f.x + f.vx * dt0, y: f.y + f.vy * dt0, seen: time - f.at < 0.5 };
+}
+
+/**
+ * A giant (round 5, Logan: "when faced with a giant opponent ... make a BIG ASS base that cant be rammed"): an enemy
+ * of `giantMass` kg or more seen this fight. Anvil is about 15 t; the fortress is 4 t and was shoved about for 90 s.
+ */
+function giant() {
+  return (state.bigFoe ?? 0) >= giantMass;
 }
 
 function groundY() {
@@ -168,9 +183,12 @@ function overhead(e, margin = 40, ahead = 3) {
 
 /** The lowest point of the robot over the ground, m. */
 function clearance() {
+  if (state.clearAt === frame) return state.clear;
   let low = Infinity;
   for (const p of liveParts().values()) if (p.pos.y < low) low = p.pos.y;
-  return low - groundY() - 0.5;
+  state.clear = low - groundY() - 0.5;
+  state.clearAt = frame;
+  return state.clear;
 }
 
 // --- the plan: what to make, what to sell
@@ -267,6 +285,123 @@ function laserSlots(list) {
   return { list: out, conflict };
 }
 
+/**
+ * The bastion's gun slots (round 5): each step's slot on each side and the top one are drawn as cannon turrets
+ * (`bcl0`, `bcr3`, `bct`). With the guns spread (`gunSide` 0) the even steps keep their cannons and the odd ones get
+ * laser turrets; with the enemy kept to one side, that side's slots all get cannons and the other side's get nothing,
+ * so what stood there is sold and grown again facing the enemy (Logan: visible rebuilds mid-fight). The top one is a
+ * cannon always. Sides are the grid's: cell x against the core's.
+ */
+function bastionSlots(list) {
+  const gs = state.gunSide ?? 0;
+  const slot = (e) => (e.tags ?? []).map((t) => /^(bc(?:[lr](\d)|t))\.(rot|cannon)$/.exec(t)).find((m) => m);
+  const rots = {};
+  for (const e of list) {
+    const m = slot(e);
+    if (m && m[3] === 'rot') rots[m[1]] = e;
+  }
+  const at = liveAt();
+  const out = [];
+  for (const e of list) {
+    const m = slot(e);
+    if (!m) {
+      out.push(e);
+      continue;
+    }
+    const name = m[1];
+    const r = rots[name];
+    const k = m[2] === undefined ? -1 : Number(m[2]);
+    const side = r ? Math.sign(r.x - state.core.x) * (state.up === 180 ? -1 : 1) : 0;
+    let mode = 'cannon';
+    if (k >= 0 && gs === 0 && k % 2 === 1) mode = 'laser';
+    if (k >= 0 && gs !== 0 && side === -gs) mode = 'none';
+    if (mode === 'none') continue;
+    if (mode === 'cannon') {
+      out.push(e);
+      continue;
+    }
+    // A laser turret: an ordinary rotator on the heavy rotator's cell and a laser over it, made once, from the rotator.
+    if (e !== r) continue;
+    const up = r.rot === 180 ? -1 : 1;
+    const tags = (r.tags ?? []).filter((t) => t !== name + '.rot');
+    for (const sp of [
+      { part: 'rotator', x: r.x, y: r.y, rot: r.rot, tags: [...tags, name + '.rot'], auto: false },
+      { part: 'laser', x: r.x, y: r.y + up, rot: r.rot, tags: [...tags, name + '.laser'] },
+    ]) {
+      const id = at.get(`${sp.part}@${sp.x},${sp.y}/${sp.rot}`);
+      if (id !== undefined) sp.taken = id;
+      else {
+        // Something else on its cell (the slot's heavy rotator, a cannon's back): sold first, as a conflict.
+        const other = [...at.entries()].find(([k2]) => k2.includes(`@${sp.x},${sp.y}/`));
+        if (other) sp.taken = other[1];
+      }
+      out.push(sp);
+    }
+  }
+  return out;
+}
+
+/**
+ * Which side the bastion's guns face (round 5): the enemy kept to one side for `gunMove` s (over the bastion does
+ * not count either way), its guns move there. -1 the grid's left, 1 its right, 0 both (until it has kept to one).
+ */
+function gunSides(e) {
+  if (state.form !== 'bastion' || (state.phase !== 'fight' && state.phase !== 'morph') || !e || !e.seen) return;
+  const a = self.angle + (state.up === 180 ? Math.PI : 0);
+  const dx = (e.x - self.pos.x) * Math.cos(a) + (e.y - self.pos.y) * Math.sin(a);
+  if (Math.abs(dx) < 25) return;
+  const s = Math.sign(dx);
+  if (s !== state.sideNow) {
+    state.sideNow = s;
+    state.sideSince = time;
+  }
+  if (s !== (state.gunSide ?? 0) && time - state.sideSince > gunMove) {
+    say(`the enemy keeps to its ${s < 0 ? 'left' : 'right'} (${Math.round(time - state.sideSince)} s): the guns move to that side (t=${time.toFixed(0)}, tank ${Math.round(tank() ?? 0)})`);
+    state.gunSide = s;
+    state.gunMoves = (state.gunMoves ?? 0) + 1;
+  }
+}
+
+/**
+ * module(), asked of the host at most once every 5 s for each form (round 5: the bastion's 1353 parts, asked for every
+ * few ticks while parts came and went, were most of the script's time). Between asks the list is the last one, its
+ * `taken` worked out here: the live part whose cell is the spec's own, else the one the host named last time if it
+ * is still there (a cannon's barrel over the cell).
+ */
+function moduleList(name, place) {
+  const pk = `${place.x},${place.y},${place.rot},${state.flipped}`;
+  const c = (state.modCache ??= {})[name];
+  if (!c || c.key !== pk || frame - c.at >= 300) {
+    const list = module(name, place);
+    if (!list) return null;
+    state.modCache[name] = { key: pk, at: frame, list: list.map((e) => ({ ...e })) };
+    return list;
+  }
+  const at = liveCells();
+  const live = liveParts();
+  return c.list.map((e) => {
+    const o = { ...e };
+    const id = at.get(key(e.x, e.y));
+    if (id !== undefined) o.taken = id;
+    else if (e.taken !== undefined && live.has(e.taken)) o.taken = e.taken;
+    else delete o.taken;
+    return o;
+  });
+}
+
+/** Its live parts by their own cell. */
+function liveCells() {
+  if (state.cellsAt === frame) return state.cells;
+  const m = new Map();
+  for (const id of liveParts().keys()) {
+    const i = state.info[id];
+    if (i) m.set(key(i.x, i.y), id);
+  }
+  state.cells = m;
+  state.cellsAt = frame;
+  return m;
+}
+
 /** Its live parts by anchor cell, type and turn, for matching a list of specs that is not a module. */
 function liveAt() {
   const m = new Map();
@@ -294,8 +429,9 @@ function plan() {
         const id = at.get(`${e.part}@${e.x},${e.y}/${e.rot}`);
         return id !== undefined ? { ...e, taken: id } : e;
       });
-    } else list = module(name, placeOf(name));
+    } else list = moduleList(name, placeOf(name));
     if (!list) return null;
+    if (name === 'bastion') list = bastionSlots(list);
     const ls = laserSlots(list);
     list = ls.list;
     for (const id of ls.conflict) if (liveParts().has(id)) conflict.add(id);
@@ -433,6 +569,8 @@ function runJobs() {
   while (free > 0 && state.healQ.length > 0) {
     const id = state.healQ.shift();
     if (!liveParts().has(id)) continue;
+    // The bastion's ballast is there for its weight: healed later by guardAll, from juice to spare.
+    if (state.ballast.has(id)) continue;
     heal(id);
     free--;
   }
@@ -511,6 +649,7 @@ function runJobs() {
       building.add(key(next.x, next.y));
       state.info[r.id] = { type: next.part, x: next.x, y: next.y, rot: next.rot };
       state.made.add(r.id);
+      if ((next.tags ?? []).includes('ballast')) state.ballast.add(r.id);
       state.making++;
     } else if (r) {
       const why = String(r.why).replace(/[0-9,]+/g, '#');
@@ -573,11 +712,13 @@ function guardHeart() {
  */
 const GUARD = { laser: 30, cannon: 30, rotator: 25, heavyrotator: 25, radar: 20, booster: 10, heavygyro: 6, armorplate: 8, smallreactor: 8, fabbay: 6 };
 function guardAll() {
-  if (frame % 6 !== 2) return;
+  // Ten looks a second; five on a robot of over 800 parts (own() of the bastion's 1350 parts is costly).
+  if (frame % 6 !== 2 || (liveParts().size > 800 && frame % 12 !== 2)) return;
   const list = own();
   if (!list) return;
   const hp = state.hp;
   const cand = [];
+  const spare = (tank() ?? 0) > reserve + float;
   // What the plan sells is not healed (round 3: healing the brick's shell under fire kept it in there twice as long).
   if (state.extraSet === undefined || state.extraOf !== state.p) {
     state.extraOf = state.p;
@@ -591,6 +732,13 @@ function guardAll() {
     const share = p.health / p.maxHealth;
     if (share >= 0.9) continue;
     const hit = time - (state.hitAt[p.id] ?? -99) < 2;
+    // Ballast (the bastion's inside plates) is healed only when hit, or from juice over the reserve and the float, and
+    // after everything else (round 5: the tank is spent on armor, not kept idle).
+    if (state.ballast.has(p.id) && !hit) {
+      if (!spare) continue;
+      cand.push([1 - share, p, share, hit]);
+      continue;
+    }
     cand.push([(GUARD[p.type] ?? 2) + (hit ? 20 : 0) + 25 * (1 - share), p, share, hit]);
   }
   let hits = 0;
@@ -664,6 +812,8 @@ function nextForm(e) {
   const flies = e && e.y - groundY() > 25 && !(time < (state.noLand ?? -1));
   const juice = tank() ?? 0;
   if (juice < 1500) return 'dart';
+  // Round 5: against a giant, the bastion, and it stays the bastion.
+  if (giant() && (juice > 3500 || state.form === 'bastion') && !(time < (state.noLand ?? -1))) return 'bastion';
   if (isFort(state.form) || state.form === 'cocoon') return 'dart';
   // Round 3: the dart goes to the fortress (the tank, grown in the air with a rammer after it for a minute and more,
   // did little and was rammed out of the arena twice), unless it just came from one: then the tank, so the forms take
@@ -684,7 +834,7 @@ function dwellOf(form) {
 
 /** The fortress or its first tier. */
 function isFort(form) {
-  return form === 'fortress' || form === 'fortress1';
+  return form === 'fortress' || form === 'fortress1' || form === 'bastion';
 }
 
 /** A stage done: the robot fights as it is for `pause` s, making nothing new (heals go on), before the next. */
@@ -707,7 +857,7 @@ function settled(p, want, extraOk = 2) {
 
 /** What a plan is for: the targets, the phase and what it keeps. A plan made for anything else is stale. */
 function planKey() {
-  return `${state.targets.join(',')}|${state.phase}|${state.keep.length}|${state.up}`;
+  return `${state.targets.join(',')}|${state.phase}|${state.keep.length}|${state.up}|${state.gunSide}`;
 }
 
 /** The last plan, if it was made for the targets there are now. */
@@ -813,13 +963,13 @@ function brain(e) {
       const p = current();
       const share = state.formShareKey === planKey() ? state.formShare : 1;
       // A tier done: once it has fought a while, the next grows on it.
-      const nextTier = FORMS[state.form]?.next;
+      const nextTier = state.form === 'fortress1' && giant() ? 'bastion' : FORMS[state.form]?.next;
       if (nextTier && t > pause) {
         goPhase('morph', nextTier, `the ${state.form} rises`);
         setTargets([nextTier], []);
         break;
       }
-      if (t > 8 && p && share < hurtShare && (tank() ?? 0) > 300) {
+      if (t > 8 && p && share < (state.form === 'bastion' ? bastionHurt : hurtShare) && (tank() ?? 0) > 300) {
         const cur = state.form;
         if (air) {
           goPhase('land', 'cocoon', `hurt: ${Math.round(share * 100)}% of the ${state.form} left`);
@@ -832,8 +982,9 @@ function brain(e) {
       }
       // Held on the ground under a flying enemy: it digs in as the fortress where it is, guns up at it.
       if (air && state.heldAt !== undefined && time - state.heldAt > pause && (tank() ?? 0) > 2500 && e && e.y - groundY() > 25) {
-        goPhase('morph', 'fortress1', 'the enemy is over it: it digs in');
-        setTargets(['fortress1'], []);
+        const dig = giant() && (tank() ?? 0) > 3500 ? 'bastion' : 'fortress1';
+        goPhase('morph', dig, 'the enemy is over it: it digs in');
+        setTargets([dig], []);
         state.heldAt = undefined;
         break;
       }
@@ -846,6 +997,8 @@ function brain(e) {
       // Not with the enemy close: a form that is fighting it out stays as it is (2026-11-18: the fortress turned into a
       // dart with the enemy 41 m off). Hurt, it still goes to the cocoon (above).
       const close = e && e.seen && Math.hypot(e.x - self.pos.x, e.y - self.pos.y) < 300;
+      // The bastion stays while the giant is about: only a long blind spell sends it looking.
+      if (state.form === 'bastion' && !(blind && time - (state.foe?.at ?? -99) > 60)) break;
       if ((blind || (t > dwellOf(state.form) && (!close || state.hop))) && p && p.want.length < Math.max(5, 0.1 * p.total)) {
         // Looking for a jammed enemy that went off to mend: as the armored tank when the tank can pay (the dart it
         // searched as was shot down when it found it, 2026-11-18).
@@ -1243,6 +1396,13 @@ function cannons(e) {
   const list = turrets();
   const cap = self.energy.capacity;
   const enough = cap <= 0 || self.energy.stored > 6000 + 0.08 * cap;
+  // Round 5 (Logan's screenshot: the far side's cannons swung across the pyramid and jammed on the step above, charged
+  // and never firing): each cannon left or right of the core swings only across its own side and up (`arc` out from
+  // straight up, a little past up the other way), the one over the core either way. With the enemy outside its arc it
+  // parks pointing up and outward, and does not charge.
+  const upAng = self.angle + Math.PI / 2 + (state.up === 180 ? Math.PI : 0);
+  const ux = Math.cos(upAng);
+  const uy = Math.sin(upAng);
   for (const t of list) {
     const c = t.cannon;
     const r = t.rot;
@@ -1261,11 +1421,23 @@ function cannons(e) {
     const tx = e.x + e.vx * tf - self.vel.x * tf;
     const ty = e.y + e.vy * tf - self.vel.y * tf + 0.5 * G * tf * tf;
     const d = Math.hypot(tx - bx, ty - by);
-    const err = wrap(Math.atan2(ty - by, tx - bx) - aim);
+    // Its side: right of the core (as grown) is 1, left -1, over it 0.
+    const dxb = (r.pos.x - self.pos.x) * uy - (r.pos.y - self.pos.y) * ux;
+    const sd = Math.abs(dxb) < 1.5 ? 0 : Math.sign(dxb);
+    const want = Math.atan2(ty - by, tx - bx);
+    // Counterclockwise from straight up: toward the left is positive.
+    const rel = wrap(want - upAng);
+    const lo = sd < 0 ? -0.15 : -arc;
+    const hi = sd > 0 ? 0.15 : arc;
+    const inArc = rel >= lo && rel <= hi;
+    const goal = inArc ? want : upAng - sd * 0.5;
+    const err = wrap(goal - aim);
     set(r.id, 'turn', clamp(err * 4, -1, 1));
+    if (!inArc) st.outAt ??= time;
+    else st.outAt = undefined;
     // In reach, or seen near lately (a jammer hides it until it is within 150 m): a charge takes 6 s, so it starts early.
-    const reach = d < 330;
-    const near = reach || (time - e.at < 20 && d < 650) || (!e.seen && time - e.at < 10);
+    const reach = d < 330 && inArc;
+    const near = inArc && (reach || (time - e.at < 20 && d < 650) || (!e.seen && time - e.at < 10));
     let fire = 0;
     if (charged >= 0.999) {
       if (st.full < 0) st.full = time;
@@ -1280,8 +1452,9 @@ function cannons(e) {
       if (ours && reach) st.blocked = (st.blocked ?? 0) + dt;
     } else {
       st.full = -1;
-      // Once started it holds on to the end: let go early, it drains and cannot start again until empty.
-      fire = charged > 0.02 || (near && enough) ? 1 : 0;
+      // Once started it holds on to the end: let go early, it drains and cannot start again until empty. Out of its arc
+      // for 2 s, it lets the charge drain back into the batteries.
+      fire = (charged > 0.02 && !(st.outAt !== undefined && time - st.outAt > 2)) || (near && enough) ? 1 : 0;
     }
     set(c.id, 'fire', fire);
     if (verbose > 1 && frame % 120 === 7) say(`${t.name}: charged ${charged.toFixed(2)} err ${err.toFixed(2)} d ${Math.round(d)} sight ${side} fire ${fire} tilt ${Math.round((self.angle * 180) / Math.PI)} e (${Math.round(e.x)},${Math.round(e.y)}) seen ${e.seen}`);
@@ -1322,6 +1495,41 @@ function shover() {
   // Its thruster moves with it: kept as an offset from the piece.
   const s0 = state.shover;
   return { id: c.id, x: c.pos.x + s0.dx, y: c.pos.y + s0.dy, vx: c.vel.x, vy: c.vel.y, at: time, seen: true };
+}
+
+// --- the bastion's anchors
+
+/**
+ * Round 5: the bastion's grapples (tag `anchor`) hang from its base pointing down. Down on the ground they hook it,
+ * each a rope of a meter or so that holds the base where it stands (a rope pulls up to 30 kN); one whose rope went
+ * (shot off and made again) casts again. Off the ground, or with a sale coming, they let go.
+ */
+function anchors() {
+  if (frame % 2 !== 0) return;
+  if (state.anchorsN !== parts.length) {
+    state.anchorsN = parts.length;
+    state.anchorList = [];
+    for (const p of liveParts().values()) if (p.tags.includes('anchor')) state.anchorList.push(p);
+  }
+  const list = state.anchorList;
+  if (list.length === 0) return;
+  const hold = state.form === 'bastion' && !state.flying && clearance() < 1.5 && (state.phase === 'fight' || state.phase === 'morph');
+  let hooked = 0;
+  for (const p of list) {
+    const on = (get(p.id, 'hooked') ?? 0) > 0.5;
+    if (on) hooked++;
+    set(p.id, 'release', hold ? 0 : 1);
+    // A hook flies once per press: fire on every other look, so each press is a new one.
+    set(p.id, 'fire', hold && !on && frame % 4 === 0 ? 1 : 0);
+  }
+  // Said once all are hooked in the fight, and when ropes are lost.
+  const said = state.hookSaid;
+  if (hold && state.phase === 'fight' && hooked !== said && (hooked === list.length || (said !== undefined && hooked < said && time - (state.hookSaidT ?? -99) > 10))) {
+    say(`anchored: ${hooked} of ${list.length} grapples hooked in the ground (t=${time.toFixed(0)})`);
+    state.hookSaid = hooked;
+    state.hookSaidT = time;
+  }
+  state.hooked = hooked;
 }
 
 // --- the carrier's bays
@@ -1409,6 +1617,8 @@ function setup() {
   state.hitAt = {};
   state.healed = 0;
   state.lz = false;
+  state.gunSide = 0;
+  state.ballast = new Set();
 }
 
 function tick() {
@@ -1427,6 +1637,8 @@ function tick() {
   guardAll();
   runJobs();
   if (frame % 15 === 0) brain(e);
+  if (frame % 15 === 7) gunSides(e);
+  anchors();
   if (verbose > 1 && frame % 300 === 0) {
     const p = current();
     say(`${state.phase} ${state.form}: want ${p ? p.want.length : '?'} (${p ? p.want.slice(0, 3).map((w) => w.part + '@' + w.x + ',' + w.y).join(' ') : ''}) extra ${p ? p.extra.length : '?'} sellQ ${state.sellQ.length} makeQ ${state.makeQ.length} heal ${state.healQ.length} tank ${Math.round(tank() ?? 0)} refused ${JSON.stringify(state.whys)}`);

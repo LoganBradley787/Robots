@@ -19,8 +19,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.resolve(here, '../../blueprints');
 const NAME = 'titan-morph';
 
-const MASS = { core: 2, radar: 1, densebattery: 3, armorplate: 20, frame: 1, smallreactor: 20, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 4, heavyrotator: 6, cannon: 40, fabbay: 13 };
-const JUICE = { core: 50, radar: 5, densebattery: 3, armorplate: 5, frame: 1, smallreactor: 30, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 20, heavyrotator: 6, cannon: 30, fabbay: 100 };
+const MASS = { grapple: 1, core: 2, radar: 1, densebattery: 3, armorplate: 20, frame: 1, smallreactor: 20, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 4, heavyrotator: 6, cannon: 40, fabbay: 13 };
+const JUICE = { grapple: 1, core: 50, radar: 5, densebattery: 3, armorplate: 5, frame: 1, smallreactor: 30, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 20, heavyrotator: 6, cannon: 30, fabbay: 100 };
 
 /** Tokens every form shares. */
 const BASE = {
@@ -282,6 +282,53 @@ function fortress(tier = 3) {
   return f;
 }
 
+// The bastion (round 5, 2026-11-18, Logan: "when faced with a giant opponent ... make a BIG ASS base that cant be
+// rammed"): the fortress's stepped pyramid made big and solid. 81 cells wide, seven steps, every step 5 in and 3 up
+// as on the fortress, so every cannon sees past the one in front. Armor inside and out (round 4's fortress was frames
+// inside, 4 t, and Anvil bumped it along the ground for 90 s): the plates inside are tagged `ballast`, there for their
+// weight, healed only with juice to spare. Reactors and batteries in the middle of the base feed the cannons.
+// Grapples hang from the base pointing down, all along it, and hook the ground: anchors.
+// Gun slots: one on each step on each side (`bcl0` to `bcl6`, `bcr0` to `bcr6`) and one on top (`bct`), drawn as
+// cannon turrets. The script puts cannons on the even steps and laser turrets on the odd ones, both sides; with the
+// enemy kept to one side, cannons on every step of that side and nothing on the other. No lasers on its ends: a
+// cannon on the lowest step swings through them.
+function bastion() {
+  const f = new Form('bastion');
+  f.tag = 'b';
+  const W = 40;
+  const K = 7;
+  f.legend.B = { part: 'armorplate', tags: ['ballast'] };
+  f.legend.G = { part: 'grapple', rot: 180, tags: ['anchor'], auto: false };
+  // The keel, with a grapple every 6 cells (none under the heart: the heart's own keel stays frames).
+  for (let x = -W; x <= W; x++) f.put(x, -4, Math.abs(x) > 4 && (x + W) % 6 === 3 ? 'G' : 'F');
+  // The base: rows -3 to 2. Its skin (ends and top) armor; the middle (|x| <= 24) holds reactors and batteries as on
+  // the fortress; the rest is ballast.
+  for (let y = -3; y <= 2; y++) {
+    for (let x = -W; x <= W; x++) {
+      const skin = Math.abs(x) >= W - 1 || y === 2;
+      let t = skin ? 'A' : 'B';
+      if (!skin && Math.abs(x) <= 24) t = (x + 3 * y) % 8 === 0 ? 'k' : (x + y) % 3 === 0 ? 'Z' : 'B';
+      f.put(x, y, t);
+    }
+  }
+  f.heart();
+  // The steps: band k is rows 3k to 3k + 2, from x 5k - (W - 2) to (W - 3) - 5k. Skin on its top row and its ends.
+  for (let k = 1; k <= K; k++) {
+    const x0 = 5 * k - (W - 2);
+    const x1 = W - 3 - 5 * k;
+    for (let y = 3 * k; y <= 3 * k + 2; y++) {
+      for (let x = x0; x <= x1; x++) f.put(x, y, y === 3 * k + 2 || x <= x0 + 1 || x >= x1 - 1 ? 'A' : 'B');
+    }
+  }
+  // Cannon k stands on step k's floor: left at x 5k - (W - 3), right at (W - 4) - 5k. The top one on the last step.
+  for (let k = 0; k < K; k++) {
+    f.cannon(5 * k - (W - 3), 3 + 3 * k, `l${k}`);
+    f.cannon(W - 4 - 5 * k, 3 + 3 * k, `r${k}`);
+  }
+  f.cannon(-1, 3 + 3 * K, 't');
+  return f;
+}
+
 // The cocoon: an armor box round the dart's cells, open at the bottom (the ground is its floor), held on by its
 // lowest cells beside the dart's keel. The next form grows inside it; then its roof is sold and it cracks open.
 function cocoon() {
@@ -335,7 +382,7 @@ function brick() {
   return { grid, stats: { parts, juice: Math.round(juice), mass: Math.round(mass) } };
 }
 
-const forms = [dart(), tank(), carrier(), fortress(1), fortress(), cocoon()];
+const forms = [dart(), tank(), carrier(), fortress(1), fortress(), bastion(), cocoon()];
 
 /**
  * Where a module without a core sits from the core: module() anchors such a module on its first part in reading order

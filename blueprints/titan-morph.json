@@ -774,6 +774,305 @@
     }
    }
   },
+  "bastion": {
+   "grid": [
+    ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . . . . ct = . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . . . . Rt . . . . . . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . . A A A A A A . . . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . . . cl6 = . . A A B B A A . . . cr6 = . . . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . . . Rl6 . . . A A B B A A . . . Rr6 . . . . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . . . . . . = = . . A A A A A A A A A A A A A A A A . . . = = . . . . . . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . = = . . . cl5 = . . A A B B B B B B B B B B B B A A . . . cr5 = . . . = = . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . = = . . . Rl5 . . . A A B B B B B B B B B B B B A A . . . Rr5 . . . . = = . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . . . . . . = = . . A A A A A A A A A A A A A A A A A A A A A A A A A A . . . = = . . . . . . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . = = . . . cl4 = . . A A B B B B B B B B B B B B B B B B B B B B B B A A . . . cr4 = . . . = = . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . = = . . . Rl4 . . . A A B B B B B B B B B B B B B B B B B B B B B B A A . . . Rr4 . . . . = = . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . . . . . . = = . . A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A . . . = = . . . . . . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . = = . . . cl3 = . . A A B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B A A . . . cr3 = . . . = = . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . = = . . . Rl3 . . . A A B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B A A . . . Rr3 . . . . = = . . . . . . . . . . . . .",
+    ". . . . . . . . . . . . . = = . . A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A . . . = = . . . . . . . . . . . . .",
+    ". . . . . . . . = = . . . cl2 = . . A A B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B A A . . . cr2 = . . . = = . . . . . . . .",
+    ". . . . . . . . = = . . . Rl2 . . . A A B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B A A . . . Rr2 . . . . = = . . . . . . . .",
+    ". . . . . . . . = = . . A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A . . . = = . . . . . . . .",
+    ". . . = = . . . cl1 = . . A A B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B A A . . . cr1 = . . . = = . . .",
+    ". . . = = . . . Rl1 . . . A A B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B A A . . . Rr1 . . . . = = . . .",
+    ". . . = = . . A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A . . . = = . . .",
+    ". . . cl0 = . . A A B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B A A . . . cr0 = . . .",
+    ". . . Rl0 . . . A A B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B B A A . . . Rr0 . . . .",
+    "A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A A",
+    "A A B B B B B B B B B B B B B B B B Z B B k B B Z B B Z B k Z B B Z B B Z k A Z O Z A B B k B B Z B B Z B k Z B B Z B B Z k B Z B B B B B B B B B B B B B B B A A",
+    "A A B B B B B B B B B B B B B B k B B Z B B Z B k Z B B Z B B Z k B Z B B Z A Z C Z A Z B B Z B k Z B B Z B B Z k B Z B B Z B B k B B B B B B B B B B B B B B A A",
+    "A A B B B B B B B B B B B B B B B Z B k Z B B Z B B Z k B Z B B Z B B k B B A Z Z Z A k Z B B Z B B Z k B Z B B Z B B k B B Z B B B B B B B B B B B B B B B B A A",
+    "A A B B B B B B B B B B B B B B B B Z B B Z k B Z B B Z B B k B B Z B B Z B A A A A A B B Z k B Z B B Z B B k B B Z B B Z B k Z B B B B B B B B B B B B B B B A A",
+    "A A B B B B B B B B B B B B B B Z k B Z B B Z B B k B B Z B B Z B k Z B B Z B B Z k B Z B B Z B B k B B Z B B Z B k Z B B Z B B Z B B B B B B B B B B B B B B A A",
+    "F F F G F F F F F G F F F F F G F F F F F G F F F F F G F F F F F G F F F F F F F F F F F G F F F F F G F F F F F G F F F F F G F F F F F G F F F F F G F F F F F"
+   ],
+   "legend": {
+    "C": {
+     "part": "core"
+    },
+    "O": {
+     "part": "radar",
+     "tags": [
+      "radar"
+     ]
+    },
+    "Z": {
+     "part": "densebattery"
+    },
+    "A": {
+     "part": "armorplate"
+    },
+    "F": {
+     "part": "frame"
+    },
+    "k": {
+     "part": "smallreactor"
+    },
+    "B": {
+     "part": "armorplate",
+     "tags": [
+      "ballast"
+     ]
+    },
+    "G": {
+     "part": "grapple",
+     "rot": 180,
+     "tags": [
+      "anchor"
+     ],
+     "auto": false
+    },
+    "Rl0": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcl0.rot"
+     ],
+     "auto": false
+    },
+    "cl0": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcl0.cannon"
+     ]
+    },
+    "Rr0": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcr0.rot"
+     ],
+     "auto": false
+    },
+    "cr0": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcr0.cannon"
+     ]
+    },
+    "Rl1": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcl1.rot"
+     ],
+     "auto": false
+    },
+    "cl1": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcl1.cannon"
+     ]
+    },
+    "Rr1": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcr1.rot"
+     ],
+     "auto": false
+    },
+    "cr1": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcr1.cannon"
+     ]
+    },
+    "Rl2": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcl2.rot"
+     ],
+     "auto": false
+    },
+    "cl2": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcl2.cannon"
+     ]
+    },
+    "Rr2": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcr2.rot"
+     ],
+     "auto": false
+    },
+    "cr2": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcr2.cannon"
+     ]
+    },
+    "Rl3": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcl3.rot"
+     ],
+     "auto": false
+    },
+    "cl3": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcl3.cannon"
+     ]
+    },
+    "Rr3": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcr3.rot"
+     ],
+     "auto": false
+    },
+    "cr3": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcr3.cannon"
+     ]
+    },
+    "Rl4": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcl4.rot"
+     ],
+     "auto": false
+    },
+    "cl4": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcl4.cannon"
+     ]
+    },
+    "Rr4": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcr4.rot"
+     ],
+     "auto": false
+    },
+    "cr4": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcr4.cannon"
+     ]
+    },
+    "Rl5": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcl5.rot"
+     ],
+     "auto": false
+    },
+    "cl5": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcl5.cannon"
+     ]
+    },
+    "Rr5": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcr5.rot"
+     ],
+     "auto": false
+    },
+    "cr5": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcr5.cannon"
+     ]
+    },
+    "Rl6": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcl6.rot"
+     ],
+     "auto": false
+    },
+    "cl6": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcl6.cannon"
+     ]
+    },
+    "Rr6": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bcr6.rot"
+     ],
+     "auto": false
+    },
+    "cr6": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bcr6.cannon"
+     ]
+    },
+    "Rt": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "bct.rot"
+     ],
+     "auto": false
+    },
+    "ct": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "bct.cannon"
+     ]
+    }
+   }
+  },
   "cocoon": {
    "grid": [
     "A A A A A A A A A A A A A A A A A A A A A A A A A",
