@@ -62,6 +62,9 @@
   },
   {
    "id": "lasers",
+   "params": {
+    "light": 20
+   },
    "source": {
     "file": "titan-morph.lasers.js"
    }
@@ -161,6 +164,161 @@
      "rot": 0,
      "tags": [
       "dl2.laser"
+     ]
+    }
+   }
+  },
+  "hunter": {
+   "grid": [
+    ". . . . . . = = . . . . . . = = . . . . .",
+    ". . . = . . = = . . . . . . = = . = . . .",
+    ". . . z1 . . = = . J J J J . = = . z2 . . .",
+    ". . . r1 . . c1 = A A A A A . c2 = . r2 . . .",
+    ". . . F . . R1 . A Z O Z A . R2 . . F . . .",
+    "p F k k k F Y F A Z C Z A F Y F k k k F q",
+    "p u u u u u F u A Z Z Z A u F u u u u u q",
+    "p F k Z Y Z Z Z A A A A A Z Z Z Y Z k F q",
+    "p u u u u F u u u u F u u u u F u u u u q",
+    "F F F F F F F F F F F F F F F F F F F F F",
+    ". . . . . . . . . . Rd . . . . . . . . . .",
+    ". . . . . . . . . = cd . . . . . . . . . .",
+    ". . . . . . . . . = = . . . . . . . . . .",
+    ". . . . . . . . . = = . . . . . . . . . .",
+    ". . . . . . . . . = = . . . . . . . . . ."
+   ],
+   "legend": {
+    "C": {
+     "part": "core"
+    },
+    "O": {
+     "part": "radar",
+     "tags": [
+      "radar"
+     ]
+    },
+    "Z": {
+     "part": "densebattery"
+    },
+    "A": {
+     "part": "armorplate"
+    },
+    "F": {
+     "part": "frame"
+    },
+    "k": {
+     "part": "smallreactor"
+    },
+    "Y": {
+     "part": "heavygyro",
+     "tags": [
+      "gyro"
+     ],
+     "auto": false
+    },
+    "u": {
+     "part": "booster",
+     "rot": 0,
+     "tags": [
+      "lift"
+     ],
+     "auto": false
+    },
+    "p": {
+     "part": "booster",
+     "rot": 270,
+     "tags": [
+      "pushr"
+     ],
+     "auto": false
+    },
+    "q": {
+     "part": "booster",
+     "rot": 90,
+     "tags": [
+      "pushl"
+     ],
+     "auto": false
+    },
+    "r1": {
+     "part": "rotator",
+     "rot": 0,
+     "tags": [
+      "hl1.rot"
+     ],
+     "auto": false
+    },
+    "z1": {
+     "part": "laser",
+     "rot": 0,
+     "tags": [
+      "hl1.laser"
+     ]
+    },
+    "r2": {
+     "part": "rotator",
+     "rot": 0,
+     "tags": [
+      "hl2.rot"
+     ],
+     "auto": false
+    },
+    "z2": {
+     "part": "laser",
+     "rot": 0,
+     "tags": [
+      "hl2.laser"
+     ]
+    },
+    "J": {
+     "part": "jammer",
+     "tags": [
+      "pod"
+     ],
+     "auto": false
+    },
+    "R1": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "hc1.rot"
+     ],
+     "auto": false
+    },
+    "c1": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "hc1.cannon"
+     ]
+    },
+    "R2": {
+     "part": "heavyrotator",
+     "rot": 0,
+     "tags": [
+      "hc2.rot"
+     ],
+     "auto": false
+    },
+    "c2": {
+     "part": "cannon",
+     "rot": 0,
+     "tags": [
+      "hc2.cannon"
+     ]
+    },
+    "Rd": {
+     "part": "heavyrotator",
+     "rot": 180,
+     "tags": [
+      "hcd.rot"
+     ],
+     "auto": false
+    },
+    "cd": {
+     "part": "cannon",
+     "rot": 180,
+     "tags": [
+      "hcd.cannon"
      ]
     }
    }

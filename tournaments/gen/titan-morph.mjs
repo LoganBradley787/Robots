@@ -19,8 +19,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.resolve(here, '../../blueprints');
 const NAME = 'titan-morph';
 
-const MASS = { grapple: 1, core: 2, radar: 1, densebattery: 3, armorplate: 20, frame: 1, smallreactor: 20, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 4, heavyrotator: 6, cannon: 40, fabbay: 13 };
-const JUICE = { grapple: 1, core: 50, radar: 5, densebattery: 3, armorplate: 5, frame: 1, smallreactor: 30, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 20, heavyrotator: 6, cannon: 30, fabbay: 100 };
+const MASS = { jammer: 0.5, grapple: 1, core: 2, radar: 1, densebattery: 3, armorplate: 20, frame: 1, smallreactor: 20, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 4, heavyrotator: 6, cannon: 40, fabbay: 13 };
+const JUICE = { jammer: 1, grapple: 1, core: 50, radar: 5, densebattery: 3, armorplate: 5, frame: 1, smallreactor: 30, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 20, heavyrotator: 6, cannon: 30, fabbay: 100 };
 
 /** Tokens every form shares. */
 const BASE = {
@@ -154,9 +154,9 @@ function keelAndLift(f, x0, x1, every = 5) {
 }
 
 // The dart: light and fast, two laser turrets on top, most of its juice left in the tank.
-function dart() {
-  const f = new Form('dart');
-  f.tag = 'd';
+function dart(name = 'dart') {
+  const f = new Form(name);
+  f.tag = name === 'dart' ? 'd' : 'h';
   keelAndLift(f, -10, 10);
   f.row(-10, -2, 'p F k Z Y Z Z Z A A A A A Z Z Z Y Z k F q');
   f.row(-10, -1, 'p u u u u u F u . . . . . u F u u u u u q');
@@ -168,6 +168,30 @@ function dart() {
   f.put(7, 1, 'F');
   f.laser(-7, 2, 1);
   f.laser(7, 2, 2);
+  return f;
+}
+
+// The hunter (round 6, 2026-11-19, against a launcher that hides in a jammer's bubble): the dart with two cannon turrets
+// and four jammer pods on its top and one cannon under its keel, still under a ton (a launcher may let a lighter robot under its deck be). It hides
+// in its own bubble, finds the hidden enemy, gets under its core and fires up through it: one bolt is 1500 damage.
+function hunter() {
+  const f = dart('hunter');
+  f.legend.J = { part: 'jammer', tags: ['pod'], auto: false };
+  // The heavy rotators stand on the gyros at x -4 and 4, nothing beside them (a part there would lock the turret).
+  f.cannon(-4, 1, 1);
+  f.cannon(4, 1, 2);
+  for (let x = -1; x <= 2; x++) f.put(x, 3, 'J');
+  // A belly gun: a cannon turret hanging under the keel, pointing down, for an enemy brought down to the ground (the
+  // cannons on top reach only 60 degrees either way of straight up).
+  f.legend.Rd = { part: 'heavyrotator', rot: 180, tags: ['hcd.rot'], auto: false };
+  f.legend.cd = { part: 'cannon', rot: 180, tags: ['hcd.cannon'] };
+  f.put(0, -5, 'Rd');
+  f.put(0, -6, 'cd');
+  f.put(-1, -6, '=');
+  for (let k = 7; k <= 9; k++) {
+    f.put(0, -k, '=');
+    f.put(-1, -k, '=');
+  }
   return f;
 }
 
@@ -382,7 +406,7 @@ function brick() {
   return { grid, stats: { parts, juice: Math.round(juice), mass: Math.round(mass) } };
 }
 
-const forms = [dart(), tank(), carrier(), fortress(1), fortress(), bastion(), cocoon()];
+const forms = [dart(), hunter(), tank(), carrier(), fortress(1), fortress(), bastion(), cocoon()];
 
 /**
  * Where a module without a core sits from the core: module() anchors such a module on its first part in reading order
@@ -422,7 +446,8 @@ const bp = {
   autoControls: false,
   scripts: [
     { id: 'morph', params: anchors, source: { file: `${NAME}.morph.js` } },
-    { id: 'lasers', source: { file: `${NAME}.lasers.js` } },
+    // Round 6: a missile is 20 kg or less (Mirage's ghosts are 13.8): aimed at its middle, and closing fast, first.
+    { id: 'lasers', params: { light: 20 }, source: { file: `${NAME}.lasers.js` } },
   ],
   modules: Object.fromEntries(forms.map((f) => [f.name, f.module()])),
   recipes: { 'missile-up': missile },
