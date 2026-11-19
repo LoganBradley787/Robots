@@ -1,7 +1,12 @@
 // Repair of titan-woodpecker-rw: what it gives up and what it makes, in what order. The engine only takes orders (`scrap`,
 // `build`, `heal`): every decision is here, and the brain fights on whatever is left (it reads its bays, flares and
-// anchors by tag every tick, so a bay made again builds and lets go like the first). It looks twice a second and ends
-// each look with `sleep`; while its plates are being hurt, every `siegeEvery` ticks. Param `repair` 0 turns it all off.
+// anchors by tag every tick, so a bay made again builds and lets go like the first). Param `repair` 0 turns it all off.
+//
+// Jobs are near instant and any number run at once, each landing the tick it is done (2026-11-18), so the waiting is all
+// in how often it looks: while it has jobs under way it looks every `fast` ticks (the keep and the deck grow a ring at a
+// time, as a new part must touch one that has landed); quiet, it wakes every `idle` ticks and looks only if it lost a
+// part, or every `every` ticks to heal. Until 2026-11-18 it looked twice a second (every 8 ticks under fire), to the
+// engine's old half second beat, so a well in the keep five rows deep took five looks to fill.
 //
 // A roped base 181 cells long and three rows thick (plates on the ground, batteries and small reactors, frames on top;
 // at each of its 20 anchors the grapple in the floor, three plates over and beside it, and two batteries in the roof),
@@ -47,8 +52,11 @@
 // empty tank and no bays and lost its core at 261 s.
 
 const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
-const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks
-const siegeEvery = param('siegeEvery', 8, { min: 1, max: 30 }); // ticks between looks while its plates are being hurt
+const every = param('every', 30, { min: 1, max: 60 }); // ticks between looks when nothing happens, to heal
+const fast = param('fast', 3, { min: 1, max: 30 }); // ticks between looks while it has jobs under way or a plate under a beam
+const idle = param('idle', 6, { min: 1, max: 30 }); // ticks between wakes when quiet: it looks if it lost a part
+const burnFor = param('burnFor', 0.25, { min: 0, max: 5 }); // s a keep plate loses health look after look before it is under a beam
+const newFor = param('newFor', 3, { min: 0, max: 60 }); // s after it made a part that it does not offer it for sale
 const linkR = param('linkR', 24, { min: 0, max: 90 }); // cells either side of the keep whose floor is its link to the wings
 const farR = param('farR', 40, { min: 10, max: 90 }); // cells from the core past which the bottom plates guard nothing
 const hot = param('hot', 1.5, { min: 0, max: 30 }); // s since a cell lost a part before a part is made there again
@@ -119,12 +127,17 @@ function setup() {
   state.held = {}; // part: when `spare` last turned it down
   state.bayJuice = []; // { t, juice }: what went to bays, for `bayBudget`
   state.fresh = {}; // what it made, until it is healed to full
+  state.madeAt = {}; // part: when it last made it (not offered for sale for `newFor` s)
+  state.healing = {}; // part: { pay, s } of a heal under way, which pays as it goes
   state.spent = {};
   state.tellAt = 0;
   state.last = '';
-  state.siege = false;
+  state.sayAt = -1000; // when it last logged a look's sales
+  state.lookAt = -1000; // frame of the last look
+  state.n = parts.length; // parts it had then
+  state.busy = false; // it had jobs under way, or a plate under a beam, after the last look
   state.hp = {}; // keep plate: its health at the last look
-  state.burn = {}; // keep plate: looks running it lost health
+  state.burn = {}; // keep plate: since when it has lost health look after look
   const all = parts.map((p) => ({ id: p.id, type: p.type, tags: p.tags })).concat((lost() ?? []).map((p) => ({ id: p.id, type: p.type, tags: p.tags })));
   BP = new Map();
   let x0 = Infinity;
@@ -240,7 +253,10 @@ function wants(rim, live, energy) {
 function offers(short, level, busy, live, energy, most) {
   const out = [];
   let got = 0;
-  const ok = (id) => live.has(id) && !busy.has(id) && !state.sold[id] && !(time - (state.held[id] ?? -1000) < heldFor) && !out.some((s) => s.id === id);
+  // Never a part with a job on it, nor one it made lately or has not healed yet: sold at 1 percent it gives back half of
+  // what it cost, and the sale of what it just made for what it wants next is a loop.
+  const ok = (id) =>
+    live.has(id) && !busy.has(id) && !state.sold[id] && !state.fresh[id] && !(time - (state.madeAt[id] ?? -1000) < newFor) && !(time - (state.held[id] ?? -1000) < heldFor) && !out.some((s) => s.id === id);
   const take = (id, gives) => {
     out.push({ id, gives });
     got += gives;
@@ -276,8 +292,10 @@ function offers(short, level, busy, live, energy, most) {
     let draw = 0;
     let n = 0;
     for (const p of parts) {
-      if (p.type === 'smallreactor') n++;
-      else if (p.type === 'fabbay') for (const t of p.tags) if (/^[bc]\d+x$/.test(t)) draw += DRAW[t[0]];
+      if (p.type === 'smallreactor') {
+        if (!state.sold[p.id]) n++;
+      }
+      else if (p.type === 'fabbay' && !state.sold[p.id]) for (const t of p.tags) if (/^[bc]\d+x$/.test(t)) draw += DRAW[t[0]];
     }
     let over = n - Math.ceil(draw / REACTOR_W) - keepSpare;
     for (const id of POWER) {
@@ -353,13 +371,29 @@ function think() {
   const rim = new Map();
   for (const p of lost({ touching: true }) ?? []) if (!state.sold[p.id]) rim.set(p.id, p);
   const work = jobs();
+  // Builds and heals pay from what the tank holds now: a build on a sale not landed yet is refused `tank short`. What the
+  // sales under way will bring counts only against what it sells next. A heal pays from the tank as it goes and stops
+  // when it is empty, so what the heals under way have still to pay is not money either: spent again on a build, it
+  // left them half done.
   let money = tank();
-  for (const j of work.jobs) if (j.kind === 'scrap') money += state.due[j.part] ?? 0;
+  let coming = 0;
+  const healing = {};
+  for (const j of work.jobs) {
+    if (j.kind === 'scrap') coming += state.due[j.part] ?? 0;
+    else if (j.kind === 'heal' && state.healing[j.part]) {
+      const h = state.healing[j.part];
+      money -= h.s > 0 ? h.pay * Math.min(1, j.left / h.s) : 0;
+      healing[j.part] = h;
+    }
+  }
+  state.healing = healing;
+  money = Math.max(0, money);
   const busy = new Set(work.jobs.map((j) => j.part));
+  // The orders it has left this tick (16), refused ones counted too.
   let free = work.free;
   const energy = self.energy.capacity > 0 ? self.energy.stored / self.energy.capacity : 0;
   const wish = wants(rim, live, energy).filter((w) => !busy.has(w.id));
-  if (debug > 1 && frame % 300 < every) log(`wish ${wish.slice(0, 6).map((w) => w.why + ' ' + w.id + ' ' + w.cost.toFixed(1)).join(', ')}; tank ${tank().toFixed(1)} free ${work.free}`);
+  if (debug > 1 && frame % 300 < fast) log(`wish ${wish.slice(0, 6).map((w) => w.why + ' ' + w.id + ' ' + w.cost.toFixed(1)).join(', ')}; tank ${tank().toFixed(1)} free ${work.free}`);
   const made = {};
   let need = 0;
   let level = 0;
@@ -373,14 +407,19 @@ function think() {
       if (w.bay && bayRoom() < w.cost) continue;
       if (money - reserve >= w.cost) {
         const done = build(w.id);
+        free--;
         if (done.ok) {
           if (w.bay) state.bayJuice.push({ t: time, juice: w.cost });
           state.fresh[w.id] = true;
+          state.madeAt[w.id] = time;
           state.spent[w.why] = (state.spent[w.why] ?? 0) + w.cost;
           money -= w.cost;
-          free--;
           made[w.why] = (made[w.why] ?? 0) + 1;
-        } else if (done.why === 'too many orders this tick') return;
+        } else if (done.why === 'too many orders this tick') {
+          free = 0;
+          return;
+        }
+        // Blocked, not touching, cut off by a sale: it passes over that cell for a few seconds, to the next.
         else if (done.why !== 'busy' && done.why !== 'tank short') state.blocked[w.id] = time;
         continue;
       }
@@ -402,13 +441,15 @@ function think() {
     if (b && b.tags.some((t) => RIDER.test(t))) continue;
     const keep = inKeep(c.x, c.y);
     if (!keep && !(inLink(c.x) && c.y <= state.c.y + 2)) continue;
-    // Under a beam: a plate of the keep that lost health since the last look, two looks running (a dart's blast takes
-    // some once, a beam every look until it is gone).
+    // Under a beam: a plate of the keep that has lost health look after look for `burnFor` s (a dart's blast takes some
+    // once, a beam every look until it is gone). Measured from what it had at the last look, not what a heal was to
+    // bring it to: looking every few ticks, a heal not landed yet read as a beam's bite.
     if (keep && q.type === 'armorplate') {
       const was = state.hp[q.id];
-      state.burn[q.id] = was !== undefined && q.health < was - 1 ? (state.burn[q.id] ?? 0) + 1 : 0;
+      if (was !== undefined && q.health < was - 1) state.burn[q.id] ??= time;
+      else delete state.burn[q.id];
       state.hp[q.id] = q.health;
-      q.burnt = state.burn[q.id] >= 2;
+      q.burnt = state.burn[q.id] !== undefined && time - state.burn[q.id] >= burnFor;
     }
     if (q.health >= plateAt * q.maxHealth && !(q.id === state.core && q.health < q.maxHealth)) continue;
     if (q.type !== 'armorplate' && q.id !== state.core && q.type !== 'radar' && q.type !== 'radio' && !(state.fresh[q.id] && CHEAP.has(q.type))) continue;
@@ -416,7 +457,7 @@ function think() {
     q.rank = q.id === state.core || q.type === 'radar' || q.type === 'radio' ? 0 : q.burnt || share < 0.6 ? 1 : keep ? 2 : 3;
     heals.push(q);
     listed.add(q.id);
-    if (q.type === 'armorplate' && share < 0.9) hurt++;
+    if (q.burnt) hurt++;
   }
   // What it made out of the keep: only the cheap structure is healed. A bay is not (a beam burns one in a quarter of a
   // second whatever its health, and the darts land on the keep, not on the wings), nor a reactor or a battery: each works
@@ -441,12 +482,13 @@ function think() {
   let healed = 0;
   for (const q of heals) {
     if (free <= 0) break;
-    if (busy.has(q.id)) continue;
+    // A heal under 0.05 is never ordered (`pay` below), so it is not sold for either.
+    if (busy.has(q.id) || q.heal < 0.05) continue;
     const urgent = q.rank <= 2;
     const bay = q.type === 'fabbay';
     let pay = Math.min(q.heal, urgent ? money : money - float);
     if (bay) pay = Math.min(pay, bayRoom());
-    if (pay < 0.02) {
+    if (pay < 0.05) {
       if (urgent && need <= needMax) {
         need += q.heal;
         // A plate near the core sells its energy and bays only when nearly gone: a blast is halved by a plate whatever
@@ -464,22 +506,24 @@ function think() {
     const share = q.health / q.maxHealth;
     const to = share + ((1 - share) * pay) / Math.max(q.heal, 1e-6);
     const done = heal(q.id, to);
+    free--;
     if (done.ok) {
-      // What the next look measures a beam's bite from: the heal lands within a few ticks.
-      if (state.hp[q.id] !== undefined) state.hp[q.id] = to * q.maxHealth;
       if (bay) state.bayJuice.push({ t: time, juice: pay });
+      state.healing[q.id] = { pay, s: done.seconds };
       const what = 'heal ' + q.type;
       state.spent[what] = (state.spent[what] ?? 0) + pay;
       money -= pay;
-      free--;
       healed++;
       busy.add(q.id);
-    } else if (done.why === 'too many orders this tick') break;
+    } else if (done.why === 'too many orders this tick') {
+      free = 0;
+      break;
+    }
   }
   if (healed > 0) made.healed = healed;
   make(wish.filter((w) => w.hard), 0);
   make(wish.filter((w) => !w.hard), float);
-  const short = need + float - money;
+  const short = need + float - money - coming;
   if (short > 0 && free > 0) {
     // `spare` walks the whole robot for each part it is asked about: three for each job free.
     const offer = offers(short, level, busy, live, energy, Math.min(200, 3 * free + 6));
@@ -493,15 +537,24 @@ function think() {
       if (free <= 0 || got >= short) break;
       if (!may.has(s.id)) continue;
       const done = scrap(s.id);
+      free--;
       if (done.ok) {
         state.sold[s.id] = true;
         state.due[s.id] = s.gives;
         got += s.gives;
-        free--;
         n++;
-      } else if (done.why === 'too many orders this tick') break;
+      } else {
+        // `spare` said the list holds together sold whole and in order: with one refused (cut off by a sale under way,
+        // or it would cut off a job), what comes after it may strand a part that hung on through it. The next look
+        // asks `spare` again.
+        if (done.why === 'too many orders this tick') free = 0;
+        break;
+      }
     }
-    if (n > 0 && (level > 0 || debug)) log(`sell ${n} for ${why || 'the float'} (level ${level}): need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
+    if (n > 0 && (level > 0 || debug) && time - state.sayAt >= 1) {
+      state.sayAt = time;
+      log(`sell ${n} for ${why || 'the float'} (level ${level}): need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
+    }
   }
   if (debug && time >= state.tellAt) {
     state.tellAt = time + 60;
@@ -509,22 +562,21 @@ function think() {
   }
   const list = Object.keys(made).map((k) => `${k} ${made[k]}`).join(', ');
   if (list !== '' && debug) say(`made ${list}: tank ${money.toFixed(1)}, ${rim.size} lost at its edge`);
-  // Its plates hurt, or a part of the keep or the link lost lately: it looks again sooner.
-  state.siege = hurt > 0 || time - (state.hurtAt ?? -1000) < quiet || wish.some((w) => w.why === 'keep');
+  // Busy: jobs under way (what it made lands in a few ticks, and the next ring can go on), out of orders with wants left,
+  // a plate under a beam, or a part of the keep or the link lost lately (its cell cools in `hot` s, and is filled at once).
+  state.busy = free <= 0 || (jobs()?.jobs.length ?? 0) > 0 || hurt > 0 || time - (state.hurtAt ?? -1000) < quiet || wish.some((w) => w.why === 'keep');
 }
 
 function tick() {
-  // Its first look waits for a tick of the beat its builds land on (every 30 ticks) away from the landing, so a look and
-  // a landing never fall on the same tick; which tick is its own draw (`random` is seeded per robot).
-  if (!state.onBeat) {
-    state.onBeat = true;
-    const at = 3 + Math.floor(random() * 12);
-    const wait = (at - (Math.round(time * 60) % 30) + 30) % 30;
-    if (wait > 1) {
-      sleep(wait - 1);
-      return;
-    }
+  if (repairOn < 1) {
+    sleep(30);
+    return;
   }
-  if (repairOn >= 1) think();
-  sleep((state.siege ? Math.min(every, siegeEvery) : every) - 1);
+  // Quiet, a wake costs a look only if it lost a part (or `every` ticks have gone, for heals).
+  if (state.busy || parts.length !== state.n || frame - state.lookAt >= every) {
+    state.lookAt = frame;
+    think();
+    state.n = parts.length;
+  }
+  sleep((state.busy ? fast : idle) - 1);
 }
