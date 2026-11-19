@@ -136,7 +136,7 @@ function enemy() {
  * - `closing`, m/s; `rammer`: heavy (`giantMass`) while it flies, in the last 30 s (Anvil: 15 t, and it comes at it
  *   jammed, unseen);
  * - `lost20`: parts shot off this robot in 20 s; `on`: the share of its guns with the enemy in their sight or arc,
- *   over 10 s; `seen60`: the share of the last minute it was seen.
+ *   over 10 s; `seen60`: the share of the last minute it was seen; `slow`: seconds it has gone under 6 m/s.
  */
 function read(e) {
   const F = (state.F ??= { samples: [], grounded: 0, airborne: 0, seenFor: 0 });
@@ -175,6 +175,7 @@ function read(e) {
   F.grounded = down ? F.grounded + 1 : 0;
   F.airborne = seen && !down ? F.airborne + 1 : seen ? 0 : F.airborne;
   F.seenFor = seen ? F.seenFor + 1 : 0;
+  F.slow = seen && Math.hypot(e.vx, e.vy) < 6 ? (F.slow ?? 0) + 1 : 0;
   F.blind = e ? time - e.at : 99;
   // Heavy and flying at once: a Morph's dart lifting off its brick is neither, nor its bastion that flew as a tank.
   if (F.flies && F.mass >= giantMass) state.heavyFlewAt = time;
@@ -1003,8 +1004,8 @@ function goPhase(phase, form, why) {
  * - `strafe`: the enemy is on the ground: the tank over it, laser turrets and a cannon grown under its keel (`belly`).
  * - `bastion` (round 5): a heavy flier is about (Anvil rams): a base it cannot shove.
  * - `fortress`: out-gunned in the air by a flier, or held on the ground under one: the stepped pyramid, guns up.
- * - `wall`: chasing or strafing has not hurt it in `slow` s and it keeps to the ground or is slow: down, short of it,
- *   a tower of reactors under armor with fifteen lasers down each face.
+ * - `wall`: chasing or strafing has not hurt it in `slow` s and it is slow: down, out of its reach, a tower of reactors
+ *   under armor with fifteen lasers down each face.
  * - `hunt` (round 6): salvos from an enemy it cannot see (set by `salvoWatch`).
  * A plan holds until a trigger fires (a heavy flier, out-gunned, the enemy landing or lifting, lost for long) or it
  * has not hurt the enemy in `slow` s; one that did not work waits `retry` s before it is tried again.
@@ -1035,7 +1036,8 @@ function choose() {
       state.failed[cur] = time;
       return ['fortress', `out-gunned in the air: ${F.lost20} parts lost in 20 s, its guns on the enemy ${pct(onShare(20))} of the time: down to the fortress, guns up`];
     }
-    if (held > slow && F.seen60 > 0.6 && (F.grounded > 10 || F.speed < 10) && drop(slow) < 0.08 && juice > 4500 && !failed('wall')) {
+    // Slow, not only grounded: a ground titan that follows it about (Juggernaut, 20 m/s under it) would ram the wall.
+    if (held > slow && F.seen60 > 0.6 && F.slow > 10 && drop(slow) < 0.08 && juice > 4500 && !failed('wall')) {
       state.failed[cur] = time;
       return ['wall', `${Math.round(held)} s ${cur === 'strafe' ? 'over it' : 'after it'} took ${pct(drop(slow))} off it: down to a wall of lasers`];
     }
@@ -1661,7 +1663,9 @@ function salvoWatch(e) {
   state.hunt = { at: time, est, fromX: self.pos.x, dir, evadeUntil: time + 8, sweep: Math.sign(est.x - self.pos.x) || 1, along: 1 };
   // Landing, it is still the form it lands from.
   const now = state.phase === 'land' ? state.targets[0] : state.form;
-  const as = now === 'dart' && state.flying ? 'dart' : 'hunter';
+  // Flying, it sheds to the dart with its pods and flies off first (round 7a: the tank grew the hunter where it was and
+  // the salvo caught it soft).
+  const as = FORMS[now]?.air && state.flying ? 'dart' : 'hunter';
   setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}): it hides in its own jammer's bubble and hunts`);
   goPhase('morph', as, 'hunting');
   setTargets(as === 'dart' ? ['dart', 'pods'] : ['hunter'], []);
