@@ -1,6 +1,8 @@
 // Repair of titan-juggernaut-rw: what it gives up and what it makes, in what order. The engine only takes orders (`scrap`,
-// `build`, `heal`): every decision is here, and the pilot drives on whatever is left. It looks twice a second; with an
-// enemy within `alertR` it also heals its beams and what an enemy beam is on every tick. Param `repair` 0 turns it all off.
+// `build`, `heal`): every decision is here, and the pilot drives on whatever is left. It looks every `busyEvery` ticks
+// while jobs run and every `every` without: a job is a few ticks and lands the tick it is done, and a new part must touch
+// one that has landed, so a hole closes a ring a look. With an enemy within `alertR` it also heals its beams and what an
+// enemy beam is on every tick. Param `repair` 0 turns it all off.
 //
 // A sled of 3609 plates round a core 50 cells deep, so what ends a Juggernaut is a beam, not a hit: its guns all point
 // up, and a ram breaks a few plates of a face 80 cells thick. Its own two beams sit outside the armor (the front one on
@@ -24,9 +26,20 @@
 // facing the front; for the beams or the keep, the spar and guns, then batteries in a sieve, then the keep's plates
 // outside `keepRing`. Never what an enemy beam is on, the floor the wheels hang from, the perches, and never what would
 // cut it in two (`spare`). A scrap gives back all a part is worth: a plate sold whole makes a plate whole elsewhere.
+// It mends too: hurt parts round where it last lost one, from what is over the float (`mend`).
+//
+// For the any-number-of-jobs engine and the welder (2026-11-18): it counts every order against the 16 a tick, refused
+// ones too, and pays builds and heals from what the tank holds now, not from sales still running. Each sale loop stops
+// at the first refusal (the rest of a `spare()` list holds together only sold whole and in order) and it never offers a
+// part with a job on it, or one it made and has not healed. A build refused for anything but money is passed over for
+// the next (`skipFor`, `blockFor`), and it says what it made and sold at most once a second.
 
 const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
-const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks
+const every = param('every', 10, { min: 1, max: 60 }); // ticks between looks with no job running
+// And with jobs running: what lands opens the next ring (a plate is 4 ticks). It looked every 30 ticks, on the half
+// second its builds landed on when jobs waited for slots: with jobs landing the tick they are done, each ring of a hole
+// waited up to half a second for the next look.
+const busyEvery = param('busyEvery', 3, { min: 1, max: 60 });
 const keepR = param('keepR', 6, { min: 1, max: 30 }); // cells round the core that make the keep
 const keepRing = param('keepRing', 2, { min: 0, max: 6 }); // cells round the core whose plates it never sells
 const quiet = param('quiet', 3, { min: 0, max: 30 }); // s since a region lost a part before it counts as calm
@@ -48,6 +61,20 @@ const bridgeMax = param('bridgeMax', 12, { min: 0, max: 60 }); // cells it build
 // 0: no heal between looks, the beams and what an enemy beam is on are healed twice a second like the rest. A test of
 // how much of its edge is the every-tick heal (repair is near instant: TIME_SCALE 0.03).
 const tickHeal = param('tickHeal', 1, { min: 0, max: 1 });
+// s a plate `spare` turned down waits before it is offered again (it was 5: with a look every few ticks, one turned down
+// only because a sale beside it was still running sat out 5 s).
+const heldFor = param('heldFor', 2, { min: 0, max: 30 });
+// s a lost part whose build was refused for any reason but money (`blocked`, `not touching`, `cut off by a sale`) is
+// passed over for the next.
+const skipFor = param('skipFor', 1, { min: 0, max: 30 });
+// Mending: hurt parts round where it last lost one, healed once every `mendEvery` s from what is over the float (and
+// sold for, like a fresh part). It healed only what it made and what an enemy beam was on: the plates round a hole a
+// dart blew stayed at a third for good.
+const mendEvery = param('mendEvery', 1, { min: 0.1, max: 30 });
+const mendFor = param('mendFor', 30, { min: 0, max: 300 }); // s after a loss that it mends round it
+const mendMost = param('mendMost', 40, { min: 1, max: 200 }); // parts nearest the loss it looks at
+const mendAt = param('mendAt', 0.8, { min: 0, max: 1 }); // share of full health under which a part is mended
+const blockFor = param('blockFor', 10, { min: 0, max: 60 }); // s a lost part whose cell was found blocked is passed over
 
 const TURRET = ['rotF', 'laserF', 'rotB', 'laserB'];
 const BANKS = ['fwd', 'rev'];
@@ -82,14 +109,18 @@ function setup() {
   state.due = {}; // what a scrap under way will bring
   state.heat = {}; // region: when it last lost a part there
   state.seen = {}; // what was lost at the last look
-  state.blocked = {}; // part: when its cell was last found blocked
+  state.until = {}; // part: passed over until then, its build refused (its cell blocked, or nothing to land on)
   state.fresh = {}; // what it made, until it is healed to full
+  state.hits = []; // where it lost parts, newest first: { x, y, cx, cy, t } (world and cell)
+  state.mendAt = -1000; // when it last mended
+  state.mendNeed = 0; // what the last mend could not pay
   state.held = {}; // part: when `spare` last turned it down
   state.watch = []; // ids healed every tick: the beams, and what an enemy beam is on
   state.rays = []; // enemy beams as last seen: { x, y, dx, dy }
   state.alert = false;
-  state.last = '';
-  state.phase = -1;
+  state.tally = {}; // what it made and sold since it last said so
+  state.toldAt = -1;
+  state.next = -1; // tick of its next look
   // The hull's middle and half sizes: what a cell faces is read off where it is in the sled.
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const p of parts) {
@@ -135,12 +166,6 @@ function setup() {
 const regionOf = (x, y) => `${Math.floor(x / region)},${Math.floor(y / region)}`;
 const calm = (x, y) => time - (state.heat[regionOf(x, y)] ?? -1000) > quiet;
 const fromCore = (x, y) => Math.max(Math.abs(x - state.c.x), Math.abs(y - state.c.y));
-
-function say(text) {
-  if (text === state.last) return;
-  state.last = text;
-  log(text);
-}
 
 /** Its front: the nearest enemy core it sees within `frontR`, as a unit direction in its own frame and the meters to it. */
 function frontNow() {
@@ -257,16 +282,19 @@ function inBeam(lp, live) {
 
 /**
  * The beams, and what an enemy beam is on, healed to full: blind orders, refused at once for what is whole, so a quiet
- * tick costs a few calls. Returns the orders it gave.
+ * tick costs a few calls. A part with a heal running is passed over.
  */
 function medic() {
+  if (state.watch.length === 0) return;
+  // A part with a heal running answers `busy`: no order spent on it.
+  const busy = new Set((jobs()?.jobs ?? []).map((j) => j.part));
   let n = 0;
   for (const id of state.watch) {
     if (n >= ORDERS - 4) break;
+    if (busy.has(id) || state.sold[id]) continue;
     heal(id, 1);
     n++;
   }
-  return n;
 }
 
 /** What the look wants, most wanted first: `{ id, cost, why, hard }`. */
@@ -274,7 +302,7 @@ function wants(gone, live, front) {
   const list = [];
   const open = new Set();
   const add = (p, why, hard) => {
-    if (open.has(p.id) || time - (state.blocked[p.id] ?? -1000) < 10) return;
+    if (open.has(p.id) || time < (state.until[p.id] ?? -1)) return;
     if (inBeam(p, live) || state.rides.has(key(p.x, p.y))) return;
     open.add(p.id);
     list.push({ id: p.id, cost: p.create, why, hard, type: p.type });
@@ -343,7 +371,9 @@ function wants(gone, live, front) {
 function offers(short, hard, live, front, busy) {
   const most = Math.min(200, Math.ceil((2 * short) / 5) + 12);
   const keepOut = new Set(state.watch);
-  const ok = (p) => !state.sold[p.id] && !busy.has(p.id) && !keepOut.has(p.id) && p.on === '' && time - (state.held[p.id] ?? -1000) >= 5;
+  // Never what has a job on it (its scrap is refused, and the sale loop stops at the first refusal), nor what it made
+  // and has not healed yet: a plate made at the back was the first offered, sold at 1 percent for next to nothing.
+  const ok = (p) => !state.sold[p.id] && !busy.has(p.id) && !keepOut.has(p.id) && !state.fresh[p.id] && p.on === '' && time - (state.held[p.id] ?? -1000) >= heldFor;
   const plates = [];
   const rest = [];
   const keepPlates = [];
@@ -388,20 +418,65 @@ function offers(short, hard, live, front, busy) {
   return out;
 }
 
-function think(ordered) {
+/**
+ * Hurt parts round the places it lost one in the last `mendFor` s, newest first, healed with what is over the float,
+ * fewest health first. What it cannot pay goes on `state.mendNeed`, sold for at the next look. A place with nothing
+ * hurt left round it is crossed off.
+ */
+function mend(cash, free, busy) {
+  let paid = 0;
+  let healed = 0;
+  let owed = 0;
+  state.hits = state.hits.filter((h) => time - h.t < mendFor);
+  for (const h of state.hits.slice()) {
+    if (free <= 0) break;
+    const list = own({ near: { x: h.x, y: h.y }, most: mendMost });
+    if (!list) break;
+    const hurt = list.filter((p) => p.health < mendAt * p.maxHealth && p.health > 0 && !busy.has(p.id) && !state.sold[p.id] && !state.fresh[p.id]);
+    if (hurt.length === 0) {
+      state.hits = state.hits.filter((o) => o !== h);
+      continue;
+    }
+    hurt.sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
+    for (const p of hurt) {
+      if (free <= 0) break;
+      if (cash - paid - p.heal < float) {
+        owed += p.heal;
+        continue;
+      }
+      const done = heal(p.id, 1);
+      free--;
+      if (!done.ok) continue;
+      paid += done.cost;
+      healed++;
+    }
+    // One place a mend: `own` is a scan, 4 a tick.
+    break;
+  }
+  state.mendNeed = Math.min(owed, 60);
+  return { paid, healed };
+}
+
+function think() {
   const gone = (lost() ?? []).filter((p) => !state.sold[p.id]);
   const seen = {};
   for (const p of gone) {
     seen[p.id] = true;
-    if (!state.seen[p.id]) state.heat[regionOf(p.x, p.y)] = time;
+    if (!state.seen[p.id]) {
+      state.heat[regionOf(p.x, p.y)] = time;
+      if (p.type !== 'laser') state.hit = { cx: p.x, cy: p.y };
+    }
   }
   state.seen = seen;
   const work = jobs();
-  let money = tank();
+  // `cash` is what the tank holds now, `money` that and what the sales under way will bring. Builds and heals are paid
+  // from cash: a build ordered on a sale that has not landed is refused (`tank short`), and a heal on it stops short.
+  let cash = tank();
+  let money = cash;
   for (const j of work.jobs) if (j.kind === 'scrap') money += state.due[j.part] ?? 0;
   const busy = new Set(work.jobs.map((j) => j.part));
+  // The orders it has left this tick (16 less the medic's), refused ones counted too.
   let free = work.free;
-  let orders = ordered;
   // What lives now: cells, the core, the rotators, the push banks.
   const live = { at: new Set(), core: null, rot: {}, bank: { fwd: 0, rev: 0 } };
   const turrets = [];
@@ -415,6 +490,17 @@ function think(ordered) {
     }
     const k = bankOf(p);
     if (k) live.bank[k]++;
+  }
+  // Where it was hit last, in the world (a part's cell from the core's): the place to mend round.
+  if (state.hit && live.core) {
+    const h = state.hit;
+    state.hit = null;
+    const w = worldOf({ type: 'plate', x: h.cx, y: h.cy }, live);
+    if (w) {
+      state.hits = state.hits.filter((o) => Math.abs(o.cx - h.cx) + Math.abs(o.cy - h.cy) > 6 && time - o.t < mendFor);
+      state.hits.unshift({ x: w.x, y: w.y, cx: h.cx, cy: h.cy, t: time });
+      if (state.hits.length > 4) state.hits.length = 4;
+    }
   }
   const front = frontNow();
   // Enemy beams, and what they are on.
@@ -431,17 +517,23 @@ function think(ordered) {
   // Orders kept back for selling: a stripped keep with an empty tank once spent all 16 a tick on heals the tank turned
   // down (25 fresh parts, each refused), never sold a plate, and sat at 0 for good (hurt test "bare").
   const SELL = 4;
+  let left = 0; // wants it could pay and had no order for
   for (const w of wish) {
-    if (free <= 0 || orders >= ORDERS - SELL) break;
     if (money >= w.cost) {
+      // Paid, but the sale for it has not landed: it waits a look or two.
+      if (cash < w.cost) continue;
+      if (free <= SELL) {
+        left++;
+        continue;
+      }
       const done = build(w.id);
-      orders++;
+      free--;
       if (done.ok) {
         state.fresh[w.id] = w.why;
         money -= w.cost;
-        free--;
+        cash -= w.cost;
         made[w.why] = (made[w.why] ?? 0) + 1;
-      } else if (done.why === 'blocked') state.blocked[w.id] = time;
+      } else if (done.why !== 'tank short') state.until[w.id] = time + (done.why === 'blocked' ? blockFor : skipFor);
       continue;
     }
     need += w.cost;
@@ -454,71 +546,101 @@ function think(ordered) {
   const fresh = Object.keys(state.fresh).sort((a, b) => (rank[state.fresh[a]] ?? 9) - (rank[state.fresh[b]] ?? 9));
   let healed = 0;
   for (const id of fresh) {
-    if (free <= 0 || orders >= ORDERS - SELL || money <= 0.5) break;
+    if (free <= SELL || cash <= 0.5) break;
     if (busy.has(id)) continue;
     const urgent = (rank[state.fresh[id]] ?? 9) <= 2;
-    if (!urgent && money <= float) break;
+    if (!urgent && cash <= float) break;
     const done = heal(id, 1);
-    orders++;
+    free--;
     if (!done.ok) {
-      // Whole, or gone again: crossed off. Short is short: it waits for money.
-      if (done.why !== 'tank short' && done.why !== 'busy') delete state.fresh[id];
+      // Whole, or gone again: crossed off. Short is short: it waits for money. Cut off by a sale: it waits for the
+      // sale to land.
+      if (done.why !== 'tank short' && done.why !== 'busy' && done.why !== 'cut off by a sale') delete state.fresh[id];
       continue;
     }
-    if (!urgent && money - done.cost < float) {
+    if (!urgent && cash - done.cost < float) {
       stopJob(id);
       need += done.cost;
       if (why === '') why = 'healing';
       break;
     }
     money -= done.cost;
-    free--;
+    cash -= done.cost;
     healed++;
     delete state.fresh[id];
   }
   if (healed > 0) made.healed = healed;
-  // Selling for what it needs and the float.
-  const short = need + float - money;
-  if (short > 0 && free > 0 && orders < ORDERS) {
-    const offer = offers(short, hard, live, front, busy);
-    const may = new Set(offer.length > 0 ? spare(offer) ?? [] : []);
-    for (const id of offer) if (!may.has(id)) state.held[id] = time;
-    let got = 0;
-    let n = 0;
-    for (const id of offer) {
-      if (free <= 0 || got >= short || orders >= ORDERS) break;
-      if (!may.has(id)) continue;
-      const done = scrap(id);
-      orders++;
-      if (done.ok) {
-        const gives = id.startsWith('armorplate') ? 5 : 1;
-        state.sold[id] = true;
-        state.due[id] = gives;
-        got += gives;
-        free--;
-        n++;
-      } else if (done.why === 'too many orders this tick') break;
-    }
-    if (n > 0) log(`sell ${n} for ${why || 'the float'}: need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
+  // Selling for what it needs and the float, and what the last mend could not pay.
+  if (need === 0 && state.mendNeed > 0) {
+    need = state.mendNeed;
+    why = 'mending';
   }
-  const list = Object.keys(made).map((k) => `${k} ${made[k]}`).join(', ');
-  if (list !== '') say(`made ${list}: fwd ${live.bank.fwd}/${state.had.fwd} rev ${live.bank.rev}/${state.had.rev}, tank ${money.toFixed(1)}, ${gone.length} lost, ${state.rays.length} beams on it`);
-  // Out of orders with more to make: look again next tick.
-  return orders >= ORDERS - SELL && wish.length > 0;
+  const short = need + float - money;
+  let sold = 0;
+  let got = 0;
+  if (short > 0 && free > 0) {
+    const offer = offers(short, hard, live, front, busy);
+    const may = spare(offer) ?? [];
+    const kept = new Set(may);
+    for (const id of offer) if (!kept.has(id)) state.held[id] = time;
+    // `spare` keeps each id with all those before it gone: its list holds together only sold whole and in order, so
+    // the first refusal (cut off by a sale under way, or it would cut one off) ends the loop, and the rest wait for the
+    // next look and a fresh `spare`. It went on past a refusal, and could sell what held up a part it kept.
+    for (const id of may) {
+      if (free <= 0 || got >= short) break;
+      const done = scrap(id);
+      free--;
+      if (!done.ok) break;
+      const gives = id.startsWith('armorplate') ? 5 : 1;
+      state.sold[id] = true;
+      state.due[id] = gives;
+      got += gives;
+      sold++;
+    }
+  }
+  // Mending, last: `own` is a scan, and `lost`, the enemy's lasers and `spare` come first in the 4 a tick.
+  if (time - state.mendAt >= mendEvery && free > 0) {
+    state.mendAt = time;
+    const m = mend(cash, free, busy);
+    cash -= m.paid;
+    money -= m.paid;
+    if (m.healed > 0) made.mended = m.healed;
+  }
+  // What it made and sold, once a second at most: it looks every few ticks while it works.
+  const t = state.tally;
+  for (const k of Object.keys(made)) t[k] = (t[k] ?? 0) + made[k];
+  if (sold > 0) {
+    t.sold = (t.sold ?? 0) + sold;
+    t.got = (t.got ?? 0) + got;
+    t.for = why || 'the float';
+  }
+  if (time - state.toldAt >= 1 && Object.keys(t).length > 0) {
+    state.toldAt = time;
+    const list = Object.keys(t).filter((k) => k !== 'sold' && k !== 'got' && k !== 'for').map((k) => `${k} ${t[k]}`).join(', ');
+    const sale = t.sold ? `sold ${t.sold} (${t.got}) for ${t.for}` : '';
+    log(`${[list === '' ? '' : `made ${list}`, sale].filter((x) => x !== '').join('; ')}: fwd ${live.bank.fwd}/${state.had.fwd} rev ${live.bank.rev}/${state.had.rev}, tank ${money.toFixed(1)}, ${gone.length} lost, ${state.rays.length} beams on it`);
+    state.tally = {};
+  }
+  // Out of orders with more it could pay for: look again next tick.
+  return left > 0;
 }
 
 function tick() {
   if (repairOn < 1) {
-    sleep(30);
+    sleep(every - 1);
     return;
   }
   const now = Math.round(time * 60);
-  // Its looks fall on a tick of its own between the beat its builds land on (every 30 ticks): `random` is seeded per
-  // robot, so two of it in one world do not look on the same tick.
-  if (state.phase < 0) state.phase = 3 + Math.floor(random() * 25);
-  const look = state.again || (now - state.phase) % every === 0;
-  const ordered = state.alert && (tickHeal > 0 || look) ? medic() : 0;
-  state.again = look ? think(ordered) : false;
-  if ((state.alert && tickHeal > 0) || state.again) return;
-  sleep(every - 1 - ((now - state.phase) % every + every) % every);
+  // Its first look on a tick of its own draw (`random` is seeded per robot): two of it in one world, spawned together,
+  // look on different ticks.
+  if (state.next < 0) state.next = now + Math.floor(random() * every);
+  if (state.alert && tickHeal > 0) medic();
+  if (now >= state.next) {
+    const again = think();
+    // Jobs running (what it just ordered, a sale, a heal): it looks again as soon as they land.
+    const running = (jobs()?.jobs.length ?? 0) > 0;
+    state.next = now + (again ? 1 : running ? busyEvery : every);
+  }
+  if (state.alert && tickHeal > 0) return;
+  sleep(Math.max(0, state.next - now - 1));
 }
