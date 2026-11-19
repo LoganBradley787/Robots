@@ -1,7 +1,8 @@
 // Repair of titan-palisade-rw: what it gives up and what it makes, in what order. The engine only takes orders (`scrap`,
-// `build`, `heal`): every decision is here, and the pilot flies on whatever is left. It looks twice a second and ends
-// each look with `sleep`; while its core's cover is being hit it heals that cover every tick. Param `repair` 0 turns it
-// all off.
+// `build`, `heal`): every decision is here, and the pilot flies on whatever is left. It looks every `busyEvery` ticks
+// while jobs run and every `every` without (a job is a few ticks and lands the tick it is done, and a new part must touch
+// one that has landed, so a hole closes a ring a look), and ends each look with `sleep`; while its core's cover is being
+// hit it heals that cover every tick. Param `repair` 0 turns it all off.
 //
 // Palisade is eleven robots: a keep (the main core: the match is lost with it) and ten gun panels it lets go on its first
 // ticks. Every one runs this script on its own parts (titan-palisade-rw.repair.js is the one to edit; the panels' copies,
@@ -30,16 +31,31 @@
 // What it sells, and when:
 // - A keep coming down hard sells its small reactors and batteries just before the ground (`crashSale`): their worth is
 //   kept, and a reactor that is gone does not blow up in the crash.
-// - A keep wrecked on the ground is its cover and what shoots back: it sells what drags it about whatever it needs, and
-//   the rest from the outside in to keep its reserve, its guns, turrets and radar last; over its reserve it makes those.
+// - A keep wrecked on the ground is its cover and what shoots back: it sells what drags it about (its propellers and
+//   thrusters, nothing else) whatever it needs, and the rest from the outside in to keep its reserve, its guns, turrets
+//   and radar last; over its reserve it makes those, then thickens what is round its cover (`wreckR`).
 // - A panel sells for what it wants: its link, batteries past `minDense`, propellers past `liftSell`; for the cover, lift
 //   it is short of or a bare turret, its frames (`spare` keeps those that hold something on), and, once it cannot hold
 //   itself up, its small reactor.
 // Never what `spare` says would cut it in two.
+// Every part it keeps that is hurt is mended once every `mendEvery` s from what is over its reserve (it healed only what
+// it made, its cover, guns, rotators, radar and propellers).
+//
+// For the any-number-of-jobs engine and the welder (2026-11-18): it counts every order against the 16 a tick, refused
+// ones too, keeping 4 for sales, pays builds and heals from what the tank holds now (it built on sales not yet landed),
+// stops each sale loop at the first refusal (the rest of a `spare()` list holds together only sold whole and in order),
+// never offers for sale a part with a job on it or one it made and has not healed, counts what it is selling as gone
+// for lift, batteries and the cells round a frame, passes over a build refused for anything but money for the next, and
+// says what it made and sold at most once a second. A wreck's sale of what drags it is propellers and thrusters only: it
+// sold one part a look of whatever came next when `spare` turned those down, and stripped itself at 70 juice idle in
+// the tank (rw against r, seed 1).
 
 const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
-const every = param('every', 30, { min: 1, max: 30 }); // ticks between looks
-const soon = param('soon', 6, { min: 1, max: 30 }); // ticks to the next look with something just made to heal
+// Ticks between looks with no job running. It looked every 30 ticks, off the old half second beat builds landed on: with
+// jobs landing the tick they are done, each ring of a hole waited up to half a second. Eleven robots run this script, so
+// the idle look stays at 10.
+const every = param('every', 10, { min: 1, max: 60 });
+const busyEvery = param('busyEvery', 3, { min: 1, max: 60 }); // and with jobs running: a plate is 4 ticks
 const keepR = param('keepR', 2, { min: 1, max: 10 }); // cells round the core that make its cover
 const quiet = param('quiet', 3, { min: 0, max: 30 }); // s since a region lost a part before it counts as calm
 const region = param('region', 4, { min: 1, max: 20 }); // cells to a side of a region
@@ -54,16 +70,23 @@ const plateAt = param('plateAt', 0.85, { min: 0, max: 1 }); // share of health u
 const liftSafe = param('liftSafe', 1.8, { min: 1, max: 3 });
 const liftSell = param('liftSell', 2.2, { min: 1, max: 3 }); // and over which spare propellers may be sold
 const minDense = param('minDense', 2, { min: 0, max: 10 }); // dense batteries it keeps
-const heldFor = param('heldFor', 8, { min: 0, max: 60 }); // s it does not offer again what `spare` turned down
+// s it does not offer again what `spare` turned down (it was 8: with a look every few ticks, one turned down only
+// because a sale beside it was still running sat out 8 s).
+const heldFor = param('heldFor', 2, { min: 0, max: 60 });
+const blockFor = param('blockFor', 5, { min: 0, max: 60 }); // s a lost part found `blocked` or `not touching` is passed over
+const skipFor = param('skipFor', 1, { min: 0, max: 60 }); // and one refused for another reason but money (`cut off by a sale`)
+const mendEvery = param('mendEvery', 1, { min: 0.1, max: 30 }); // s between looks that mend every hurt part it keeps
+const mendAt = param('mendAt', 0.9, { min: 0, max: 1 }); // share of full health under which a part not made is mended
+const wreckR = param('wreckR', 5, { min: 0, max: 20 }); // cells round its core a wreck over its reserve makes back
 const medicFor = param('medicFor', 3, { min: 0, max: 30 }); // s after its cover was last hit that it heals it every tick
-const coreLow = param('coreLow', 0.5, { min: 0, max: 1 }); // share of its core's health under which healing it comes before making its cover
 const wayMax = param('wayMax', 8, { min: 0, max: 40 }); // cells it builds through to reach a lost rotator, gun or radar
 const burnFor = param('burnFor', 4, { min: 0, max: 60 }); // s it does not make again what it made and lost before it was healed
 const crashV = param('crashV', 15, { min: 5, max: 100 }); // m/s down: a hit this hard takes most of a keep
 const crashIn = param('crashIn', 1.5, { min: 0.1, max: 5 }); // s to the ground at which it sells what the hit would take
 
-// Most orders a script may give a tick (the prelude), and what a part sells for whole.
-const ORDERS = 16;
+// Of the 16 orders a tick (`jobs().free`, refused ones counted), those a look keeps for selling: with all 16 on heals
+// the tank turned down it would never sell. And what a part sells for whole.
+const SELL = 4;
 const WORTH = { frame: 1, propeller: 1, gun: 1, rotator: 1.5, thruster: 1, densebattery: 3, smallreactor: 30, armorplate: 5, radar: 5, decoupler: 1, core: 50 };
 const worth = (type) => WORTH[type] ?? 1;
 const LIFT = 120; // N, a propeller at full
@@ -109,6 +132,11 @@ function setup() {
   state.burnt = {}; // part: until when it is not made again (made, then lost at 1 percent)
   state.unsell = {}; // sold before a crash: made again once it is gone
   state.keep = parts.length > 400; // the keep wakes with the panels still on it
+  state.skip = {}; // part: when a build of it was refused for another reason but money or a blocked cell
+  state.tally = {}; // what it made and sold since it last said so
+  state.toldAt = -100;
+  state.mendAt = -100;
+  state.next = -1; // tick of its next look
 }
 
 function learn() {
@@ -139,8 +167,9 @@ const regionOf = (x, y) => Math.floor(x / region) * 4096 + Math.floor(y / region
 const calm = (x, y) => time - (state.heat[regionOf(x, y)] ?? -1000) > quiet;
 
 function say(text) {
-  if (text === state.last) return;
+  if (text === state.last || time - (state.saidAt ?? -100) < 1) return;
   state.last = text;
+  state.saidAt = time;
   log(text);
 }
 
@@ -184,7 +213,7 @@ function wants(gone, now) {
   const list = [];
   const open = new Set();
   const add = (p, why, hard) => {
-    if (!p || open.has(p.id) || time - (state.blocked[p.id] ?? -1000) < 5 || time < (state.burnt[p.id] ?? -1)) return;
+    if (!p || open.has(p.id) || time - (state.blocked[p.id] ?? -1000) < blockFor || time - (state.skip[p.id] ?? -1000) < skipFor || time < (state.burnt[p.id] ?? -1)) return;
     open.add(p.id);
     list.push({ id: p.id, cost: p.create, why, hard, type: p.type });
   };
@@ -203,6 +232,10 @@ function wants(gone, now) {
       const t = BP.get(p.id)?.turret;
       if (!t || now.rot[t]) add(wayTo(p, gone), 'gun', false);
     }
+    // Then, over its reserve, what thickens its cover: it sat on 70 juice from 60 s on with its turrets out of reach
+    // (rw against r, seed 1). Nothing that drags it about: it would sell that again.
+    const thick = reach.filter((q) => fromCore(q.x, q.y) <= wreckR && q.type !== 'propeller' && q.type !== 'thruster' && q.type !== 'smallreactor' && calm(q.x, q.y));
+    for (const p of thick.sort((a, b) => fromCore(a.x, a.y) - fromCore(b.x, b.y))) add(p, 'shell', false);
     return list;
   }
   // 2: lift, short of `liftSafe` under fire too, the side with less first: a panel lopsided past what its pilot can
@@ -242,15 +275,20 @@ function wants(gone, now) {
  * propellers past `liftSell`. `hard` (the cover, lift it is short of, a bare turret): a panel that cannot hold itself
  * up sells its small reactor, 30 juice, the worth of 30 propellers; down, it does nothing for anyone.
  */
-function offers(short, hard, live, now, busy) {
+function offers(short, hard, live, now, busy, drag) {
   const out = [];
-  const ok = (id) => live.has(id) && !busy.has(id) && !state.sold[id] && time - (state.held[id] ?? -1000) >= heldFor && id !== state.coreId && !state.cover.includes(id);
-  const most = Math.min(60, Math.ceil(2 * short) + 6);
+  // Never a part with a job on it, nor one it made and has not healed (at 1 percent it sells for half its build).
+  const ok = (id) => live.has(id) && !busy.has(id) && !state.sold[id] && !state.fresh[id] && time - (state.held[id] ?? -1000) >= heldFor && id !== state.coreId && !state.cover.includes(id);
+  const most = drag ? 60 : Math.min(60, Math.ceil(2 * short) + 6);
   const byFar = (a, b) => fromCore(b.x, b.y) - fromCore(a.x, a.y);
   const mine = [];
   for (const id of live) {
     const b = BP.get(id);
     if (b && ok(id)) mine.push(b);
+  }
+  if (drag) {
+    for (const b of mine.filter((q) => q.type === 'propeller' || q.type === 'thruster').sort(byFar)) if (out.length < most) out.push({ id: b.id, gives: 1 });
+    return out;
   }
   for (const b of mine) if (b.type === 'decoupler') out.push({ id: b.id, gives: 1 });
   if (now.wreck) {
@@ -300,42 +338,44 @@ function offers(short, hard, live, now, busy) {
 }
 
 /**
- * The core and its cover healed, blind: a whole part refuses at once. Returns the orders it gave. A heal takes a job,
- * so with a cover part to make and one job free, the job goes to the build unless the core is under `coreLow`:
- * stripped of its cover by hand, a 15 part stub healed its core shell by shell (2.5 juice a shell, where a plate in
- * the way takes one for 0.005) and made nothing more, until the tank was dry and the core went (seed 1, 258 s).
+ * The core and its cover healed while they are hit: only what is hurt and has no job on it, the core and what is
+ * lowest first, leaving `SELL` orders for the look. One scan.
  */
 function medic() {
-  const core = own({ of: [state.coreId] });
-  const share = core && core.length > 0 ? core[0].health / core[0].maxHealth : 1;
-  if (state.coverWant && share >= coreLow && jobs().free <= 1) return 1;
-  let n = 1;
-  if (share < 1) {
-    heal(state.coreId, 1);
-    n++;
+  const ids = [state.coreId];
+  for (const id of state.armor) if (state.liveCover && state.liveCover.has(id)) ids.push(id);
+  const list = own({ of: ids }) ?? [];
+  const work = jobs();
+  const busy = new Set(work.jobs.map((j) => j.part));
+  let free = work.free;
+  const hurt = list.filter((q) => q.health < q.maxHealth && !busy.has(q.id));
+  hurt.sort((a, b) => (a.id === state.coreId ? -1 : b.id === state.coreId ? 1 : a.health / a.maxHealth - b.health / b.maxHealth));
+  for (const q of hurt) {
+    if (free <= SELL) break;
+    heal(q.id, 1);
+    free--;
   }
-  for (const id of state.armor) {
-    if (n >= ORDERS - 6) break;
-    if (!state.liveCover || !state.liveCover.has(id)) continue;
-    heal(id, 1);
-    n++;
-  }
-  return n;
 }
 
-function think(ordered) {
+function think() {
+  const work = jobs();
+  const busy = new Set(work.jobs.map((j) => j.part));
   const live = new Set();
-  const now = { at: new Set(), radar: 0, rot: {}, guns: {}, lift: 0, pa: 0, pb: 0, weight: self.mass * 9.81, dense: 0, reactors: 0, core: null, wreck: false, down: false };
+  // What lives now and stays: a part being sold counts as gone for lift, batteries, power and the cells round a frame.
+  const now = { at: new Set(), radar: 0, rot: {}, guns: {}, lift: 0, pa: 0, pb: 0, weight: self.mass * 9.81, dense: 0, reactors: 0, core: null, wreck: false, down: false, drags: 0 };
   for (const p of parts) {
     live.add(p.id);
+    if (state.sold[p.id]) continue;
     const c = cellOf(p.id);
     now.at.add(key(c.x, c.y));
     if (p.type === 'radar') now.radar++;
     else if (p.type === 'propeller') {
       now.lift += LIFT;
+      now.drags++;
       const side = sideOf(p.tags);
       if (side !== '') now[side]++;
-    } else if (p.type === 'smallreactor') now.reactors++;
+    } else if (p.type === 'thruster') now.drags++;
+    else if (p.type === 'smallreactor') now.reactors++;
     else if (p.type === 'densebattery') now.dense++;
     else if (p.id === state.coreId) now.core = p;
     const t = BP.get(p.id)?.turret;
@@ -375,46 +415,54 @@ function think(ordered) {
   state.liveCover = new Set(state.cover.filter((id) => live.has(id)));
   const gone = new Map();
   for (const p of lost() ?? []) if (!state.sold[p.id]) gone.set(key(p.x, p.y), p);
-  const work = jobs();
-  let money = tank();
+  // `cash` is what the tank holds now, `money` that and what the sales under way will bring. Builds and heals are paid
+  // from cash: a build ordered on a sale that has not landed is refused (`tank short`), and a heal on it stops short.
+  let cash = tank();
+  let money = cash;
   for (const j of work.jobs) if (j.kind === 'scrap') money += state.due[j.part] ?? 0;
-  const busy = new Set(work.jobs.map((j) => j.part));
+  // The orders it has left this tick (16 less the medic's), refused ones counted too.
   let free = work.free;
-  let orders = ordered;
   const wish = wants(gone, now).filter((w) => !busy.has(w.id));
-  state.coverWant = false;
   const made = {};
   let need = 0;
   let hard = false;
   let why = '';
-  const make = (list, spare) => {
+  let left = 0; // wants it could pay and had no order for
+  // `sellFor`: what it cannot pay goes on `need`, sold for. Off for what the keep holds its reserve back from while it
+  // flies, since it sells for its reserve only once wrecked.
+  const make = (list, keepBack, sellFor) => {
     for (const w of list) {
-      if (orders >= ORDERS - 4) return;
-      if (free <= 0 && w.why === 'cover' && money >= w.cost) state.coverWant = true;
-      if (free > 0 && money - w.cost >= spare) {
+      if (busy.has(w.id)) continue;
+      if (money - w.cost >= keepBack) {
+        // Paid, but the sale for it has not landed: the money is kept for it, and it waits a look.
+        if (cash - w.cost < keepBack) {
+          money -= w.cost;
+          continue;
+        }
+        if (free <= SELL) {
+          left++;
+          continue;
+        }
         const done = build(w.id);
-        orders++;
+        free--;
         if (done.ok) {
           state.fresh[w.id] = w.why;
           state.spent[w.why] = (state.spent[w.why] ?? 0) + w.cost;
           money -= w.cost;
-          free--;
+          cash -= w.cost;
+          busy.add(w.id);
           made[w.why] = (made[w.why] ?? 0) + 1;
         } else if (done.why === 'blocked' || done.why === 'not touching') {
           state.blocked[w.id] = time;
           if (w.why === 'cover') say(`cover ${w.id} ${done.why}`);
-        } else if (done.why === 'busy') {
-          if (w.why === 'cover') state.coverWant = true;
-          free = 0;
-        }
+        } else if (done.why !== 'tank short' && done.why !== 'busy') state.skip[w.id] = time;
         continue;
       }
-      if (money - w.cost < spare) {
-        need += w.cost;
-        hard = hard || w.hard;
-        if (why === '') why = w.why;
-        if (need > 40) return;
-      }
+      if (!sellFor) continue;
+      need += w.cost;
+      hard = hard || w.hard;
+      if (why === '') why = w.why;
+      if (need > 40) return;
     }
   };
   const short = now.lift < liftSafe * now.weight && !now.down;
@@ -423,11 +471,18 @@ function think(ordered) {
   // Power too while it still flies with its batteries all but empty: down to 4 percent with 41 held for its cover, it
   // would not pay 15 for a reactor (stripped by hand, alone).
   const dark = !now.wreck && self.energy.stored < 0.2 * self.energy.capacity;
-  make(wish.filter((w) => w.hard && (w.why === 'cover' || (dark && w.why === 'power'))), 0);
-  make(wish.filter((w) => w.hard && w.why !== 'cover'), hold);
-  // Heals: what it made, the core, the cover, the turrets and the eyes. One scan.
+  make(wish.filter((w) => w.hard && (w.why === 'cover' || (dark && w.why === 'power'))), 0, true);
+  // What it cannot fly, see or shoot without is paid from all it holds, and what it sells for: the keep sold for lift
+  // and a gun with its tank under its reserve, then held the reserve back from them, and sat on what it sold (6.9 in the
+  // tank for 30 s, its lift never made; 17 in the old script). The reserve is for what it wants when calm.
+  make(wish.filter((w) => w.hard && w.why !== 'cover'), 0, true);
+  // Heals: what it made, the core, the cover, the turrets and the eyes; once every `mendEvery` s every hurt part it has
+  // (it never healed a frame, a battery or a reactor it did not make). One scan either way, the same one each time the
+  // cover's health is summed from.
+  const mendNow = time - state.mendAt >= mendEvery && time - state.hitAt >= medicFor;
+  if (mendNow) state.mendAt = time;
   const fresh = Object.keys(state.fresh).slice(0, 40);
-  const kit = own({ of: fresh.concat(state.cover.slice(0, 14), [state.coreId, 'gun', 'rotator', 'radar', 'propeller']) }) ?? [];
+  const kit = (mendNow ? own() : own({ of: fresh.concat(state.cover, [state.coreId, 'gun', 'rotator', 'radar', 'propeller']) })) ?? [];
   const alive = new Set(kit.map((q) => q.id));
   for (const id of fresh) if (!alive.has(id) && !busy.has(id)) delete state.fresh[id];
   let coverHp = 0;
@@ -439,6 +494,7 @@ function think(ordered) {
       delete state.fresh[q.id];
       continue;
     }
+    if (busy.has(q.id) || state.sold[q.id]) continue;
     const b = BP.get(q.id);
     const cov = q.id === state.coreId ? 0 : state.liveCover.has(q.id) && state.armor.includes(q.id) ? 1 : -1;
     if (cov === 1 && share >= plateAt && !state.fresh[q.id]) continue;
@@ -446,6 +502,7 @@ function think(ordered) {
     // percent. Short of lift, as soon as anything.
     const prop = q.type === 'propeller' && !now.wreck;
     q.rank = cov === 0 ? 0 : cov === 1 ? 1 : q.type === 'rotator' || q.type === 'radar' || (prop && short) ? 2 : q.type === 'gun' || prop ? 3 : 4;
+    if (q.rank === 4 && !state.fresh[q.id] && share >= mendAt) continue;
     q.calm = b ? calm(b.x, b.y) : true;
     heals.push(q);
   }
@@ -454,9 +511,11 @@ function think(ordered) {
   heals.sort((a, b) => a.rank - b.rank || a.health / a.maxHealth - b.health / b.maxHealth);
   let healed = 0;
   for (const q of heals) {
-    if (free <= 0 || orders >= ORDERS - 4 || busy.has(q.id)) continue;
-    const urgent = q.rank <= 1 || (!state.keep && (q.rank === 2 || (q.rank === 3 && q.calm)));
-    const pay = Math.min(q.heal, q.rank <= 1 ? money : money - (urgent ? 0 : hold));
+    if (free <= SELL) break;
+    // Rotators, the radar and lift it is short of are healed from all it holds on the keep too: it made 29 propellers
+    // and healed none, each left at 1 percent for one shell, while it held its reserve.
+    const urgent = q.rank <= 2 || (!state.keep && q.rank === 3 && q.calm);
+    const pay = Math.min(q.heal, q.rank <= 1 ? cash : cash - (urgent ? 0 : hold));
     if (pay < 0.02) {
       if (urgent && need <= 40) {
         need += q.heal;
@@ -466,54 +525,72 @@ function think(ordered) {
       continue;
     }
     const share = q.health / q.maxHealth;
-    const done = heal(q.id, share + ((1 - share) * pay) / Math.max(q.heal, 1e-6));
-    orders++;
+    const done = heal(q.id, Math.min(1, share + ((1 - share) * pay) / Math.max(q.heal, 1e-6)));
+    free--;
     if (done.ok) {
       const what = 'heal ' + q.type;
-      state.spent[what] = (state.spent[what] ?? 0) + pay;
-      money -= pay;
-      free--;
+      const paid = done.cost ?? pay;
+      state.spent[what] = (state.spent[what] ?? 0) + paid;
+      money -= paid;
+      cash -= paid;
       healed++;
       busy.add(q.id);
     }
   }
   if (healed > 0) made.healed = healed;
-  make(wish.filter((w) => !w.hard), hold);
+  make(wish.filter((w) => !w.hard), hold, !(state.keep && !now.wreck));
   // The keep sells for its reserve only once wrecked: flying, it keeps its weight as the pilot knows it (with 26 parts
   // sold at its spawn to fill the reserve it came down at 52 m/s where the r came down at 38, and lost its core in the
   // crash, seed 1).
   let shortBy = need + (state.keep && !now.wreck ? 0 : hold) - money;
-  // A wreck sells what would drag it about whether it needs the juice or not.
-  if (now.wreck && shortBy <= 0 && parts.some((p) => p.type === 'propeller' || p.type === 'thruster')) shortBy = 1;
-  if (shortBy > 0 && free > 0 && orders < ORDERS) {
-    const offer = offers(shortBy, hard, live, now, busy);
-    const asked = offer.length > 0 ? spare(offer.map((s) => s.id)) : [];
-    const may = new Set(asked ?? []);
-    if (asked) for (const s of offer) if (!may.has(s.id)) state.held[s.id] = time;
-    let got = 0;
-    let n = 0;
-    for (const s of offer) {
-      if (free <= 0 || got >= shortBy || orders >= ORDERS) break;
-      if (!may.has(s.id)) continue;
-      const done = scrap(s.id);
-      orders++;
-      if (done.ok) {
-        state.sold[s.id] = true;
-        state.due[s.id] = s.gives;
-        got += s.gives;
+  // A wreck sells what would drag it about whether it needs the juice or not: those, and nothing else.
+  const drag = now.wreck && shortBy <= 0 && now.drags > 0;
+  if (drag) shortBy = 1e9;
+  let sold = 0;
+  let got = 0;
+  if (shortBy > 0 && free > 0) {
+    const offer = offers(shortBy, hard, live, now, busy, drag);
+    const gives = new Map(offer.map((s) => [s.id, s.gives]));
+    const may = offer.length > 0 ? spare(offer.map((s) => s.id)) : null;
+    if (may) {
+      const kept = new Set(may);
+      for (const s of offer) if (!kept.has(s.id)) state.held[s.id] = time;
+      // `spare` keeps each id with all those before it gone: its list holds together only sold whole and in order, so
+      // the first refusal (cut off by a sale under way, or it would cut one off) ends the loop, and the rest wait for
+      // the next look and a fresh `spare`.
+      for (const id of may) {
+        if (free <= 0 || got >= shortBy) break;
+        const done = scrap(id);
         free--;
-        n++;
+        if (!done.ok) break;
+        state.sold[id] = true;
+        state.due[id] = gives.get(id) ?? 1;
+        got += gives.get(id) ?? 1;
+        sold++;
       }
     }
-    if (n > 0) log(`sell ${n} for ${why || (state.keep ? 'the reserve' : 'the float')}: need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
+  }
+  // What it made and sold, once a second at most: it looks every few ticks while it works.
+  const t = state.tally;
+  for (const k of Object.keys(made)) t[k] = (t[k] ?? 0) + made[k];
+  if (sold > 0) {
+    t.sold = (t.sold ?? 0) + sold;
+    t.got = (t.got ?? 0) + got;
+    t.for = drag ? 'what drags it' : why || (state.keep ? 'the reserve' : 'the float');
+  }
+  if (time - state.toldAt >= 1 && Object.keys(t).length > 0) {
+    state.toldAt = time;
+    const list = Object.keys(t).filter((k) => k !== 'sold' && k !== 'got' && k !== 'for').map((k) => `${k} ${t[k]}`).join(', ');
+    const sale = t.sold ? `sold ${t.sold} (${t.got}) for ${t.for}` : '';
+    log(`${[list === '' ? '' : `made ${list}`, sale].filter((x) => x !== '').join('; ')}: tank ${money.toFixed(1)}, ${gone.size} lost`);
+    state.tally = {};
   }
   if (time >= state.tellAt) {
     state.tellAt = time + 60;
     log(`spent: ${Object.keys(state.spent).map((k) => `${k} ${state.spent[k].toFixed(1)}`).join(', ')}`);
   }
-  const list = Object.keys(made).map((k) => `${k} ${made[k]}`).join(', ');
-  if (list !== '') say(`made ${list}: tank ${money.toFixed(1)}, ${gone.size} lost`);
-  return Object.keys(state.fresh).length > 0 || (wish.length > 0 && money > 0.6);
+  // Out of orders with more it could pay for: look again next tick.
+  return left > 0;
 }
 
 /**
@@ -532,21 +609,23 @@ function crashSale() {
     if (p.type !== 'smallreactor' && p.type !== 'densebattery') continue;
     list.push({ id: p.id, w: worth(p.type) });
   }
+  if (list.length === 0) return;
   list.sort((a, b) => b.w - a.w);
   const may = spare(list.slice(0, 40).map((q) => q.id)) ?? [];
   let free = work.free;
   let n = 0;
+  // Stopped at the first refusal: the rest of a `spare` list holds together only sold whole and in order.
   for (const id of may) {
     if (free <= 0) break;
     const done = scrap(id);
-    if (!done.ok) continue;
+    free--;
+    if (!done.ok) break;
     state.sold[id] = true;
     state.unsell[id] = true;
     state.due[id] = worth(BP.get(id)?.type);
-    free--;
     n++;
   }
-  if (n > 0) log(`sell ${n} before the ground: ${self.vel.y.toFixed(0)} m/s down`);
+  if (n > 0) say(`sell ${n} before the ground: ${self.vel.y.toFixed(0)} m/s down`);
 }
 
 function tick() {
@@ -560,29 +639,25 @@ function tick() {
       sleep(10);
       return;
     }
-    state.phase = 3 + Math.floor(random() * 25);
   }
   const t = Math.round(time * 60);
-  // The keep in the air: how soon it hits the ground, every tick.
+  // Its first look on a tick of its own draw (`random` is seeded per robot): eleven of it spawned together look on
+  // different ticks.
+  if (state.next < 0) state.next = t + 1 + Math.floor(random() * every);
+  // The keep in the air: how soon it hits the ground, every few ticks.
   let air = false;
   if (state.keep) {
     const h = self.pos.y - (ground ? ground.y : 0) - 1.5;
     air = h > 4 || Math.abs(self.vel.y) > 4;
     if (self.vel.y < -crashV && h / -self.vel.y < crashIn) crashSale();
   }
-  const medicNow = time - state.hitAt < medicFor;
-  const look = t >= (state.nextLook ?? 0);
-  const ordered = medicNow ? medic() : 0;
-  if (look) {
-    const again = think(ordered);
-    // Looks off the beat builds land on (every 30 ticks), on a tick of its own.
-    let next = t + every;
-    next -= ((next - state.phase) % 30 + 30) % 30;
-    if (next <= t) next += 30;
-    if (again) next = Math.min(next, t + soon);
-    if (state.coverWant) next = Math.min(next, t + 2);
-    state.nextLook = next;
+  if (time - state.hitAt < medicFor) medic();
+  if (t >= state.next) {
+    const again = think();
+    // Jobs running (what it just ordered, a sale, a heal): it looks again as soon as they land.
+    const running = (jobs()?.jobs.length ?? 0) > 0;
+    state.next = t + (again ? 1 : running ? busyEvery : every);
   }
   if (time - state.hitAt < medicFor) return;
-  sleep(Math.max(0, Math.min(air ? 4 : 30, state.nextLook - t - 1)));
+  sleep(Math.max(0, Math.min(air ? 4 : 60, state.next - t - 1)));
 }
