@@ -6,7 +6,8 @@
 // - Forms are the blueprint's modules, anchored on the core: `dart` (light and fast, two lasers), `tank` (an armored
 //   flier, three cannons and two lasers), `carrier` (five fabricator bays making missiles, grown at most once a fight),
 //   `fortress` (a ground base and a stepped pyramid, nine cannons and two lasers, grown in two tiers: `fortress1` first)
-//   and `cocoon` (an armor box round the dart). A change of form is one
+//   `cocoon` (an armor box round the dart) and `hunter` (round 6: the dart with three cannons and four jammer pods,
+//   for an enemy that hides in a jammer's bubble and sends salvos from out of sight). A change of form is one
 //   list: what the next form has that the robot lacks is made, what it has that the form lacks is sold. Air to air
 //   forms change in the air; a ground form lands first. Badly hurt, it lands, wraps itself in the cocoon, grows a new
 //   dart inside and cracks out: the same move as the opening.
@@ -20,6 +21,9 @@
 // - Round 3 (Logan: too passive): the brick fights from four roof lasers and two cannons while it sells its reactors,
 //   then cuts loose; every part it keeps is healed before it breaks (weapons and what is being hit first); under heavy
 //   fire an empty cannon slot gets a laser turret instead (a cannon is shot away in the 6 s it charges).
+// - Round 6 (Logan: flashy and effective, against Mirage): a salvo from an enemy it cannot see sends it hunting. It
+//   hides in its own jammer's bubble, flies off from where the missiles are going, grows the hunter, finds the hull
+//   low down by its lasers' sights, gets under the core and fires up through it (see `salvoWatch`, `huntSteer`).
 // - Everything goes by its own cells (`own()`, `module()`), so it works flipped.
 
 const dwell = param('dwell', 30, { min: 10, max: 600 }); // s a form stands before it may change for the fight
