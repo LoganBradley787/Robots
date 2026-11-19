@@ -1231,6 +1231,521 @@
     }
    }
   },
+  "wall": {
+   "grid": [
+    ". . . . . . . . . . A A A A A A A A A . . . . . . . . . .",
+    ". . . . . . . . zl14 rl14 A A A A A A A A A rr14 zr14 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl13 rl13 A A k Z k Z k A A rr13 zr13 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl12 rl12 A A k Z k Z k A A rr12 zr12 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl11 rl11 A A k Z k Z k A A rr11 zr11 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl10 rl10 A A k Z k Z k A A rr10 zr10 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl9 rl9 A A k Z k Z k A A rr9 zr9 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl8 rl8 A A k Z k Z k A A rr8 zr8 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl7 rl7 A A k Z k Z k A A rr7 zr7 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl6 rl6 A A k Z k Z k A A rr6 zr6 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl5 rl5 A A k Z k Z k A A rr5 zr5 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl4 rl4 A A k Z k Z k A A rr4 zr4 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl3 rl3 A A k Z k Z k A A rr3 zr3 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl2 rl2 A A k Z k Z k A A rr2 zr2 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl1 rl1 A A k Z k Z k A A rr1 zr1 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    ". . . . . . . . zl0 rl0 A A k Z k Z k A A rr0 zr0 . . . . . . . .",
+    ". . . . . . . . . . A A Z k Z k Z A A . . . . . . . . . .",
+    "A A A A A A A A A A A A A A A A A A A A A A A A A A A A A",
+    "A A Z k Z k Z k Z k Z k A Z O Z A k Z k Z k Z k Z k Z A A",
+    "A A k Z k Z k Z k Z k Z A Z C Z A Z k Z k Z k Z k Z k A A",
+    "A A Z k Z k Z k Z k Z k A Z Z Z A k Z k Z k Z k Z k Z A A",
+    "A A k Z k Z k Z k Z k Z A A A A A Z k Z k Z k Z k Z k A A",
+    "A A Z k Z k Z k Z k Z k Z k Z k Z k Z k Z k Z k Z k Z A A",
+    "F F F F F F F F F F F F F F F F F F F F F F F F F F F F F"
+   ],
+   "legend": {
+    "C": {
+     "part": "core"
+    },
+    "O": {
+     "part": "radar",
+     "tags": [
+      "radar"
+     ]
+    },
+    "Z": {
+     "part": "densebattery"
+    },
+    "A": {
+     "part": "armorplate"
+    },
+    "F": {
+     "part": "frame"
+    },
+    "k": {
+     "part": "smallreactor"
+    },
+    "rl0": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll0.rot"
+     ],
+     "auto": false
+    },
+    "zl0": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll0.laser"
+     ]
+    },
+    "rr0": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr0.rot"
+     ],
+     "auto": false
+    },
+    "zr0": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr0.laser"
+     ]
+    },
+    "rl1": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll1.rot"
+     ],
+     "auto": false
+    },
+    "zl1": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll1.laser"
+     ]
+    },
+    "rr1": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr1.rot"
+     ],
+     "auto": false
+    },
+    "zr1": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr1.laser"
+     ]
+    },
+    "rl2": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll2.rot"
+     ],
+     "auto": false
+    },
+    "zl2": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll2.laser"
+     ]
+    },
+    "rr2": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr2.rot"
+     ],
+     "auto": false
+    },
+    "zr2": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr2.laser"
+     ]
+    },
+    "rl3": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll3.rot"
+     ],
+     "auto": false
+    },
+    "zl3": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll3.laser"
+     ]
+    },
+    "rr3": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr3.rot"
+     ],
+     "auto": false
+    },
+    "zr3": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr3.laser"
+     ]
+    },
+    "rl4": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll4.rot"
+     ],
+     "auto": false
+    },
+    "zl4": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll4.laser"
+     ]
+    },
+    "rr4": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr4.rot"
+     ],
+     "auto": false
+    },
+    "zr4": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr4.laser"
+     ]
+    },
+    "rl5": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll5.rot"
+     ],
+     "auto": false
+    },
+    "zl5": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll5.laser"
+     ]
+    },
+    "rr5": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr5.rot"
+     ],
+     "auto": false
+    },
+    "zr5": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr5.laser"
+     ]
+    },
+    "rl6": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll6.rot"
+     ],
+     "auto": false
+    },
+    "zl6": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll6.laser"
+     ]
+    },
+    "rr6": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr6.rot"
+     ],
+     "auto": false
+    },
+    "zr6": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr6.laser"
+     ]
+    },
+    "rl7": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll7.rot"
+     ],
+     "auto": false
+    },
+    "zl7": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll7.laser"
+     ]
+    },
+    "rr7": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr7.rot"
+     ],
+     "auto": false
+    },
+    "zr7": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr7.laser"
+     ]
+    },
+    "rl8": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll8.rot"
+     ],
+     "auto": false
+    },
+    "zl8": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll8.laser"
+     ]
+    },
+    "rr8": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr8.rot"
+     ],
+     "auto": false
+    },
+    "zr8": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr8.laser"
+     ]
+    },
+    "rl9": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll9.rot"
+     ],
+     "auto": false
+    },
+    "zl9": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll9.laser"
+     ]
+    },
+    "rr9": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr9.rot"
+     ],
+     "auto": false
+    },
+    "zr9": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr9.laser"
+     ]
+    },
+    "rl10": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll10.rot"
+     ],
+     "auto": false
+    },
+    "zl10": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll10.laser"
+     ]
+    },
+    "rr10": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr10.rot"
+     ],
+     "auto": false
+    },
+    "zr10": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr10.laser"
+     ]
+    },
+    "rl11": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll11.rot"
+     ],
+     "auto": false
+    },
+    "zl11": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll11.laser"
+     ]
+    },
+    "rr11": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr11.rot"
+     ],
+     "auto": false
+    },
+    "zr11": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr11.laser"
+     ]
+    },
+    "rl12": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll12.rot"
+     ],
+     "auto": false
+    },
+    "zl12": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll12.laser"
+     ]
+    },
+    "rr12": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr12.rot"
+     ],
+     "auto": false
+    },
+    "zr12": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr12.laser"
+     ]
+    },
+    "rl13": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll13.rot"
+     ],
+     "auto": false
+    },
+    "zl13": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll13.laser"
+     ]
+    },
+    "rr13": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr13.rot"
+     ],
+     "auto": false
+    },
+    "zr13": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr13.laser"
+     ]
+    },
+    "rl14": {
+     "part": "rotator",
+     "rot": 90,
+     "tags": [
+      "wll14.rot"
+     ],
+     "auto": false
+    },
+    "zl14": {
+     "part": "laser",
+     "rot": 90,
+     "tags": [
+      "wll14.laser"
+     ]
+    },
+    "rr14": {
+     "part": "rotator",
+     "rot": 270,
+     "tags": [
+      "wlr14.rot"
+     ],
+     "auto": false
+    },
+    "zr14": {
+     "part": "laser",
+     "rot": 270,
+     "tags": [
+      "wlr14.laser"
+     ]
+    }
+   }
+  },
   "cocoon": {
    "grid": [
     "A A A A A A A A A A A A A A A A A A A A A A A A A",

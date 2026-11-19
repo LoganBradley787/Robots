@@ -353,6 +353,40 @@ function bastion() {
   return f;
 }
 
+// The wall (round 7a, 2026-11-19, Logan: "land and build a big bank of reactors under layers of heavy armor, plus a
+// wall of 15 lasers that obliterates anything"): for an enemy whose armor is too thick to cut from the air. A base of
+// reactors and batteries in an armor skin, and on it a tower nine cells wide, 31 tall: two plates of armor outside,
+// reactors and batteries inside. Fifteen laser turrets stand out from each face of the tower, every other row, each
+// pointing straight out (a rotator with nothing above or below it, so it is free to swing), so whichever side the enemy
+// is on, fifteen beams reach it from a column 30 m tall: up to straight up and down to the ground.
+function wall() {
+  const f = new Form('wall');
+  f.tag = 'w';
+  const W = 14;
+  f.fill(-W, W, -4, 'F');
+  for (let y = -3; y <= 1; y++) {
+    for (let x = -W; x <= W; x++) f.put(x, y, Math.abs(x) >= W - 1 ? 'A' : (x + y) % 2 === 0 ? 'k' : 'Z');
+  }
+  f.fill(-W, W, 2, 'A');
+  f.heart();
+  const T = 33;
+  for (let y = 3; y <= T; y++) {
+    for (let x = -4; x <= 4; x++) f.put(x, y, Math.abs(x) >= 3 || y >= T - 1 ? 'A' : (x + y) % 2 === 0 ? 'k' : 'Z');
+  }
+  for (let i = 0; i < 15; i++) {
+    const y = 4 + 2 * i;
+    for (const s of [-1, 1]) {
+      const id = `${s < 0 ? 'l' : 'r'}${i}`;
+      const rot = s < 0 ? 90 : 270;
+      f.legend[`r${id}`] = { part: 'rotator', rot, tags: [`wl${id}.rot`], auto: false };
+      f.legend[`z${id}`] = { part: 'laser', rot, tags: [`wl${id}.laser`] };
+      f.put(5 * s, y, `r${id}`);
+      f.put(6 * s, y, `z${id}`);
+    }
+  }
+  return f;
+}
+
 // The cocoon: an armor box round the dart's cells, open at the bottom (the ground is its floor), held on by its
 // lowest cells beside the dart's keel. The next form grows inside it; then its roof is sold and it cracks open.
 function cocoon() {
@@ -406,7 +440,7 @@ function brick() {
   return { grid, stats: { parts, juice: Math.round(juice), mass: Math.round(mass) } };
 }
 
-const forms = [dart(), hunter(), tank(), carrier(), fortress(1), fortress(), bastion(), cocoon()];
+const forms = [dart(), hunter(), tank(), carrier(), fortress(1), fortress(), bastion(), wall(), cocoon()];
 
 /**
  * Where a module without a core sits from the core: module() anchors such a module on its first part in reading order

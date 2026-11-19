@@ -26,7 +26,6 @@
 //   low down by its lasers' sights, gets under the core and fires up through it (see `salvoWatch`, `huntSteer`).
 // - Everything goes by its own cells (`own()`, `module()`), so it works flipped.
 
-const dwell = param('dwell', 30, { min: 10, max: 600 }); // s a form stands before it may change for the fight
 const hurtShare = param('hurtShare', 0.55, { min: 0.1, max: 1 }); // a form under this share of its parts goes to the cocoon
 const quiet = param('quiet', 5, { min: 0, max: 60 }); // s a cell that lost a part waits before it is made again
 const reserve = param('reserve', 600, { min: 0, max: 10000 }); // juice kept in the tank for a cocoon, once it fights
@@ -37,7 +36,11 @@ const calm = param('calm', 20, { min: 0, max: 300 }); // s without heavy fire be
 const standShare = param('standShare', 0.85, { min: 0, max: 1 }); // changing form, its old cover stays till this share of the new one is there
 const hop = param('hop', 3, { min: 0, max: 60 }); // s the dart flies out of the brick, low, before it digs in as the fortress
 const trace = param('trace', 0, { min: 0, max: 30 }); // s between trace lines (where it is, its tilt, the enemy); 0 for none
-const giantMass = param('giantMass', 6000, { min: 0, max: 1e6 }); // kg: an enemy this heavy gets the bastion
+const giantMass = param('giantMass', 6000, { min: 0, max: 1e6 }); // kg: a flier this heavy now (not at its peak) gets the bastion
+const rise = param('rise', 10, { min: 2, max: 100 }); // m over the lowest it was seen at: the enemy flies
+const strafeGap = param('strafeGap', 90, { min: 30, max: 250 }); // m over a grounded enemy's top it strafes from
+const slow = param('slow', 60, { min: 15, max: 600 }); // s a plan may go without hurting the enemy before it pivots
+const retry = param('retry', 120, { min: 0, max: 900 }); // s before a plan that did not work is tried again
 const bastionHurt = param('bastionHurt', 0.35, { min: 0, max: 1 }); // the bastion goes to the cocoon only under this share
 const float = param('float', 800, { min: 0, max: 10000 }); // juice kept over `reserve` for mending; the rest heals the bastion's ballast
 const gunMove = param('gunMove', 10, { min: 1, max: 120 }); // s the enemy keeps to one side before the bastion's guns move to it
@@ -61,6 +64,7 @@ const FORMS = {
   fortress1: { air: false, next: 'fortress' },
   fortress: { air: false },
   bastion: { air: false },
+  wall: { air: false },
   cocoon: { air: false },
   hunter: { air: true, range: 200, above: 0, vmax: 60, lean: 0.45 },
 };
@@ -112,7 +116,6 @@ function enemy() {
     if (c.side !== 'enemy' || !c.core || c.mass < 30) continue;
     if (!best || c.mass > best.mass) best = c;
   }
-  if (best) state.bigFoe = Math.max(state.bigFoe ?? 0, best.mass);
   if (best) state.foe = { id: best.id, x: best.pos.x, y: best.pos.y, vx: best.vel.x, vy: best.vel.y, mass: best.mass, at: time, cx: best.center.x, cy: best.center.y };
   const f = state.foe;
   if (!f || time - f.at > 30) return null;
@@ -121,12 +124,87 @@ function enemy() {
   return { ...f, x: f.x + f.vx * dt0, y: f.y + f.vy * dt0, seen: time - f.at < 0.5 };
 }
 
+// --- reading the fight (round 7a): once a second, what the enemy is doing and how the plan is going
+
 /**
- * A giant (round 5, Logan: "when faced with a giant opponent ... make a BIG ASS base that cant be rammed"): an enemy
- * of `giantMass` kg or more seen this fight. Anvil is about 15 t; the fortress is 4 t and was shoved about for 90 s.
+ * One look a second. Keeps a minute of samples (the enemy's mass when seen, where it is, the parts this robot lost)
+ * and works out what the plans go by:
+ * - `seen`, `range`, `dy`; `mass`, what it weighed when last seen (round 5 kept its peak for good: a Morph's 783
+ *   part brick made every Morph build a bastion, even after it hatched into a 121 part dart);
+ * - `flies`: its core was `rise` m over the lowest it was seen at in the last 30 s, climbs, or is well off the ground;
+ *   `grounded`: seconds it has been down and still; `airborne`: seconds it has not;
+ * - `closing`, m/s; `rammer`: heavy (`giantMass`) while it flies, in the last 30 s (Anvil: 15 t, and it comes at it
+ *   jammed, unseen);
+ * - `lost20`: parts shot off this robot in 20 s; `on`: the share of its guns with the enemy in their sight or arc,
+ *   over 10 s; `seen60`: the share of the last minute it was seen.
  */
+function read(e) {
+  const F = (state.F ??= { samples: [], grounded: 0, airborne: 0, seenFor: 0 });
+  const me = self.pos;
+  const gy = groundY();
+  const seen = !!(e && e.seen);
+  let on = 0, guns = 0;
+  for (const p of liveParts().values()) {
+    if (p.type === 'laser') {
+      guns++;
+      if (p.out.sightSide === 3) on++;
+    } else if (p.type === 'cannon') {
+      guns++;
+      if (p.out.sightSide === 3 || (seen && p.out.sightSide !== 1 && state.can[(p.tags.find((t) => t.endsWith('.cannon')) ?? '').slice(0, -7)]?.outAt === undefined)) on++;
+    }
+  }
+  while (state.lossLog.length > 0 && state.lossLog[0] < time - 60) state.lossLog.shift();
+  const s = { t: time, seen, mass: seen ? e.mass : undefined, y: seen ? e.y : undefined, on: guns > 0 ? on / guns : 0 };
+  F.samples.push(s);
+  while (F.samples.length > 0 && F.samples[0].t < time - 60) F.samples.shift();
+  const last = F.samples.filter((q) => q.seen && q.t > time - 30).pop();
+  F.seen = seen;
+  F.mass = last ? last.mass : 0;
+  F.range = e ? Math.hypot(e.x - me.x, e.y - me.y) : Infinity;
+  F.dy = e ? e.y - me.y : 0;
+  F.speed = e ? Math.hypot(e.vx, e.vy) : 0;
+  F.closing = e && F.range > 1 ? -((e.x - me.x) * (e.vx - self.vel.x) + (e.y - me.y) * (e.vy - self.vel.y)) / F.range : 0;
+  const box = e && state.foeBox && state.foeBox.id === e.id ? state.foeBox : null;
+  const low = e ? e.y - (box ? box.low : 3) - gy : 0;
+  const ys = F.samples.filter((q) => q.seen && q.t > time - 30).map((q) => q.y);
+  const minY = ys.length > 0 ? Math.min(...ys) : Infinity;
+  // Anvil, seed 1: seen for its first 2.5 s, climbing 4 m/s, then dark in its jammer's bubble until it is upon it.
+  F.flies = seen && (e.y - minY > rise || low > 25 || e.vy > 2.5);
+  if (F.flies) state.flewAt = time;
+  const down = seen && low < 8 && Math.abs(e.vy) < 3;
+  F.grounded = down ? F.grounded + 1 : 0;
+  F.airborne = seen && !down ? F.airborne + 1 : seen ? 0 : F.airborne;
+  F.seenFor = seen ? F.seenFor + 1 : 0;
+  F.blind = e ? time - e.at : 99;
+  // Heavy and flying at once: a Morph's dart lifting off its brick is neither, nor its bastion that flew as a tank.
+  if (F.flies && F.mass >= giantMass) state.heavyFlewAt = time;
+  F.rammer = time - (state.heavyFlewAt ?? -99) < 30;
+  if (F.rammer) state.rammerAt = time;
+  F.lost20 = state.lossLog.filter((t) => t > time - 20).length;
+  F.on = onShare(10);
+  F.seen60 = F.samples.filter((q) => q.seen).length / Math.max(1, F.samples.length);
+}
+
+/** The share of its guns that had the enemy in their sight or arc, over the last `window` s. */
+function onShare(window) {
+  const list = state.F ? state.F.samples.filter((q) => q.t > time - window) : [];
+  return list.reduce((a, q) => a + q.on, 0) / Math.max(1, list.length);
+}
+
+/** The share of its mass the enemy lost in the last `window` s: the first and the last few seconds it was seen. */
+function drop(window) {
+  const F = state.F;
+  if (!F) return 0;
+  const seen = F.samples.filter((q) => q.seen && q.t > time - window - 1);
+  if (seen.length < 6 || seen[0].t > time - 0.7 * window) return 0;
+  const a = Math.max(...seen.slice(0, 3).map((q) => q.mass));
+  const b = Math.max(...seen.slice(-3).map((q) => q.mass));
+  return a > 0 ? (a - b) / a : 0;
+}
+
+/** A heavy flier (Anvil) was about lately: the bastion's reason to be. */
 function giant() {
-  return (state.bigFoe ?? 0) >= giantMass;
+  return time - (state.rammerAt ?? -999) < 90;
 }
 
 function groundY() {
@@ -254,6 +332,88 @@ function pods() {
   const out = [];
   for (let dx = -1; dx <= 2; dx++) out.push({ part: 'jammer', x: state.core.x + (state.flipped ? -dx : dx) * s, y: state.core.y + 3 * s, rot: state.up, tags: ['pod'], auto: false });
   return out;
+}
+
+// --- attachments (round 7a): quick answers grown on the tank for the moment and sold again, not changes of form
+
+/**
+ * The belly guns, while it strafes an enemy on the ground: four laser turrets and a cannon turret hanging under the
+ * tank's keel, pointing down (the tank's own guns reach no lower than level).
+ */
+function belly() {
+  const c = state.core;
+  const out = [];
+  [-16, -8, 8, 16].forEach((x, i) => {
+    out.push({ part: 'rotator', x: c.x + x, y: c.y - 5, rot: 180, tags: [`bz${i}.rot`], auto: false });
+    out.push({ part: 'laser', x: c.x + x, y: c.y - 6, rot: 180, tags: [`bz${i}.laser`] });
+  });
+  // A cannon hung by its heavy rotator: two cells wide, its barrel down to y -9.
+  out.push({ part: 'heavyrotator', x: c.x + 1, y: c.y - 5, rot: 180, tags: ['bzc.rot'], auto: false });
+  out.push({ part: 'cannon', x: c.x + 1, y: c.y - 6, rot: 180, tags: ['bzc.cannon'] });
+  return out;
+}
+
+/**
+ * A shield wall toward what is coming at the tank: out to its side (`shieldL`, `shieldR`), an arm of three frames
+ * off the top of its end wall and a wall of armor plates 17 tall, 24 m out (one plate thick: the lift holds a heavier
+ * one level only just); or over its roof (`shieldT`), a row of plates on two struts, clear of its turrets.
+ */
+function shieldSpecs(side) {
+  const c = state.core;
+  const out = [];
+  if (side === 'shieldT') {
+    for (const x of [-11, 11]) for (let y = 6; y <= 12; y++) out.push({ part: 'frame', x: c.x + x, y: c.y + y, rot: 0, tags: ['shield'] });
+    for (let x = -14; x <= 14; x++) out.push({ part: 'armorplate', x: c.x + x, y: c.y + 13, rot: 0, tags: ['shield'] });
+    return out;
+  }
+  const s = side === 'shieldR' ? 1 : -1;
+  for (let k = 21; k <= 23; k++) out.push({ part: 'frame', x: c.x + s * k, y: c.y + 4, rot: 0, tags: ['shield'] });
+  for (let y = -6; y <= 10; y++) out.push({ part: 'armorplate', x: c.x + s * 24, y: c.y + y, rot: 0, tags: ['shield'] });
+  return out;
+}
+
+/**
+ * Where the shield goes: toward two or more missiles within 500 m (or one within 250 m), or a heavy enemy coming to
+ * ram. It stays 6 s after the last of them, and moves only for a threat from another side.
+ */
+function shieldSide(e) {
+  const inb = state.inbound;
+  let src = null;
+  let why = '';
+  if (inb && time - inb.at < 0.6 && ((inb.n >= 2 && inb.d < 500) || inb.d < 250)) {
+    src = inb;
+    why = `${inb.n} missile${inb.n > 1 ? 's' : ''} coming, ${Math.round(inb.d)} m off`;
+  } else if (state.dodging && e && e.mass > 0.5 * self.mass) {
+    src = e;
+    why = `a ram coming (${(e.mass / 1000).toFixed(1)} t)`;
+  }
+  if (src) {
+    const rel = wrap(Math.atan2(src.y - self.pos.y, src.x - self.pos.x) - self.angle);
+    const side = Math.abs(rel) < 0.7 ? 'shieldR' : Math.abs(rel) > Math.PI - 0.7 ? 'shieldL' : rel > 0 ? 'shieldT' : Math.cos(rel) >= 0 ? 'shieldR' : 'shieldL';
+    if (side !== state.shield) state.shieldWhy = why;
+    state.shield = side;
+    state.shieldAt = time;
+  }
+  if (state.shield && time - state.shieldAt > 6) state.shield = undefined;
+  return state.shield;
+}
+
+const ADDS = { belly: 'belly guns', shieldL: 'shield wall (left)', shieldR: 'shield wall (right)', shieldT: 'shield roof' };
+
+/** What the tank grows on itself now, logged as it goes up and comes down. Only the tank, flying, the right way up. */
+function attachments(e) {
+  const want = [];
+  if (state.phase === 'fight' && state.form === 'tank' && state.flying && state.up === 0) {
+    if (state.plan === 'strafe') want.push('belly');
+    const side = shieldSide(e);
+    if (side) want.push(side);
+  }
+  const now = state.phase === 'fight' ? state.targets.slice(1) : [];
+  if (want.join() === now.join()) return;
+  for (const a of want) if (!now.includes(a)) log(`${ADDS[a]} up because ${a === 'belly' ? 'it strafes an enemy on the ground' : state.shieldWhy}`);
+  for (const a of now) if (!want.includes(a)) log(`${ADDS[a]} down: ${a === 'belly' ? 'no longer strafing' : 'the threat is past'}`);
+  state.targets = [state.form, ...want];
+  state.replan = true;
 }
 
 /**
@@ -440,22 +600,26 @@ function plan() {
   const want = [];
   const have = new Set();
   const conflict = new Set();
+  const totals = {};
   let total = 0;
   for (const name of state.targets) {
     let list;
-    if (name === 'gunports' || name === 'pods') {
+    const specs = name === 'gunports' ? gunports() : name === 'pods' ? pods() : name === 'belly' ? belly() : name.startsWith('shield') ? shieldSpecs(name) : null;
+    if (specs) {
       const at = liveAt();
-      list = (name === 'pods' ? pods() : gunports()).map((e) => {
+      list = specs.map((e) => {
         const id = at.get(`${e.part}@${e.x},${e.y}/${e.rot}`);
         return id !== undefined ? { ...e, taken: id } : e;
       });
     } else list = moduleList(name, placeOf(name));
     if (!list) return null;
     if (name === 'bastion') list = bastionSlots(list);
-    // The hunter's cannons are what it is for: they stay cannons under fire.
-    const ls = name === 'hunter' ? { list, conflict: [] } : laserSlots(list);
+    // The hunter's cannons are what it is for: they stay cannons under fire. What is grown on the tank for the
+    // moment is grown as it is.
+    const ls = name === 'hunter' || (specs && name !== 'gunports') ? { list, conflict: [] } : laserSlots(list);
     list = ls.list;
     for (const id of ls.conflict) if (liveParts().has(id)) conflict.add(id);
+    totals[name] = list.length;
     for (const e of list) {
       total++;
       if (e.taken !== undefined) {
@@ -473,7 +637,12 @@ function plan() {
   const keep = new Set(state.keep);
   const extra = [];
   for (const id of liveParts().keys()) if (!have.has(id) && !keep.has(id)) extra.push(id);
-  return { want, have, conflict, extra, total, key: planKey() };
+  return { want, have, conflict, extra, total, totals, key: planKey() };
+}
+
+/** How many parts the form itself has in a plan, without what is grown on it. */
+function formTotal(p) {
+  return p.totals[state.form] ?? p.total;
 }
 
 /** The order to sell the extra parts in, for this phase. */
@@ -557,6 +726,7 @@ function watchParts() {
     else if (i) {
       state.quietAt[key(i.x, i.y)] = time;
       state.lossT.push(time);
+      state.lossLog.push(time);
       state.lostHere++;
       if (state.shellSet.has(id)) state.shellLost++;
     }
@@ -824,36 +994,102 @@ function goPhase(phase, form, why) {
   state.form = form;
 }
 
+// --- the plans (round 7a, Logan: "pick the best form for the situation, and hold it as long as it is best")
+
 /**
- * The form to be next, from the fight. The fortress is the one that wins (round 1: its cannons chipped Anvil-r down
- * from under it), so a flying enemy gets it whenever the tank can pay; a close enemy on the ground meets the tank's
- * cannons; the carrier's missiles do little to a titan, so it is grown once in a fight at most, for an enemy far off;
- * short of juice, the dart (it costs least); a fortress that stood its time flies off again as the dart.
+ * What it is doing, not only what shape it is. Each plan has a form and a way of flying it:
+ * - `chase`, the default: the tank (the dart when it cannot pay for one), after the enemy in the air, off it by the
+ *   tank's range and a little over it.
+ * - `strafe`: the enemy is on the ground: the tank over it, laser turrets and a cannon grown under its keel (`belly`).
+ * - `bastion` (round 5): a heavy flier is about (Anvil rams): a base it cannot shove.
+ * - `fortress`: out-gunned in the air by a flier, or held on the ground under one: the stepped pyramid, guns up.
+ * - `wall`: chasing or strafing has not hurt it in `slow` s and it keeps to the ground or is slow: down, short of it,
+ *   a tower of reactors under armor with fifteen lasers down each face.
+ * - `hunt` (round 6): salvos from an enemy it cannot see (set by `salvoWatch`).
+ * A plan holds until a trigger fires (a heavy flier, out-gunned, the enemy landing or lifting, lost for long) or it
+ * has not hurt the enemy in `slow` s; one that did not work waits `retry` s before it is tried again.
  */
-function nextForm(e) {
-  const d = e ? Math.hypot(e.x - self.pos.x, e.y - self.pos.y) : 1e9;
-  // A landing that failed lately (shoved along by a rammer): no ground form for a while.
-  const flies = e && e.y - groundY() > 25 && !(time < (state.noLand ?? -1));
+function choose() {
+  const F = state.F;
+  const cur = state.plan;
+  const held = time - (state.planAt ?? 0);
   const juice = tank() ?? 0;
-  if (juice < 1500) return 'dart';
-  // Round 5: against a giant, the bastion, and it stays the bastion.
-  if (giant() && (juice > 3500 || state.form === 'bastion') && !(time < (state.noLand ?? -1))) return 'bastion';
-  if (isFort(state.form) || state.form === 'cocoon') return 'dart';
-  // Round 3: the dart goes to the fortress (the tank, grown in the air with a rammer after it for a minute and more,
-  // did little and was rammed out of the arena twice), unless it just came from one: then the tank, so the forms take
-  // turns.
-  if (juice > 2500 && !(state.form === 'dart' && isFort(state.prevForm)) && !(time < (state.noLand ?? -1))) return 'fortress1';
-  if (state.form === 'dart' && d < 500) return 'tank';
-  if (flies && juice > 2500) return 'fortress1';
-  if (state.form !== 'carrier' && !state.been.carrier && d > 400) return 'carrier';
-  if (state.form === 'tank') return 'dart';
-  return 'tank';
+  const failed = (p) => time - (state.failed[p] ?? -1e9) < retry;
+  const tons = `${(F.mass / 1000).toFixed(1)} t`;
+  const pct = (x) => `${Math.round(Math.max(0, x) * 100)}%`;
+  if (F.rammer && cur !== 'bastion' && cur !== 'hunt' && (juice > 3500 || !cur)) return ['bastion', `it is ${tons} and flies, ${Math.round(F.range)} m off: a base it cannot shove`];
+  if (!cur) {
+    if (F.grounded >= 2) return ['strafe', `it sits on the ground ${Math.round(F.range)} m off: over it, guns under the keel`];
+    return ['chase', 'out of the brick: after it in the air'];
+  }
+  if (cur === 'hunt') return [cur];
+  if (cur === 'bastion') {
+    if (giant()) return [cur];
+    return ['chase', `no heavy flier for 90 s (the enemy is ${tons} now): up after it`];
+  }
+  if ((cur === 'fortress' || cur === 'wall') && F.blind > 25 && time - (state.lastHit ?? -99) > 15) return ['chase', `not seen for ${Math.round(F.blind)} s: off to look for it`];
+  if (cur === 'chase' || cur === 'strafe') {
+    // Out-gunned: being shot up by a flier while its own guns are seldom on it (an enemy that mends itself loses no
+    // mass, so what its guns get onto is the measure of what it gives back).
+    if (held > 20 && time - (state.flewAt ?? -99) < 10 && F.lost20 >= 15 && onShare(20) < 0.2 && juice > 2500 && !failed('fortress')) {
+      state.failed[cur] = time;
+      return ['fortress', `out-gunned in the air: ${F.lost20} parts lost in 20 s, its guns on the enemy ${pct(onShare(20))} of the time: down to the fortress, guns up`];
+    }
+    if (held > slow && F.seen60 > 0.6 && (F.grounded > 10 || F.speed < 10) && drop(slow) < 0.08 && juice > 4500 && !failed('wall')) {
+      state.failed[cur] = time;
+      return ['wall', `${Math.round(held)} s ${cur === 'strafe' ? 'over it' : 'after it'} took ${pct(drop(slow))} off it: down to a wall of lasers`];
+    }
+  }
+  if (cur === 'chase' && F.grounded >= 3 && !failed('strafe')) return ['strafe', `it is on the ground, ${Math.round(F.range)} m off: over it, guns under the keel`];
+  if (cur === 'strafe' && F.airborne >= 4) return ['chase', 'it is off the ground'];
+  if (cur === 'wall' || cur === 'fortress') {
+    if (held > 30 && F.seen60 > 0.3 && onShare(30) < 0.1) {
+      state.failed[cur] = time;
+      return ['chase', `the ${cur}'s guns have had it in their sights ${pct(onShare(30))} of 30 s: up after it`];
+    }
+    if (cur === 'wall' && F.seen && F.range < 380) state.nearAt = time;
+    if (cur === 'wall' && held > 30 && time - (state.nearAt ?? 0) > 20) return ['chase', `it keeps out of the wall's reach (${Math.round(F.range)} m): up after it`];
+    if (cur === 'fortress' && held > 45 && time - (state.flewAt ?? -99) > 30) return ['chase', 'it no longer flies: up after it'];
+  }
+  return [cur];
 }
 
-/** How long a form stands before it may change for the fight: the fortress three times as long, the dart a third. */
-function dwellOf(form) {
-  if (form === 'dart' && state.hop) return hop;
-  return isFort(form) ? 3 * dwell : form === 'dart' ? dwell / 3 : dwell;
+/** One line for each change of plan, logged whatever `verbose` is (Logan watches these in the app). */
+function setPlan(next, why) {
+  log(`plan: ${next} because ${why} (t=${time.toFixed(0)}, ${state.form}, tank ${Math.round(tank() ?? 0)})`);
+  state.plan = next;
+  state.planAt = time;
+  state.plans++;
+}
+
+/** Once a second after the crack: read the fight and choose. */
+function decide(e) {
+  read(e);
+  if (state.phase === 'open' || state.phase === 'crack' || state.plan === undefined) return;
+  const [next, why] = choose();
+  if (next !== state.plan) setPlan(next, why);
+}
+
+/** The form a plan flies or stands as. */
+function formFor(plan) {
+  if (plan === 'bastion' || plan === 'wall') return plan;
+  if (plan === 'fortress') return state.form === 'fortress' ? 'fortress' : 'fortress1';
+  if (plan === 'hunt') return 'hunter';
+  // The tank costs about 1700 juice: short of that, the dart (it costs least).
+  return state.form === 'tank' || (tank() ?? 0) > 1300 ? 'tank' : 'dart';
+}
+
+/** Changes form: in the air to an air form, on the ground to anything, landing first for a ground form. */
+function become(next, why) {
+  const air = FORMS[state.form]?.air === true;
+  if (FORMS[next].air || !air || !state.flying) {
+    goPhase('morph', next, why);
+    setTargets([next], []);
+  } else {
+    const cur = state.form;
+    goPhase('land', next, why);
+    setTargets([cur], []);
+  }
 }
 
 /** The fortress or its first tier. */
@@ -977,15 +1213,19 @@ function brain(e) {
         goPhase('fight', state.form, 'out');
         setTargets([state.form], []);
         state.been[state.form] = true;
-        // With the juice for it, a short low hop out of the brick and down again as the fortress, grown before the
-        // enemy gets there (2026-11-18: a dart that flew about for 10 s first was caught landing).
-        state.hop = (tank() ?? 0) > 2500;
+        if (!state.F) read(e);
+        const [first, why] = choose();
+        setPlan(first, why);
+        // For a ground plan, a short low hop out of the brick and down again, grown before the enemy gets there
+        // (2026-11-18: a dart that flew about for 10 s first was caught landing).
+        state.hop = !FORMS[formFor(first)].air && (tank() ?? 0) > 2500;
       }
       break;
     }
     case 'fight': {
       const p = current();
-      const share = state.formShareKey === planKey() ? state.formShare : 1;
+      // Hurt counts on the form's own parts (a shield being grown is not missing armor).
+      const share = p ? 1 - p.want.filter((w) => w.mod === state.form).length / Math.max(1, formTotal(p)) : 1;
       // Round 6: hunting, it is the hunter and nothing else (a new dart out of the cocoon grows its cannons again).
       // Hurt, it grows its lost parts again where it is: a cocoon has no pods, and seen it was shot down.
       if (state.hunt) {
@@ -996,8 +1236,8 @@ function brain(e) {
         break;
       }
       // A tier done: once it has fought a while, the next grows on it.
-      const nextTier = state.form === 'fortress1' && giant() ? 'bastion' : FORMS[state.form]?.next;
-      if (nextTier && t > pause) {
+      const nextTier = state.form === 'fortress1' && state.plan === 'bastion' ? 'bastion' : FORMS[state.form]?.next;
+      if (nextTier && t > pause && formFor(state.plan) !== 'tank' && formFor(state.plan) !== 'dart') {
         goPhase('morph', nextTier, `the ${state.form} rises`);
         setTargets([nextTier], []);
         break;
@@ -1013,50 +1253,52 @@ function brain(e) {
         }
         break;
       }
-      // Held on the ground under a flying enemy: it digs in as the fortress where it is, guns up at it.
+      // Held on the ground under a flying enemy: it digs in where it is, guns up at it.
       if (air && state.heldAt !== undefined && time - state.heldAt > pause && (tank() ?? 0) > 2500 && e && e.y - groundY() > 25) {
-        const dig = giant() && (tank() ?? 0) > 3500 ? 'bastion' : 'fortress1';
+        if (state.plan !== 'bastion' && state.plan !== 'fortress') setPlan('fortress', 'held on the ground under it: it digs in, guns up');
+        const dig = formFor(state.plan);
         goPhase('morph', dig, 'the enemy is over it: it digs in');
         setTargets([dig], []);
         state.heldAt = undefined;
         break;
       }
-      // A ground form that has not seen the enemy for a while flies off to look for it. Not while it is being hit: a
-      // jammed enemy shooting from out of sight is right there (2026-11-18: the fortress flew off as a dart under fire
-      // from an Anvil-rw it could not see, and was shot down).
-      const blind = !air && t > 10 && (!state.foe || time - state.foe.at > 25) && time - (state.lastHit ?? -99) > 15;
-      // Held on the ground under the enemy, it waits to dig in rather than change form there.
-      if (state.heldAt !== undefined) break;
-      // Not with the enemy close: a form that is fighting it out stays as it is (2026-11-18: the fortress turned into a
-      // dart with the enemy 41 m off). Hurt, it still goes to the cocoon (above).
-      const close = e && e.seen && Math.hypot(e.x - self.pos.x, e.y - self.pos.y) < 300;
-      // The bastion stays while the giant is about: only a long blind spell sends it looking.
-      if (state.form === 'bastion' && !(blind && time - (state.foe?.at ?? -99) > 60)) break;
-      if ((blind || (t > dwellOf(state.form) && (!close || state.hop))) && p && p.want.length < Math.max(5, 0.1 * p.total)) {
-        // Looking for a jammed enemy that went off to mend: as the armored tank when the tank can pay (the dart it
-        // searched as was shot down when it found it, 2026-11-18).
-        const next = blind ? ((tank() ?? 0) > 2500 ? 'tank' : 'dart') : nextForm(e);
-        if (next === state.form) break;
-        if (FORMS[next].air && air) {
-          goPhase('morph', next, `from the ${state.form}`);
-          setTargets([next], []);
-        } else if (FORMS[next].air) {
-          goPhase('morph', next, `from the ${state.form}, on the ground`);
-          setTargets([next], []);
-        } else {
-          const cur = state.form;
-          goPhase('land', next, `from the ${state.form}`);
-          setTargets([cur], []);
+      if (state.heldAt !== undefined || (state.hop && t < hop)) break;
+      // The plan's form (the fortress's tiers count as one).
+      const want = formFor(state.plan);
+      const same = want === state.form || (want === 'fortress1' && state.form === 'fortress');
+      // Off the ground under fire, the new form grows out of cover it sells: it waits till the shooting stops, 30 s
+      // at most (2026-11-19: a fortress turning into the tank 415 m from another Morph's fortress was shot through).
+      if (!same && FORMS[want].air && !air && time - (state.lastHit ?? -99) < 4 && time - state.planAt < 30) {
+        if (time - (state.waitSaid ?? -99) > 15) {
+          say(`waits to take off as the ${want}: under fire`);
+          state.waitSaid = time;
         }
+        break;
       }
+      if (!same) become(want, `${state.plan}: from the ${state.form}`);
       break;
     }
     case 'land': {
+      // The plan changed on the way down: an air form flies on, another ground form lands instead.
+      const want = state.form === 'cocoon' ? 'cocoon' : formFor(state.plan);
+      if (want !== state.form && !state.hunt) {
+        if (FORMS[want].air) {
+          const cur = state.targets[0];
+          goPhase('fight', cur, `${state.plan}: landing called off`);
+          setTargets([cur], []);
+          break;
+        }
+        goPhase('land', want, `${state.plan}: lands as the ${want} instead`);
+      }
       // Shoved about too long to land (a rammer pushing it along): it fights on as it is and tries the next form later.
       if (!landed() && t > 40) {
         const cur = state.targets[0];
         say(`could not land in 40 s: fights on as the ${cur}`);
         state.noLand = time + 90;
+        if (state.plan === 'wall' || state.plan === 'fortress') {
+          state.failed[state.plan] = time;
+          setPlan('chase', `the ${state.plan} could not land in 40 s`);
+        }
         goPhase('fight', cur, 'landing given up');
         setTargets([cur], []);
         break;
@@ -1073,6 +1315,13 @@ function brain(e) {
       break;
     }
     case 'morph': {
+      // The plan changed while it grows: on to the plan's form from here.
+      const want = formFor(state.plan);
+      const tier = (want === 'fortress1' && state.form === 'fortress') || (state.plan === 'bastion' && state.form === 'fortress1');
+      if (!state.hunt && want !== state.form && !tier) {
+        become(want, `${state.plan}: from a half grown ${state.form}`);
+        break;
+      }
       const p = current();
       if (p && settled(p, p.want.length)) {
         goPhase('fight', state.form, 'grown');
@@ -1262,7 +1511,14 @@ function steer(e) {
   // Landing with the enemy within ram reach ends in being shoved along or slammed into the ground (round 2, seed 2):
   // it flies and dodges as the form it still is until the enemy is off, then goes down.
   const box = state.foeBox ?? { halfW: 40 };
-  const rammable = e && e.seen && Math.hypot(e.x - me.x, e.y - me.y) < box.halfW + myHalfW() + 60;
+  let rammable = e && e.seen && Math.hypot(e.x - me.x, e.y - me.y) < box.halfW + myHalfW() + 60;
+  // The wall goes down 120 m off the side of an enemy on the ground, in its lasers' reach (300 m) and out of a ram's.
+  if (state.phase === 'land' && state.form === 'wall' && e) {
+    const side = Math.sign(me.x - e.x) || 1;
+    const spot = clamp(e.x + side * (box.halfW + myHalfW() + 100), -lim + 60, lim - 60);
+    if (Math.abs(me.x - spot) > 30) return fly(spot, Math.max(me.y, gy + 40, e.y + 30), 30, 0.25);
+    rammable = rammable && state.F.closing > 3;
+  }
   if (state.phase === 'land' && !rammable) {
     const side = e ? Math.sign(me.x - e.x) || 1 : 1;
     const h = clearance();
@@ -1289,6 +1545,11 @@ function steer(e) {
   const range = state.phase === 'morph' ? 600 : f.range;
   let tx = e.x + side * range;
   let ty = Math.max(e.y + f.above, gy + 50);
+  // Strafing (round 7a): over the enemy on the ground and a little to the side, its belly guns pointing down at it.
+  if (state.plan === 'strafe' && state.form === 'tank' && state.phase === 'fight') {
+    tx = e.x + side * 20;
+    ty = e.y + (box.top ?? 20) + strafeGap;
+  }
   // A ram coming: where it passes closest in the next 3 s.
   const rx = me.x - e.x;
   const ry = me.y - e.y;
@@ -1370,6 +1631,8 @@ function search(f) {
 function salvoWatch(e) {
   let n = 0;
   let gx = 0;
+  let gy = 0;
+  let dmin = Infinity;
   for (const c of contacts) {
     if (c.side !== 'enemy' || !c.core || c.mass >= 30) continue;
     const rx = c.pos.x - self.pos.x;
@@ -1378,11 +1641,15 @@ function salvoWatch(e) {
     if (-((c.vel.x - self.vel.x) * rx + (c.vel.y - self.vel.y) * ry) / d < 20) continue;
     n++;
     gx += c.pos.x;
+    gy += c.pos.y;
+    dmin = Math.min(dmin, d);
     if (state.salvoSeen[c.id] === undefined) {
       state.salvoSeen[c.id] = time;
       state.salvoPts.push({ x: c.pos.x - c.vel.x * 2.5, y: c.pos.y - c.vel.y * 2.5, at: time });
     }
   }
+  // Round 7a: what is coming at it, for the shield wall (two or more within 500 m, or one within 250 m).
+  if (n > 0) state.inbound = { n, x: gx / n, y: gy / n, d: dmin, at: time };
   if (n < 3 || !huntOn || state.hunt || (e && e.seen)) return;
   if (state.phase !== 'fight' && state.phase !== 'land' && state.phase !== 'morph') return;
   // Where they came from: the first few seen of this salvo (the later ones were let go further along).
@@ -1395,7 +1662,8 @@ function salvoWatch(e) {
   // Landing, it is still the form it lands from.
   const now = state.phase === 'land' ? state.targets[0] : state.form;
   const as = now === 'dart' && state.flying ? 'dart' : 'hunter';
-  goPhase('morph', as, `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}): it hides in its own jammer's bubble and hunts`);
+  setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}): it hides in its own jammer's bubble and hunts`);
+  goPhase('morph', as, 'hunting');
   setTargets(as === 'dart' ? ['dart', 'pods'] : ['hunter'], []);
 }
 
@@ -1801,6 +2069,10 @@ function setup() {
   state.lit = new Set();
   state.salvoSeen = {};
   state.salvoPts = [];
+  state.lossLog = [];
+  state.failed = {};
+  state.adds = [];
+  state.plans = 0;
 }
 
 function tick() {
@@ -1823,6 +2095,8 @@ function tick() {
   guardHeart();
   guardAll();
   runJobs();
+  if (frame % 60 === 42) decide(e);
+  if (frame % 15 === 4) attachments(e);
   if (frame % 15 === 0) brain(e);
   if (frame % 15 === 7) gunSides(e);
   anchors();
