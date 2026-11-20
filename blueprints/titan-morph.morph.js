@@ -1130,7 +1130,7 @@ function choose() {
   // the hunter grows out of the tank's armor (Woodpecker-r: shed in a salvo of 36, dead 3 s later).
   const b = state.base;
   const quiet = time - (state.inbound?.at ?? -99) > 3;
-  if ((cur === 'chase' || cur === 'strafe') && b && b.sure && !F.seen && F.seen60 < 0.3 && quiet && time - (state.salvoAt ?? -1e9) < 120 && huntOn) {
+  if ((cur === 'chase' || cur === 'strafe') && b && b.sure && quiet && time - (state.salvoAt ?? -1e9) < 120 && huntOn) {
     state.hunt = { at: time, est: { x: b.x, y: b.y }, fromX: self.pos.x, dir: 1, evadeUntil: time, sweep: 1, along: 1 };
     return ['hunt', `a base at x ${Math.round(b.x)} that sends salvos: the hunter shells it from out of its reach`];
   }
@@ -1975,7 +1975,8 @@ function salvoWatch(e) {
   }
   // Round 7a: what is coming at it, for the shield wall (two or more within 500 m, or one within 250 m).
   if (n > 0) state.inbound = { n, x: gx / n, y: gy / n, d: dmin, at: time };
-  if (n >= 3) state.salvoAt = time;
+  // A salvo from a launcher it cannot see (one in plain sight is fought where it is).
+  if (n >= 3 && !(e && e.seen)) state.salvoAt = time;
   if (n < 3 || !huntOn || state.hunt || (e && e.seen)) return;
   // A hunt that ended in the last 15 s is not begun again (the tank's shield and lasers take this salvo). After that a
   // salvo sends it hunting again (2026-11-20, Hive-rw: the chase after a hunt that found nothing was shot down by the
