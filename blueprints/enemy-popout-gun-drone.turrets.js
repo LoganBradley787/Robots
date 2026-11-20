@@ -47,7 +47,7 @@ const lossOpen = param('lossOpen', 0, { min: 0, max: 1 }); // 1: the doors also 
 const slide = param('slide', 1, { min: 0, max: 10 }); // s the plates need to clear the barrels before hidden guns start
 const tight = param('tight', 0.012, { min: 0.001, max: 0.5 }); // radians: on target at the least this close
 const shake = param('shake', 0, { min: 0, max: 5 }); // ticks of its robot's turn added to the on-target window (the missilenator 1; the walker hit less with it)
-const huge = param('huge', 600, { min: 10, max: 100000 }); // parts: a robot bigger than this is weighed only near its closest part
+const huge = param('huge', 150, { min: 10, max: 100000 }); // parts: a robot bigger than this is weighed only near its closest part
 const band = param('band', 4, { min: 0.5, max: 50 }); // m behind a huge robot's closest part that are weighed
 const most = param('most', 150, { min: 10, max: 2000 }); // parts of a huge robot weighed at most
 // What breaking each kind of part is worth: disarm it, blow it up, kill or blind it, then ground it.

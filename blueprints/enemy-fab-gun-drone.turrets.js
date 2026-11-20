@@ -37,7 +37,7 @@ const damage = param('damage', 5, { min: 0.1, max: 1000 }); // a shell's damage 
 const size = param('size', 1, { min: 0.1, max: 10 }); // m off the aim point that still counts as on target
 const tight = param('tight', 0.012, { min: 0.001, max: 0.5 }); // radians: on target at the least this close
 const shake = param('shake', 0, { min: 0, max: 5 }); // ticks of its robot's turn added to the on-target window (the missilenator 1; the walker hit less with it)
-const huge = param('huge', 600, { min: 10, max: 100000 }); // parts: a robot bigger than this is weighed only near its closest part
+const huge = param('huge', 150, { min: 10, max: 100000 }); // parts: a robot bigger than this is weighed only near its closest part
 const band = param('band', 4, { min: 0.5, max: 50 }); // m behind a huge robot's closest part that are weighed
 const most = param('most', 150, { min: 10, max: 2000 }); // parts of a huge robot weighed at most
 // What breaking each kind of part is worth: disarm it, blow it up, kill or blind it, then ground it.

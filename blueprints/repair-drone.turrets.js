@@ -28,7 +28,7 @@ const closing = param('closing', 5, { min: 0, max: 500 }); // m/s: a light robot
 const repick = param('repick', 0.3, { min: 0, max: 5 }); // s between choosing which part to aim at
 const clear = param('clear', 10, { min: 0, max: 50 }); // m: a friend's center this close to the line holds fire
 const reserve = param('reserve', 0.3, { min: 0, max: 1 }); // share of the robot's energy it never burns into
-const huge = param('huge', 600, { min: 10, max: 100000 }); // parts: a robot bigger than this is weighed only near its closest part
+const huge = param('huge', 150, { min: 10, max: 100000 }); // parts: a robot bigger than this is weighed only near its closest part
 const band = param('band', 4, { min: 0.5, max: 50 }); // m behind a huge robot's closest part that are weighed
 const most = param('most', 150, { min: 10, max: 2000 }); // parts of a huge robot weighed at most
 // What burning each kind of part is worth: disarm it, blow it up, kill or blind it, then ground it.

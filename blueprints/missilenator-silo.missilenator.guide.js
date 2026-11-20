@@ -53,7 +53,7 @@ const columnRate = param('columnRate', 0, { min: 0, max: 60 }); // most a column
 const aimMiddle = param('aimMiddle', 0, { min: 0, max: 1 }); // 1: aims at the middle of the robot's parts, not its core
 const aimLift = param('aimLift', 0, { min: 0, max: 20 }); // m: and never lower than this over its lowest part, on the ground
 const aimGround = param('aimGround', 2, { min: 0, max: 20 }); // m: a robot whose lowest part is under this is on the ground
-const huge = param('huge', 600, { min: 10, max: 100000 }); // parts: a robot bigger than this is never scanned whole
+const huge = param('huge', 150, { min: 10, max: 100000 }); // parts: a robot bigger than this is never scanned whole
 const boosterPush = param('boosterPush', 400, { min: 1, max: 5000 }); // N, one booster's full push (the booster part)
 const SIGHT_ENEMY = 3; // a gun's sightSide when an enemy is on its line
 

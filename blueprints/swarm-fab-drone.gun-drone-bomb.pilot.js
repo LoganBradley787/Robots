@@ -57,7 +57,7 @@ const tight = param('tight', 0.012, { min: 0.001, max: 0.5 }); // radians: on ta
 const hold = param('hold', 0.6, { min: 0, max: 10 }); // s a friend blocks the sight before it takes the next row
 const rows = param('rows', 3, { min: 0.5, max: 10 }); // m between the rows it takes over the target's height
 const vgain = param('vgain', 2, { min: 0.1, max: 10 }); // m/s of climb per meter its barrel line is off the aim point
-const huge = param('huge', 600, { min: 10, max: 100000 }); // parts: a robot bigger than this is never scanned whole
+const huge = param('huge', 150, { min: 10, max: 100000 }); // parts: a robot bigger than this is never scanned whole
 const most = param('most', 150, { min: 10, max: 2000 }); // parts of a huge robot nearest the gun it picks from
 
 const g = 9.81;

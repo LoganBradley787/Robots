@@ -48,7 +48,7 @@ const clearDist = param('clearDist', 15, { min: 0, max: 50 }); // m it climbs st
 const space = param('space', 7, { min: 0, max: 30 }); // m it keeps from friendly robots (other drone bombs in a swarm), so one blast does not set off the rest
 const spread = param('spread', 12, { min: 0, max: 40 }); // m/s it steers away from a friend right next to it (less further out)
 const minMass = param('minMass', 10, { min: 0, max: 1000 }); // kg: lighter robots (missiles) are not worth chasing
-const huge = param('huge', 600, { min: 10, max: 100000 }); // parts: a robot bigger than this is never scanned whole
+const huge = param('huge', 150, { min: 10, max: 100000 }); // parts: a robot bigger than this is never scanned whole
 const most = param('most', 100, { min: 10, max: 2000 }); // parts of a huge robot nearest it that it asks for
 
 function setup() {
