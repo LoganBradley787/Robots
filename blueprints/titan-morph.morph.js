@@ -1794,8 +1794,10 @@ function steer(e) {
   if (state.plan === 'strafe' && state.form === 'tank' && state.phase === 'fight') {
     tx = e.x + side * 20;
     ty = e.y + (box.top ?? 20) + strafeGap;
-    // Veiled, high: gun sights are not sensors and see through a jam (Juggernaut's deck guns, 108 m up, see 100 m).
-    if (state.targets.includes('veil')) ty = Math.max(ty, e.y + 200);
+    // Veiled: past 150 m of its radar (by its core), and out of its guns' sights over its top, belly guns and a tilt
+    // included (a sight is not a sensor and sees through a jam: Juggernaut's deck guns, 108 m up, see 100 m; with its
+    // pole cut its top is the deck).
+    if (state.targets.includes('veil')) ty = Math.max(ty, e.y + 165, e.y + (box.top ?? 20) + 120);
   }
   // A ram coming: where it passes closest in the next 3 s.
   const rx = me.x - e.x;
