@@ -62,7 +62,6 @@ const huntLow = param('huntLow', 40, { min: 10, max: 200 }); // m over the groun
 const huntGap = param('huntGap', 90, { min: 30, max: 140 }); // m under the enemy's core it holds (its radar sees 150 m into a bubble)
 const podEvery = param('podEvery', 4.5, { min: 1, max: 5 }); // s between its jammer pods while it hunts (a pod jams 5 s)
 const tankHunt = param('tankHunt', 1, { min: 0, max: 1 }); // 1: a salvo met in the tank is hidden from and hunted in the tank
-const tankJuice = param('tankJuice', 2500, { min: 0, max: 10000 }); // juice in the tank under which the tank's hunt slims to the hunter
 
 const G = 9.81;
 // Seconds a job to make each part takes (its def's build time, times 3).
@@ -1437,21 +1436,9 @@ function brain(e) {
           break;
         }
         // Hunting in the tank (2026-11-20, Hive-rw: the dart it slimmed to was shot to 7% of its core 10 s later): its
-        // armor and roof guns while it can pay for them. Short of juice or badly hurt, it slims to the hunter, but only
-        // once nothing has come at it for a while: slimming under fire is what got the dart shot.
-        if (h.tank && state.form === 'tank') {
-          const juice = tank() ?? 0;
-          const calmNow = time - (state.inbound?.at ?? -99) > 6 && time - (state.lastHit ?? -99) > 3;
-          if ((juice < tankJuice || share < hurtShare) && calmNow) {
-            h.tank = false;
-            h.fromX = self.pos.x;
-            h.evadeUntil = time + 8;
-            say(`the tank's hunt is over (tank ${Math.round(juice)}, ${Math.round(share * 100)}% of the tank left): slims down to the hunter`);
-            goPhase('morph', 'dart', 'hunting');
-            setTargets(['dart', 'pods'], []);
-          }
-          break;
-        }
+        // armor and roof guns, for good. A stream has no lull for the dart escape: slimmed to the hunter at 315 s when its
+        // juice ran low, against Bastion-r's stream, the hunter was shot down in 45 s (the tank had a draw).
+        if (h.tank && state.form === 'tank') break;
         if (state.form !== 'hunter' && !(state.form === 'dart' && time < state.hunt.evadeUntil)) {
           goPhase('morph', 'hunter', `hunting: from the ${state.form}${air ? '' : ', on the ground'}`);
           setTargets(['hunter'], []);
