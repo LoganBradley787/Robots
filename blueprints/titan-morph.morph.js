@@ -2176,7 +2176,10 @@ function pilot(e) {
   // Never off the ground with the enemy over it or coming over: it waits where it is, guns up, till the sky is clear.
   // (Not only right on the ground: a brick rolled onto its roof holds its new dart 16 m up.)
   // Once up, the steering keeps it out from under (steer).
-  if (flying && !state.flying && overhead(e, 60, 4)) {
+  // Not for an enemy sitting still on the ground beside it (round 7b, Palisade-rw: the tank grew again on the ground 29 m
+  // from the keep's 33 part stub, read it as over it, and sat there 470 s with its roof guns unable to bear on it).
+  const sits = state.F && state.F.grounded >= 3 && e && e.y - groundY() < 25;
+  if (flying && !state.flying && overhead(e, 60, 4) && !sits) {
     flying = false;
     state.heldAt ??= time;
     if (time - (state.holdSaid ?? -99) > 10) {
