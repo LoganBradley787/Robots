@@ -1099,7 +1099,9 @@ function choose() {
     // Found and brought down (2026-11-20, Hive-rw: its lift burned from under, it sat on the ground 30 m from the
     // hunter, and both idled for 60 s): no longer hidden from it, so the hunt is over and the ground plans take it on.
     const h = state.hunt;
-    if (h && !h.ride && h.bow !== undefined && F.seen && F.grounded >= 5) {
+    // Brought down, that is: seen flying since the hunt began (Bastion-r, a 40 t fortress that never flies, shot 194
+    // parts off the tank strafing over it in 20 s, then 360).
+    if (h && !h.ride && h.bow !== undefined && F.seen && F.grounded >= 5 && (state.flewAt ?? -1) > h.at) {
       state.hunt = undefined;
       state.huntDoneAt = time;
       return ['strafe', `the enemy it hunted is down on the ground, ${Math.round(F.range)} m off: the hunt is over, over it with guns under the keel`];
@@ -1417,6 +1419,7 @@ function brain(e) {
           h.fromX = self.pos.x;
           if (h.tank && state.form === 'tank') {
             h.evadeUntil = time;
+            h.hidAt = time;
             say(`the salvo is past (t=${time.toFixed(1)}, ${state.lossLog.filter((q) => q > h.at).length} parts lost riding it out): hidden in its pods' bubble, it hunts in the tank`);
             break;
           }
@@ -1926,7 +1929,9 @@ function salvoWatch(e) {
   // 9 every 12 s or so came within 50 m of it, and it was worn down and lost; Hive's darts came only once it was seen).
   // Its pods do not hide something that big from that enemy: it slims to the hunter.
   const h = state.hunt;
-  if (h && h.tank && !h.ride && !h.exposed && n >= 3 && dmin < 100 && !(e && time - e.at < 5)) {
+  // Not in its first 10 s hidden: what was let go at it before the pods were lit is still on its way (Hive-rw: 3 at
+  // 38 m the second the ride ended).
+  if (h && h.tank && !h.ride && !h.exposed && time - (h.hidAt ?? time) > 10 && n >= 3 && dmin < 100 && !(e && time - e.at < 5)) {
     h.exposed = true;
     say(`a wave of ${n} found the tank in its bubble (${Math.round(dmin)} m off, the enemy unseen): its pods do not hide it`);
   }
@@ -2023,6 +2028,12 @@ function huntSteer(e) {
       // Which way its deck runs from its core: toward where the hull was seen, else where it came from.
       h.bow = state.hull && time - state.hull.at < 10 ? Math.sign(state.hull.x - e.x) || 1 : Math.sign(me.x - e.x) || 1;
       say(`found it: its core ${Math.round(Math.hypot(e.x - me.x, e.y - me.y))} m off, ${Math.round(e.y - me.y)} m up: under it, cannons up (t=${time.toFixed(0)})`);
+    }
+    // On the ground and never seen flying since the hunt began: a ground fort, not a flier brought down. Over it is in
+    // reach of every gun it has: it keeps out of a laser's reach (300 m) and low.
+    if (e.y - gy < 40 && !((state.flewAt ?? -1) > h.at)) {
+      const off = Math.sign(me.x - e.x) || 1;
+      return go(e.x + off * 320, gy + 30, 45, 0.35);
     }
     // Down on the ground (its lift shot away, or cut off its hull): over it and a little off, for the belly gun.
     if (e.y - gy < 40) {
