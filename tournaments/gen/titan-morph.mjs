@@ -181,6 +181,11 @@ function hunter() {
   f.cannon(-4, 1, 1);
   f.cannon(4, 1, 2);
   for (let x = -1; x <= 2; x++) f.put(x, 3, 'J');
+  // A second layer over the heart (2026-11-20, Logan: the dart's one ring "ain't doing much"): a roof of armor over the
+  // pods and the heart's top corners, 8 plates (160 kg), the hunter still under the launcher's 1000 kg line.
+  f.put(-2, 3, 'A');
+  f.put(3, 3, 'A');
+  for (let x = -2; x <= 3; x++) f.put(x, 4, 'A');
   // A belly gun: a cannon turret hanging under the keel, pointing down, for an enemy brought down to the ground (the
   // cannons on top reach only 60 degrees either way of straight up).
   f.legend.Rd = { part: 'heavyrotator', rot: 180, tags: ['hcd.rot'], auto: false };
