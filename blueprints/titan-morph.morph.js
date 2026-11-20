@@ -66,8 +66,9 @@ const scoutMax = param('scoutMax', 6, { min: 0, max: 40 }); // scouts it makes i
 const blindFor = param('blindFor', 8, { min: 0, max: 120 }); // s without the enemy in its own sensors before it sends scouts
 const guardsOut = param('guards', 2, { min: 0, max: 6 }); // guards it keeps out while missiles come at the tank (0: none)
 const guardMax = param('guardMax', 4, { min: 0, max: 40 }); // guards it makes in a fight at most
+const strong = param('strong', 40, { min: 1, max: 1000 }); // parts a salvo ride cost: its launcher is too strong to hunt, and gets no scouts
 const flier = param('flier', 80, { min: 0, max: 1000 }); // m: a salvo from this high up or more came from a flier (scouts search for it)
-const listen = param('listen', 8, { min: 2, max: 60 }); // s between gaps in its cloak while scouts are out (a radio in a jam neither sends nor hears)
+const listen = param('listen', 15, { min: 2, max: 60 }); // s between gaps in its cloak while scouts are out (a radio in a jam neither sends nor hears)
 
 const G = 9.81;
 // Seconds a job to make each part takes (its def's build time, times 3).
@@ -533,6 +534,15 @@ function kidsOut() {
 }
 
 /**
+ * What riding the salvo out cost it, in parts shot off (so far, while it still rides). A launcher whose salvo took
+ * `strong` parts or more off the tank is armed past what the hunter can fight (Hive-rw: 57 parts, and the hunter that
+ * found it was shot down; Mirage's ghosts took 13 to 26): it sends no scouts after it.
+ */
+function rideLost(h) {
+  return h.rideLost ?? state.lossLog.filter((q) => q > h.at).length;
+}
+
+/**
  * The radio under its core: while a scout let go in the last 150 s may be out, the heart's battery under the core is
  * swapped for a radio (what its scouts see is then in its own contacts), and back after. The heart is the same in every
  * form, so the swap holds through changes of form; only the right way up.
@@ -567,8 +577,9 @@ function scoutBay(fly) {
   // from `flier` m up or more; a hidden base on the ground the hunter cannot fight, and the scouts search high);
   // guards only against missiles from an enemy it can see (a hidden one is hunted instead).
   const h = state.hunt;
+  state.scoutOk = !!h && rideLost(h) < strong;
   const wants = {
-    scout: scoutsOut > 0 && !!h && h.est.y - groundY() >= flier && blind && out.scout < scoutsOut && state.kidsMade.scout < scoutMax,
+    scout: scoutsOut > 0 && !!h && h.est.y - groundY() >= flier && blind && out.scout < scoutsOut && state.kidsMade.scout < scoutMax && rideLost(h) < strong,
     guard: guardsOut > 0 && !state.hunt && !blind && shot && out.guard < guardsOut && state.kidsMade.guard < guardMax,
   };
   radio();
@@ -636,7 +647,8 @@ function kids(e) {
   const kind = state.kidKind ?? 'scout';
   const leaving = !state.targets.includes(KB);
   const salvo = kind === 'scout' && time - (state.inbound?.at ?? -99) < 2;
-  const go = ready > 0 && Math.abs(tilt()) < 0.35 && (leaving || !salvo);
+  // A scout no longer wanted (the salvo cost too much) stays in the bay and is sold with it.
+  const go = ready > 0 && Math.abs(tilt()) < 0.35 && (leaving || !salvo) && (kind !== 'scout' || state.scoutOk);
   if (go) {
     const n = ++state.kidsMade[kind];
     state.kidsLaunch[kind].push(time);
@@ -1587,7 +1599,8 @@ function brain(e) {
           h.ride = false;
           h.fromX = self.pos.x;
           h.evadeUntil = time + 8;
-          say(`the salvo is past (t=${time.toFixed(1)}, ${state.lossLog.filter((q) => q > h.at).length} parts lost riding it out): slims down to the dart and hunts`);
+          h.rideLost = state.lossLog.filter((q) => q > h.at).length;
+          say(`the salvo is past (t=${time.toFixed(1)}, ${h.rideLost} parts lost riding it out): slims down to the dart and hunts`);
           goPhase('morph', 'dart', 'hunting');
           setTargets(['dart', 'pods'], []);
           break;
@@ -2213,7 +2226,11 @@ function pilot(e) {
   // Never off the ground with the enemy over it or coming over: it waits where it is, guns up, till the sky is clear.
   // (Not only right on the ground: a brick rolled onto its roof holds its new dart 16 m up.)
   // Once up, the steering keeps it out from under (steer).
-  if (flying && !state.flying && overhead(e, 60, 4)) {
+  // Round 7b: hunting, an enemy down on the ground is not over it, whatever its box says (a hull's stern block, cut off
+  // and fallen with its core, sat 66 m beside a hunter that held on the ground for 130 s, its cannons unable to reach
+  // level and its belly gun pointing into the ground).
+  const downed = state.hunt && e && e.y - groundY() < 40;
+  if (flying && !state.flying && !downed && overhead(e, 60, 4)) {
     flying = false;
     state.heldAt ??= time;
     if (time - (state.holdSaid ?? -99) > 10) {
