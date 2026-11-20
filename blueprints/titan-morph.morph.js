@@ -1191,8 +1191,8 @@ function choose() {
  * When the hunt is over (2026-11-20, Bastion-r: a salvo in the opening sent it hunting for good, and it hung 1450 m off
  * the base for 250 s doing nothing). It hunts while it rides a salvo out, while it has a clue (a hull over it, the core
  * seen) and while its guns work on what it found. It ends:
- * - with nothing found: no hull and no core seen for `huntFor` s. Up after it as the tank: the chase searches from
- *   where it was last seen.
+ * - with nothing found: no hull and no core seen for `huntFor` s, and no hull seen at all in this hunt. Up after it as
+ *   the tank: the chase searches from where it was last seen.
  * - on an enemy found on the ground that its guns give next to nothing on (a base under thick armor), or one that
  *   takes the hunter apart while they give little. The chase, whose next look picks the strafe, the fortress or the
  *   wall.
@@ -1207,7 +1207,9 @@ function huntEnd(F) {
   const clue = Math.max(h.at + 8, h.lastSeen ?? -99, state.hull?.at ?? -99, h.siegeAt ?? -99);
   const pct = (x) => `${Math.round(Math.max(0, x) * 100)}%`;
   let why;
-  if (time - clue > huntFor) why = `the hunt found nothing in ${Math.round(time - clue)} s: up after it`;
+  // A hunt that saw a hull goes on: the enemy is a flier hiding near, which is what the hunt is for (2026-11-20, Hive-rw:
+  // ended 57 s after its last hull, the chase was found by the next salvo and shot down).
+  if (time - clue > huntFor && !h.hullSeen) why = `the hunt found nothing in ${Math.round(time - clue)} s: up after it`;
   else if (h.seenAt !== undefined && time - h.seenAt > 15) {
     const [a, n] = aim(15);
     if (n >= 8 && a < 0.1 && F.grounded >= 5) why = `found it on the ground, but the hunter's guns gave ${pct(a)} of 15 s on it`;
@@ -2052,6 +2054,7 @@ function hullCheck() {
     const c = contacts.find((k) => k.id === o.sightId);
     if (c && c.mass < 30) continue;
     state.hull = { x: p.pos.x + Math.cos(o.aim) * o.sight, y: p.pos.y + Math.sin(o.aim) * o.sight, at: time };
+    if (state.hunt) state.hunt.hullSeen = true;
     // A hull in the air: what it took for a base was a flier sitting at the start.
     if (state.base) say(`a hull in the air: the base at x ${Math.round(state.base.x)} was not one`);
     state.base = undefined;
