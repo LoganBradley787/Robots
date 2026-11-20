@@ -34,6 +34,12 @@
 // - Round 6 (Logan: flashy and effective, against Mirage): a salvo from an enemy it cannot see sends it hunting. It
 //   hides in its own jammer's bubble, flies off from where the missiles are going, grows the hunter, finds the hull
 //   low down by its lasers' sights, gets under the core and fires up through it (see `salvoWatch`, `huntSteer`).
+// - Round 7b (Logan: "It can build fab bays, and those fab bays can build literally anything"): children. A fab bay
+//   grown for the moment on the end of the form away from the enemy builds a small robot of its own (a recipe of the
+//   blueprint, with its own scripts), lets it go and is sold again once enough are out (see `KIDS`, `scoutBay`, `kids`).
+//   Scouts (radar and radio) go after a launcher that flies and hides in a jam; while one may be out, the battery under
+//   the core is a radio and the cloak has a gap every `listen` s to hear them. Guards (two laser turrets) screen it from
+//   missiles sent by an enemy it can see.
 // - Everything goes by its own cells (`own()`, `module()`), so it works flipped.
 
 const hurtShare = param('hurtShare', 0.55, { min: 0.1, max: 1 }); // a form under this share of its parts goes to the cocoon
