@@ -2222,7 +2222,11 @@ function cannons(e) {
   const list = turrets();
   const cap = self.energy.capacity;
   // Hunting, the cannons are what ends it: they charge on what the lasers leave (they stop at a tenth of the store).
-  const enough = cap <= 0 || self.energy.stored > (state.hunt ? 2000 : 6000 + 0.08 * cap);
+  // Shelling a base it hangs in the air for minutes: its lift comes first, so the guns charge only on what is over 40%
+  // of the store (2026-11-20, Bastion-r: three guns charging on a 2000 floor emptied it, and the hunter sank to the
+  // ground and was worn down there).
+  const siege = !!(state.hunt && e && e.still);
+  const enough = cap <= 0 || self.energy.stored > (siege ? 0.4 * cap : state.hunt ? 2000 : 6000 + 0.08 * cap);
   // Round 5 (Logan's screenshot: the far side's cannons swung across the pyramid and jammed on the step above, charged
   // and never firing): each cannon left or right of the core swings only across its own side and up (`arc` out from
   // straight up, a little past up the other way), the one over the core either way. With the enemy outside its arc it
