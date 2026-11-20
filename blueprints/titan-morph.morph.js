@@ -51,6 +51,8 @@ const rise = param('rise', 10, { min: 2, max: 100 }); // m over the lowest it wa
 const strafeLoss = param('strafeLoss', 30, { min: 5, max: 500 }); // parts shot off in 20 s that end a strafe (its guns point up)
 const wallGap = param('wallGap', 40, { min: 10, max: 250 }); // m off a ground enemy's side the wall lands (its beams graze a low enemy from far off)
 const strafeGap = param('strafeGap', 90, { min: 30, max: 250 }); // m over a grounded enemy's top it strafes from
+const veilHurt = param('veilHurt', 60, { min: 0, max: 10000 }); // parts' worth of hurt in 20 s strafing that grows the veil
+const poleCut = param('poleCut', 12, { min: 2, max: 100 }); // m under its keel it cuts an enemy's tall part that comes at its side
 const slow = param('slow', 60, { min: 15, max: 600 }); // s a plan may go without hurting the enemy before it pivots
 const retry = param('retry', 120, { min: 0, max: 900 }); // s before a plan that did not work is tried again
 const bastionHurt = param('bastionHurt', 0.35, { min: 0, max: 1 }); // the bastion goes to the cocoon only under this share
@@ -392,6 +394,19 @@ function pods() {
 // --- attachments (round 7a): quick answers grown on the tank for the moment and sold again, not changes of form
 
 /**
+ * The veil (round 7b): three jammer pods hanging under one end of the tank's keel, and a radar under the other end.
+ * Lit one after another (`cloak`), they hide it from every sensor more than 150 m off. A pod's bubble (30 m round it)
+ * blinds a sensor inside it past 150 m too, so the tank's own radar in its heart goes blind with it: the radar out at
+ * the far end, 40 m from the pods, keeps the enemy in sight. Clear of the belly lasers' swing.
+ */
+function veil() {
+  const c = state.core;
+  const out = [-5, -6, -7].map((y) => ({ part: 'jammer', x: c.x - 20, y: c.y + y, rot: 0, tags: ['pod'], auto: false }));
+  out.push({ part: 'radar', x: c.x + 20, y: c.y - 5, rot: 0, tags: ['radar'] });
+  return out;
+}
+
+/**
  * The belly guns, while it strafes an enemy on the ground: four laser turrets and a cannon turret hanging under the
  * tank's keel, pointing down (the tank's own guns reach no lower than level).
  */
@@ -453,20 +468,26 @@ function shieldSide(e) {
   return state.shield;
 }
 
-const ADDS = { belly: 'belly guns', shieldL: 'shield wall (left)', shieldR: 'shield wall (right)', shieldT: 'shield roof' };
+const ADDS = { belly: 'belly guns', veil: 'jammer pods (the veil)', shieldL: 'shield wall (left)', shieldR: 'shield wall (right)', shieldT: 'shield roof' };
 
 /** What the tank grows on itself now, logged as it goes up and comes down. Only the tank, flying, the right way up. */
 function attachments(e) {
   const want = [];
   if (state.phase === 'fight' && state.form === 'tank' && state.flying && state.up === 0) {
     if (state.plan === 'strafe') want.push('belly');
+    // Shot at from below while it strafes (guns that point up, Juggernaut's roof): the veil, for the rest of the
+    // strafe. Out of the enemy's radar's sight it is not aimed at, and what the enemy mends by watching its beams
+    // goes unmended.
+    if (state.plan !== 'strafe') state.veilWhy = undefined;
+    else if (state.veilWhy === undefined && (state.F?.hurt20 ?? 0) >= veilHurt) state.veilWhy = `${Math.round(state.F.hurt20)} parts' worth of hurt in 20 s over it`;
+    if (state.veilWhy !== undefined) want.push('veil');
     const side = shieldSide(e);
     if (side) want.push(side);
   }
   const now = state.phase === 'fight' ? state.targets.slice(1) : [];
   if (want.join() === now.join()) return;
-  for (const a of want) if (!now.includes(a)) log(`${ADDS[a]} up because ${a === 'belly' ? 'it strafes an enemy on the ground' : state.shieldWhy}`);
-  for (const a of now) if (!want.includes(a)) log(`${ADDS[a]} down: ${a === 'belly' ? 'no longer strafing' : 'the threat is past'}`);
+  for (const a of want) if (!now.includes(a)) log(`${ADDS[a]} up because ${a === 'belly' ? 'it strafes an enemy on the ground' : a === 'veil' ? state.veilWhy : state.shieldWhy}`);
+  for (const a of now) if (!want.includes(a)) log(`${ADDS[a]} down: ${a === 'belly' || a === 'veil' ? 'no longer strafing' : 'the threat is past'}`);
   state.targets = [state.form, ...want];
   state.replan = true;
 }
@@ -659,7 +680,7 @@ function plan() {
   let total = 0;
   for (const name of state.targets) {
     let list;
-    const specs = name === 'gunports' ? gunports() : name === 'pods' ? pods() : name === 'belly' ? belly() : name.startsWith('shield') ? shieldSpecs(name) : null;
+    const specs = name === 'gunports' ? gunports() : name === 'pods' ? pods() : name === 'belly' ? belly() : name === 'veil' ? veil() : name.startsWith('shield') ? shieldSpecs(name) : null;
     if (specs) {
       const at = liveAt();
       list = specs.map((e) => {
@@ -1773,6 +1794,8 @@ function steer(e) {
   if (state.plan === 'strafe' && state.form === 'tank' && state.phase === 'fight') {
     tx = e.x + side * 20;
     ty = e.y + (box.top ?? 20) + strafeGap;
+    // Veiled, high: gun sights are not sensors and see through a jam (Juggernaut's deck guns, 108 m up, see 100 m).
+    if (state.targets.includes('veil')) ty = Math.max(ty, e.y + 200);
   }
   // A ram coming: where it passes closest in the next 3 s.
   const rx = me.x - e.x;
@@ -1808,7 +1831,7 @@ function steer(e) {
       state.underSaid = time;
     }
   }
-  ty = Math.min(ty, gy + 450, arena ? arena.y - 60 : 1e9);
+  ty = Math.min(ty, gy + 450, arena ? arena.y - (state.targets.includes('veil') && state.plan === 'strafe' ? 28 : 60) : 1e9);
   // Hopping out of the brick: low, so it is down again in moments.
   if (state.hop) ty = Math.min(ty, gy + 20);
   fly(tx, ty, f.vmax, f.lean);
@@ -1904,7 +1927,7 @@ function salvoWatch(e) {
 
 /** While it hunts, a jammer pod lit every `podEvery` s: no sensor further than 150 m sees it (nor does its own). */
 function cloak() {
-  if (!state.hunt) return;
+  if (!state.hunt && !state.targets.includes('veil')) return;
   // The pod jamming now was shot off: the next one at once (a gap of seconds and the hull's radars have it again).
   const live = liveParts();
   if (time >= (state.podAt ?? 0) || (state.pod !== undefined && !live.has(state.pod))) {
@@ -2181,6 +2204,63 @@ function shover() {
   return { id: c.id, x: c.pos.x + s0.dx, y: c.pos.y + s0.dy, vx: c.vel.x, vy: c.vel.y, at: time, seen: true };
 }
 
+/**
+ * Round 7b: the enemy's tall part (`foeBox`: its topmost part well to one side of its core) reaches over this robot's
+ * keel and stands near its side, or is coming: a target for the cannons, the part of it nearest a point `poleCut` m
+ * under the keel. One bolt takes everything its width touches until its damage is spent, so it cuts a pole of frames
+ * across and the pole above falls away. (Juggernaut has a 3 m pole 250 m tall at one end and drives it into a flier:
+ * a flier at its side could never get round it and was shoved out of the arena.) Only a cannon that can swing to it
+ * charges (the belly gun, mostly), which leaves more of the store to the lasers, and they burn the parts nearest them:
+ * the pole too. Null with no such part.
+ */
+function poleTarget(e) {
+  const box = state.foeBox;
+  if (!e || !e.seen || !state.flying || !box || box.id !== e.id || box.tallDx === undefined || Math.abs(box.tallDx) < 20) {
+    state.pole = undefined;
+    return null;
+  }
+  const me = self.pos;
+  const keel = groundY() + clearance();
+  const px = e.x + box.tallDx;
+  const dx = px - me.x;
+  // Near its side, or coming at it within 4 s.
+  const relV = e.vx - self.vel.x;
+  const room = myHalfW() + 30;
+  const coming = Math.abs(dx) < room || (Math.abs(dx) < room + 200 && dx * relV < 0 && Math.abs(dx) - room < 4 * Math.abs(relV));
+  // Only a part that stands far over the rest of it and reaches near the ceiling (or 150 m over its core with no
+  // arena): what it can drive into a flier that cannot go over it.
+  const tall = e.y + box.top > (arena ? arena.y - 70 : e.y + 150);
+  if (!coming || !tall || e.y + box.top < keel - 10) {
+    state.pole = undefined;
+    return null;
+  }
+  const P = state.pole;
+  if (!P || P.id !== e.id || (frame % 30 === 12 && time - P.at > 0.4)) {
+    const want = { x: px, y: keel - poleCut };
+    const l = scan(e.id, { near: want, most: 1 });
+    // Null: the 4 scans of this tick were spent. The old reading holds till the next beat.
+    if (l === null) {
+      if (P && !P.none && P.id === e.id) return { id: e.id, x: e.x + P.dx, y: e.y + P.dy, vx: e.vx, vy: e.vy, at: time, seen: true, pole: true };
+      state.pole = { id: e.id, at: time - 1, none: true };
+      return null;
+    }
+    const q = l[0];
+    // Nothing of it near that point: the pole is cut there already (what is left is lower down, or not there).
+    if (!q || Math.hypot(q.pos.x - want.x, q.pos.y - want.y) > 12) {
+      state.pole = { id: e.id, at: time, none: true };
+      return null;
+    }
+    state.pole = { id: e.id, at: time, dx: q.pos.x - e.x, dy: q.pos.y - e.y };
+    if (time - (state.poleSaid ?? -99) > 15) {
+      say(`its tall part (${Math.round(e.y + box.top - groundY())} m) is ${Math.abs(dx) < room ? 'at' : 'coming at'} its side: cannons on it ${poleCut} m under the keel`);
+      state.poleSaid = time;
+    }
+  }
+  const s0 = state.pole;
+  if (s0.none) return null;
+  return { id: e.id, x: e.x + s0.dx, y: e.y + s0.dy, vx: e.vx, vy: e.vy, at: time, seen: true, pole: true };
+}
+
 // --- the bastion's anchors
 
 /**
@@ -2333,7 +2413,7 @@ function tick() {
   if (state.hunt) {
     cloak();
     hullCheck();
-  }
+  } else if (state.phase === 'fight') cloak();
   watchParts();
   guardHeart();
   guardAll();
@@ -2351,7 +2431,7 @@ function tick() {
   pilot(e);
   if (trace > 0 && frame % Math.round(trace * 60) === 0) {
     const ex = e ? `e ${Math.round(e.x - self.pos.x)},${Math.round(e.y - self.pos.y)}${e.seen ? '' : ' unseen'}` : 'no enemy';
-    log(`trace ${state.hunt ? 'hunting ' : ''}${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} ${ex}${state.flyT ? ` to ${state.flyT}` : ''}${(() => { const h = [0, 0, 0, 0, 0, 0]; let d = 0, n = 0; for (const p of liveParts().values()) if (p.type === 'laser') { h[p.out.sightSide ?? 0]++; if (p.out.sightSide === 0) { d += p.out.sight ?? 0; n++; } } let a = 0; for (const id of liveParts().keys()) if (ADDS[state.info[id]?.mod] !== undefined) a++; return ` sights ${h.join('/')} none-at ${n ? Math.round(d / n) : '-'} adds ${a}`; })()} slot ${SLOTS[state.slot]} aim ${Math.round(aim(10)[0] * 100)}% hurt ${Math.round(state.F?.hurt20 ?? 0)} foes ${contacts.filter((c) => c.side === 'enemy' && c.core).map((c) => `${Math.round(c.mass)}kg@${Math.round(c.pos.x - self.pos.x)},${Math.round(c.pos.y - self.pos.y)}`).join(' ')}`);
+    log(`trace ${state.hunt ? 'hunting ' : ''}${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} ${ex}${state.flyT ? ` to ${state.flyT}` : ''}${(() => { const h = [0, 0, 0, 0, 0, 0]; let d = 0, n = 0; for (const p of liveParts().values()) if (p.type === 'laser') { h[p.out.sightSide ?? 0]++; if (p.out.sightSide === 0) { d += p.out.sight ?? 0; n++; } } let a = 0; for (const id of liveParts().keys()) if (ADDS[state.info[id]?.mod] !== undefined) a++; return ` sights ${h.join('/')} none-at ${n ? Math.round(d / n) : '-'} adds ${a}`; })()} slot ${SLOTS[state.slot]} aim ${Math.round(aim(10)[0] * 100)}% hurt ${Math.round(state.F?.hurt20 ?? 0)} foes ${contacts.filter((c) => c.side === 'enemy' && c.core).map((c) => `${Math.round(c.mass)}kg@${Math.round(c.pos.x - self.pos.x)},${Math.round(c.pos.y - self.pos.y)}`).join(' ')}${state.pole ? (state.pole.none ? ' pole cut' : ` pole at ${Math.round(state.pole.dx)},${Math.round(state.pole.dy)}`) : ''}`);
   }
   if (trace > 0 && frame % 1800 === 900) {
     const list = turrets().map((t) => `${t.name} ${state.can[t.name]?.shots ?? 0}/${Math.round(state.can[t.name]?.blocked ?? 0)}s`);
@@ -2359,5 +2439,5 @@ function tick() {
   }
   if (state.form === 'carrier' && state.phase === 'fight') bays(e);
   else if (frame % 30 === 5) emptyBays(e);
-  cannons(shover() ?? e);
+  cannons(shover() ?? poleTarget(e) ?? e);
 }
