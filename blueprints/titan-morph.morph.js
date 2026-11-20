@@ -61,6 +61,8 @@ const huntOn = param('hunt', 1, { min: 0, max: 1 }); // 1: a salvo from an enemy
 const huntLow = param('huntLow', 40, { min: 10, max: 200 }); // m over the ground it searches at (out of a hull's radar reach)
 const huntGap = param('huntGap', 90, { min: 30, max: 140 }); // m under the enemy's core it holds (its radar sees 150 m into a bubble)
 const podEvery = param('podEvery', 4.5, { min: 1, max: 5 }); // s between its jammer pods while it hunts (a pod jams 5 s)
+const tankHunt = param('tankHunt', 1, { min: 0, max: 1 }); // 1: a salvo met in the tank is hidden from and hunted in the tank
+const tankJuice = param('tankJuice', 2500, { min: 0, max: 10000 }); // juice in the tank under which the tank's hunt slims to the hunter
 
 const G = 9.81;
 // Seconds a job to make each part takes (its def's build time, times 3).
@@ -384,8 +386,13 @@ function gunports() {
  */
 function pods() {
   const s = state.up === 180 ? -1 : 1;
+  // On the tank (2026-11-20) they stand on its roof, between the middle cannon and the right laser.
+  const tank = state.targets[0] === 'tank';
   const out = [];
-  for (let dx = -1; dx <= 2; dx++) out.push({ part: 'jammer', x: state.core.x + (state.flipped ? -dx : dx) * s, y: state.core.y + 3 * s, rot: state.up, tags: ['pod'], auto: false });
+  for (let dx = -1; dx <= 2; dx++) {
+    const x = tank ? dx + 4 : dx;
+    out.push({ part: 'jammer', x: state.core.x + (state.flipped ? -x : x) * s, y: state.core.y + (tank ? 6 : 3) * s, rot: state.up, tags: ['pod'], auto: false });
+  }
   return out;
 }
 
@@ -453,20 +460,22 @@ function shieldSide(e) {
   return state.shield;
 }
 
-const ADDS = { belly: 'belly guns', shieldL: 'shield wall (left)', shieldR: 'shield wall (right)', shieldT: 'shield roof' };
+const ADDS = { pods: 'jammer pods', belly: 'belly guns', shieldL: 'shield wall (left)', shieldR: 'shield wall (right)', shieldT: 'shield roof' };
+const WHY = { pods: 'it hides from a launcher it cannot see and hunts it in the tank', belly: 'it strafes an enemy on the ground' };
 
 /** What the tank grows on itself now, logged as it goes up and comes down. Only the tank, flying, the right way up. */
 function attachments(e) {
   const want = [];
   if (state.phase === 'fight' && state.form === 'tank' && state.flying && state.up === 0) {
+    if (state.hunt && state.hunt.tank) want.push('pods');
     if (state.plan === 'strafe') want.push('belly');
     const side = shieldSide(e);
     if (side) want.push(side);
   }
   const now = state.phase === 'fight' ? state.targets.slice(1) : [];
   if (want.join() === now.join()) return;
-  for (const a of want) if (!now.includes(a)) log(`${ADDS[a]} up because ${a === 'belly' ? 'it strafes an enemy on the ground' : state.shieldWhy}`);
-  for (const a of now) if (!want.includes(a)) log(`${ADDS[a]} down: ${a === 'belly' ? 'no longer strafing' : 'the threat is past'}`);
+  for (const a of want) if (!now.includes(a)) log(`${ADDS[a]} up because ${WHY[a] ?? state.shieldWhy}`);
+  for (const a of now) if (!want.includes(a)) log(`${ADDS[a]} down: ${a === 'belly' ? 'no longer strafing' : a === 'pods' ? 'not hunting as the flying tank now' : 'the threat is past'}`);
   state.targets = [state.form, ...want];
   state.replan = true;
 }
@@ -1086,7 +1095,17 @@ function choose() {
     if (F.grounded >= 2) return ['strafe', `it sits on the ground ${Math.round(F.range)} m off: over it, guns under the keel`];
     return ['chase', 'out of the brick: after it in the air'];
   }
-  if (cur === 'hunt') return [cur];
+  if (cur === 'hunt') {
+    // Found and brought down (2026-11-20, Hive-rw: its lift burned from under, it sat on the ground 30 m from the
+    // hunter, and both idled for 60 s): no longer hidden from it, so the hunt is over and the ground plans take it on.
+    const h = state.hunt;
+    if (h && !h.ride && h.bow !== undefined && F.seen && F.grounded >= 5) {
+      state.hunt = undefined;
+      state.huntDoneAt = time;
+      return ['strafe', `the enemy it hunted is down on the ground, ${Math.round(F.range)} m off: the hunt is over, over it with guns under the keel`];
+    }
+    return [cur];
+  }
   if (cur === 'bastion') {
     if (giant()) return [cur];
     return ['chase', `no heavy flier for 90 s (the enemy is ${tons} now): up after it`];
@@ -1289,7 +1308,10 @@ function current() {
 function turnOver() {
   // Only lying on the ground: a flier tumbling in the air rights itself with its gyros (2026-11-18: a dart rolled by a
   // ram 40 m up grew itself again upside down in mid air, and left the arena).
-  if (Math.abs(tilt()) < 2.0 || clearance() > 5) {
+  // Or lying still on something else (2026-11-20, Hive-rw: the hunter lay on its back on the enemy's grounded hull,
+  // 9 m up, for 170 s: upside down its lift is off, so not moving it is lying on something, not tumbling).
+  const resting = Math.hypot(self.vel.x, self.vel.y) < 1.5 && Math.abs(self.angVel) < 0.2;
+  if (Math.abs(tilt()) < 2.0 || (clearance() > 5 && !resting)) {
     state.overSince = undefined;
     return false;
   }
@@ -1393,10 +1415,31 @@ function brain(e) {
           if (state.form === 'tank' && !(quiet && time - h.at > 4) && time - h.at < 20) break;
           h.ride = false;
           h.fromX = self.pos.x;
+          if (h.tank && state.form === 'tank') {
+            h.evadeUntil = time;
+            say(`the salvo is past (t=${time.toFixed(1)}, ${state.lossLog.filter((q) => q > h.at).length} parts lost riding it out): hidden in its pods' bubble, it hunts in the tank`);
+            break;
+          }
           h.evadeUntil = time + 8;
           say(`the salvo is past (t=${time.toFixed(1)}, ${state.lossLog.filter((q) => q > h.at).length} parts lost riding it out): slims down to the dart and hunts`);
           goPhase('morph', 'dart', 'hunting');
           setTargets(['dart', 'pods'], []);
+          break;
+        }
+        // Hunting in the tank (2026-11-20, Hive-rw: the dart it slimmed to was shot to 7% of its core 10 s later): its
+        // armor and roof guns while it can pay for them. Short of juice or badly hurt, it slims to the hunter, but only
+        // once nothing has come at it for a while: slimming under fire is what got the dart shot.
+        if (h.tank && state.form === 'tank') {
+          const juice = tank() ?? 0;
+          const calmNow = time - (state.inbound?.at ?? -99) > 6 && time - (state.lastHit ?? -99) > 3;
+          if ((juice < tankJuice || share < hurtShare) && calmNow) {
+            h.tank = false;
+            h.fromX = self.pos.x;
+            h.evadeUntil = time + 8;
+            say(`the tank's hunt is over (tank ${Math.round(juice)}, ${Math.round(share * 100)}% of the tank left): slims down to the hunter`);
+            goPhase('morph', 'dart', 'hunting');
+            setTargets(['dart', 'pods'], []);
+          }
           break;
         }
         if (state.form !== 'hunter' && !(state.form === 'dart' && time < state.hunt.evadeUntil)) {
@@ -1670,7 +1713,12 @@ function fly(tx, ty, vmax, lean, hurry = false) {
   // Tipped far over, lifting only pushes it sideways: the lift is all spent on turning it back. Tipping on the way up,
   // it lifts less until it is level again, so the spread of the lift has room to right it.
   const tip = Math.abs(ang);
-  const base = tip > 1.2 ? 0 : (up / liftMax) * (low < 12 && tip > 0.15 && !hurry ? 0.6 : 1);
+  // Not for long, though (2026-11-20, Hive-rw): the hunter set down rests on its belly gun 9 degrees over, never
+  // levels, and slid along the ground at 6 m/s for 300 s on 60% of its lift. After 2 s it lifts tilted.
+  if (low < 12 && tip > 0.15 && !hurry) state.tipLow ??= time;
+  else state.tipLow = undefined;
+  const easing = state.tipLow !== undefined && time - state.tipLow < 2;
+  const base = tip > 1.2 ? 0 : (up / liftMax) * (easing ? 0.6 : 1);
   for (let i = 0; i < g.lift.length; i++) {
     const t = base + (rest * dx[i]) / (BOOST * Math.max(s2, 1));
     set(g.lift[i].id, 'throttle', clamp(t, 0, 1));
@@ -1874,7 +1922,8 @@ function salvoWatch(e) {
   }
   // Round 7a: what is coming at it, for the shield wall (two or more within 500 m, or one within 250 m).
   if (n > 0) state.inbound = { n, x: gx / n, y: gy / n, d: dmin, at: time };
-  if (n < 3 || !huntOn || state.hunt || (e && e.seen)) return;
+  // Not for an enemy seen in the last 15 s: it knows where that one is (2026-11-20).
+  if (n < 3 || !huntOn || state.hunt || (e && (e.seen || time - e.at < 15))) return;
   if (state.phase !== 'fight' && state.phase !== 'land' && state.phase !== 'morph') return;
   // Where they came from: the first few seen of this salvo (the later ones were let go further along).
   const first = state.salvoPts.filter((q) => time - q.at < 2);
@@ -1893,6 +1942,7 @@ function salvoWatch(e) {
   // they are past (the next salvo at a place the launcher cannot see is about 45 s off).
   if (now === 'tank' && state.phase === 'fight' && state.flying) {
     state.hunt.ride = true;
+    state.hunt.tank = tankHunt === 1;
     state.hunt.evadeUntil = Infinity;
     setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}): rides it out in the tank, shield up, then hunts`);
     return;
@@ -1953,10 +2003,13 @@ function huntSteer(e) {
   const me = self.pos;
   const gy = groundY();
   const lim = xLimit();
+  // Hunting in the tank, it flies as the tank can (2026-11-20).
+  const tk = state.form === 'tank';
+  const go = (tx, ty, v, l, hurry) => fly(tx, ty, tk ? Math.min(v, FORMS.tank.vmax) : v, tk ? Math.min(l, FORMS.tank.lean) : l, hurry);
   // Riding the salvo out in the tank: off away from it, low, as fast as the tank goes (its shield turns to them).
-  if (h.ride) return fly(clamp(h.fromX + h.dir * 400, -lim, lim), gy + 30, FORMS.tank.vmax, FORMS.tank.lean, true);
+  if (h.ride) return go(clamp(h.fromX + h.dir * 400, -lim, lim), gy + 30, FORMS.tank.vmax, FORMS.tank.lean, true);
   // Off, low and flat out: the missiles are 6 s out, and it must be 150 m from where they go by then.
-  if (time < h.evadeUntil && !(e && e.seen)) return fly(clamp(h.fromX + h.dir * 400, -lim, lim), gy + 20, 60, 0.75, true);
+  if (time < h.evadeUntil && !(e && e.seen)) return go(clamp(h.fromX + h.dir * 400, -lim, lim), gy + 20, 60, 0.75, true);
   if (e && time - e.at < 6) {
     if (h.bow === undefined) {
       // Which way its deck runs from its core: toward where the hull was seen, else where it came from.
@@ -1966,11 +2019,11 @@ function huntSteer(e) {
     // Down on the ground (its lift shot away, or cut off its hull): over it and a little off, for the belly gun.
     if (e.y - gy < 40) {
       const side = Math.sign(me.x - e.x) || h.bow;
-      return fly(e.x + side * 30, e.y + 70, 30, 0.25);
+      return go(e.x + side * 30, e.y + 70, 30, 0.25);
     }
     // A steady place to shoot from (leaning 0.45 it swung 24 degrees either way and its first bolt missed the core),
     // 45 m in under the deck from the core: fallen behind its stern it was no longer under the deck and had a salvo.
-    return fly(e.x + e.vx + h.bow * 45, Math.max(gy + 30, e.y - huntGap), 45, 0.35);
+    return go(e.x + e.vx + h.bow * 45, Math.max(gy + 30, e.y - huntGap), 45, 0.35);
   }
   const hull = state.hull;
   if (hull && time - hull.at < 3) {
@@ -1978,19 +2031,33 @@ function huntSteer(e) {
       h.along = -h.along;
       h.flipAt = time;
     }
-    return fly(me.x + h.along * 40, Math.max(gy + 30, hull.y - huntGap - 5), 25, 0.3);
+    // Up first, then along (2026-11-20, Hive-rw: climbing and running along at once it found the hull right under the
+    // core, was past the core before it was high enough for its radar to see it, and came up by the wing's radars).
+    const hy = Math.max(gy + 30, hull.y - huntGap - 5);
+    const rising = me.y < hy - 20;
+    return go(rising ? me.x + h.along * 5 : me.x + h.along * 40, hy, 25, 0.3);
   }
   // Legs either way of where the hull was last, else of where the salvo came from.
   const c = hull && time - hull.at < 60 ? hull.x : h.est.x;
+  // Each pass out and back with nothing found goes 250 m wider, out to the arena's edges (2026-11-20, Hive-rw: an
+  // enemy that loses sight of it goes elsewhere, here to the arena's middle, and legs 250 m either side of where the
+  // salvo came from passed 280 m from it for 450 s).
+  if (h.legC !== c) {
+    h.legC = c;
+    h.legN = 0;
+  }
   if (h.legX === undefined || Math.abs(me.x - h.legX) < 30) {
-    h.legX = h.legX === undefined ? c : clamp(c + h.sweep * 250, -lim, lim);
-    if (h.legX !== c) h.sweep = -h.sweep;
+    h.legX = h.legX === undefined ? c : clamp(c + h.sweep * 250 * (1 + Math.floor(h.legN / 2)), -lim, lim);
+    if (h.legX !== c) {
+      h.sweep = -h.sweep;
+      h.legN++;
+    }
     if (time - (h.legSaid ?? -99) > 10) {
       say(`hunting: low, toward x ${Math.round(h.legX)} (t=${time.toFixed(0)})`);
       h.legSaid = time;
     }
   }
-  return fly(h.legX, gy + huntLow, 45, 0.4);
+  return go(h.legX, gy + huntLow, 45, 0.4);
 }
 
 function pilot(e) {
@@ -2069,7 +2136,9 @@ function cannons(e) {
   const list = turrets();
   const cap = self.energy.capacity;
   // Hunting, the cannons are what ends it: they charge on what the lasers leave (they stop at a tenth of the store).
-  const enough = cap <= 0 || self.energy.stored > (state.hunt ? 2000 : 6000 + 0.08 * cap);
+  // The tank hunting keeps the flier's floor (2026-11-20, Hive-rw: its cannons charged it down to 2000 under a shield
+  // roof 106 m up, it ran dry, fell and lost its core).
+  const enough = cap <= 0 || self.energy.stored > (state.hunt && state.form !== 'tank' ? 2000 : 6000 + 0.08 * cap);
   // Round 5 (Logan's screenshot: the far side's cannons swung across the pyramid and jammed on the step above, charged
   // and never firing): each cannon left or right of the core swings only across its own side and up (`arc` out from
   // straight up, a little past up the other way), the one over the core either way. With the enemy outside its arc it
