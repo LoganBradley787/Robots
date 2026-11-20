@@ -25,6 +25,35 @@ const steady = param('steady', 0, { min: 0, max: 1 }); // 1: a turn never takes 
 
 /** One of its own propellers (a copy held in the bay may have its own, asleep). */
 const own = (p) => p.type === 'propeller' && (p.tags.includes('lprop') || p.tags.includes('rprop'));
+
+/**
+ * What it reads off its own parts' kinds and tags, worked out again only when its parts change (a part keeps its
+ * object while it stays on, so the same objects in the same order are the same parts): how many of its own
+ * propellers it has, and its guns with the rotator each turns on.
+ */
+function kept() {
+  const had = state.kept;
+  if (had !== undefined && had.parts.length === parts.length) {
+    let same = true;
+    for (let i = 0; i < parts.length; i++) {
+      if (had.parts[i] !== parts[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return had;
+  }
+  let props = 0;
+  const guns = [];
+  for (const p of parts) {
+    if (own(p)) props++;
+    if (p.type !== 'gun' && p.type !== 'laser') continue;
+    const tag = p.tags.find((t) => t.endsWith('.gun') || t.endsWith('.laser'));
+    guns.push({ p, rot: tag ? tag.slice(0, tag.lastIndexOf('.')) + '.rot' : undefined });
+  }
+  state.kept = { parts, props, guns };
+  return state.kept;
+}
 /** One of its propellers that point down. */
 const down = (p) => p.type === 'propeller' && p.tags.includes('dprop');
 
@@ -40,28 +69,38 @@ function setup() {
 function body() {
   const c = Math.cos(self.angle);
   const s = Math.sin(self.angle);
-  const along = (p) => (p.pos.x - self.pos.x) * c + (p.pos.y - self.pos.y) * s;
-  const across = (p) => -(p.pos.x - self.pos.x) * s + (p.pos.y - self.pos.y) * c;
+  // Each part along and across the robot, read once (not once per loop below).
+  const n = parts.length;
+  const us = [];
+  const vs = [];
   let mass = 0;
   let mu = 0;
   let mv = 0;
-  for (const p of parts) {
+  for (let i = 0; i < n; i++) {
+    const p = parts[i];
+    const dx = p.pos.x - self.pos.x;
+    const dy = p.pos.y - self.pos.y;
+    const u = dx * c + dy * s;
+    const v = -dx * s + dy * c;
+    us[i] = u;
+    vs[i] = v;
     mass += p.mass;
-    mu += p.mass * along(p);
-    mv += p.mass * across(p);
+    mu += p.mass * u;
+    mv += p.mass * v;
   }
   const cu = mass > 0 ? mu / mass : 0;
   const cv = mass > 0 ? mv / mass : 0;
   // Each part is a 1 m box: m / 6 about its own center, plus m r^2 about the center of mass.
   let inertia = 0;
-  for (const p of parts) inertia += p.mass * ((along(p) - cu) ** 2 + (across(p) - cv) ** 2 + 1 / 6);
+  for (let i = 0; i < n; i++) inertia += parts[i].mass * ((us[i] - cu) ** 2 + (vs[i] - cv) ** 2 + 1 / 6);
   let sum = 0; // sum of lever arms: equal throttle on every propeller turns it by lift * throttle * sum
   let split = 0; // right minus left: a throttle difference d turns it by lift * d * split
   let right = 0; // lever arms of the propellers right of the center of mass: all at full, the rest off, is the hardest turn
   let left = 0;
-  for (const p of parts) {
+  for (let i = 0; i < n; i++) {
+    const p = parts[i];
     if (!own(p)) continue;
-    const u = along(p) - cu;
+    const u = us[i] - cu;
     sum += u;
     split += p.tags.includes('rprop') ? u : -u;
     // By where they are, not their tags, so it works deployed flipped (the rprop ones are then on the left).
@@ -105,7 +144,7 @@ function tick() {
   // Up and down, the same way as leaning (Logan, Gate 6): W and S ask for a climb or sink speed, and it gets there with
   // all the push it has; let go and it stops at the height it can stop at soonest, braking just in time.
   const g = 9.81;
-  const props = parts.filter(own).length;
+  const props = kept().props;
   // Leaning tips the push sideways: only the upward part of it counts.
   const up = props * lift * Math.max(0.3, Math.cos(self.angle));
   const rise = Math.max(0.5, up / self.mass - g); // the most it can speed up upward (or brake a fall)

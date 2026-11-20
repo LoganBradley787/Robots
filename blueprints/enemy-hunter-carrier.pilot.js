@@ -77,11 +77,9 @@ function setup() {
 function gunSide() {
   let left = 0;
   let right = 0;
-  for (const p of parts) {
-    if (p.type !== 'gun' && p.type !== 'laser') continue;
-    // M14: a laser on a turret (`<turret>.laser`) counts as a gun does.
-    const tag = p.tags.find((t) => t.endsWith('.gun') || t.endsWith('.laser'));
-    const turned = tag ? (get(tag.slice(0, tag.lastIndexOf('.')) + '.rot', 'angle') ?? 0) * (Math.PI / 2) : 0;
+  // M14: a laser on a turret (`<turret>.laser`) counts as a gun does.
+  for (const { p, rot } of kept().guns) {
+    const turned = rot !== undefined ? (get(rot, 'angle') ?? 0) * (Math.PI / 2) : 0;
     const x = Math.cos(p.out.aim - turned);
     if (x > 0.5) right++;
     else if (x < -0.5) left++;
@@ -91,13 +89,45 @@ function gunSide() {
 
 /** The lowest height its core may be asked for: `floor` plus how far its lowest part hangs below its core. */
 function lowestOk() {
+  if (state.lowAt === frame) return state.low;
   let low = self.pos.y;
   for (const p of parts) if (p.pos.y < low) low = p.pos.y;
-  return floor + (self.pos.y - low);
+  state.lowAt = frame;
+  state.low = floor + (self.pos.y - low);
+  return state.low;
 }
 
 /** One of its own propellers (a copy held in the bay may have its own, asleep). */
 const own = (p) => p.type === 'propeller' && (p.tags.includes('lprop') || p.tags.includes('rprop'));
+
+/**
+ * What it reads off its own parts' kinds and tags, worked out again only when its parts change (a part keeps its
+ * object while it stays on, so the same objects in the same order are the same parts): how many of its own
+ * propellers it has, and its guns with the rotator each turns on.
+ */
+function kept() {
+  const had = state.kept;
+  if (had !== undefined && had.parts.length === parts.length) {
+    let same = true;
+    for (let i = 0; i < parts.length; i++) {
+      if (had.parts[i] !== parts[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return had;
+  }
+  let props = 0;
+  const guns = [];
+  for (const p of parts) {
+    if (own(p)) props++;
+    if (p.type !== 'gun' && p.type !== 'laser') continue;
+    const tag = p.tags.find((t) => t.endsWith('.gun') || t.endsWith('.laser'));
+    guns.push({ p, rot: tag ? tag.slice(0, tag.lastIndexOf('.')) + '.rot' : undefined });
+  }
+  state.kept = { parts, props, guns };
+  return state.kept;
+}
 
 /** The drone as a body that turns: moment of inertia and propeller lever arms, from every part still attached. */
 function body() {
@@ -139,7 +169,7 @@ function body() {
 /** Flies toward a sideways speed `vx` and a height `height` (or a climb speed `vy` when given). */
 function fly(vx, height, vy) {
   const g = 9.81;
-  const props = parts.filter(own).length;
+  const props = kept().props;
   const up = props * lift * Math.max(0.3, Math.cos(self.angle));
   const rise = Math.max(0.5, up / self.mass - g);
   let climbing = vy;

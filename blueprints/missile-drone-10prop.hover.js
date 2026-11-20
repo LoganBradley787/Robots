@@ -27,28 +27,38 @@ function setup() {
 function body() {
   const c = Math.cos(self.angle);
   const s = Math.sin(self.angle);
-  const along = (p) => (p.pos.x - self.pos.x) * c + (p.pos.y - self.pos.y) * s;
-  const across = (p) => -(p.pos.x - self.pos.x) * s + (p.pos.y - self.pos.y) * c;
+  // Each part along and across the robot, read once (not once per loop below).
+  const n = parts.length;
+  const us = [];
+  const vs = [];
   let mass = 0;
   let mu = 0;
   let mv = 0;
-  for (const p of parts) {
+  for (let i = 0; i < n; i++) {
+    const p = parts[i];
+    const dx = p.pos.x - self.pos.x;
+    const dy = p.pos.y - self.pos.y;
+    const u = dx * c + dy * s;
+    const v = -dx * s + dy * c;
+    us[i] = u;
+    vs[i] = v;
     mass += p.mass;
-    mu += p.mass * along(p);
-    mv += p.mass * across(p);
+    mu += p.mass * u;
+    mv += p.mass * v;
   }
   const cu = mass > 0 ? mu / mass : 0;
   const cv = mass > 0 ? mv / mass : 0;
   // Each part is a 1 m box: m / 6 about its own center, plus m r^2 about the center of mass.
   let inertia = 0;
-  for (const p of parts) inertia += p.mass * ((along(p) - cu) ** 2 + (across(p) - cv) ** 2 + 1 / 6);
+  for (let i = 0; i < n; i++) inertia += parts[i].mass * ((us[i] - cu) ** 2 + (vs[i] - cv) ** 2 + 1 / 6);
   let sum = 0; // sum of lever arms: equal throttle on every propeller turns it by lift * throttle * sum
   let split = 0; // right minus left: a throttle difference d turns it by lift * d * split
   let right = 0; // lever arms of the right propellers only: all of them at full, the left off, is the hardest turn
   let left = 0;
-  for (const p of parts) {
+  for (let i = 0; i < n; i++) {
+    const p = parts[i];
     if (p.type !== 'propeller') continue;
-    const u = along(p) - cu;
+    const u = us[i] - cu;
     sum += u;
     if (p.tags.includes('rprop')) {
       split += u;
