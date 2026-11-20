@@ -1124,10 +1124,13 @@ function choose() {
     return ['chase', 'out of the brick: after it in the air'];
   }
   if (cur === 'hunt') return huntEnd(F) ?? [cur];
-  // A base that sends salvos (seen sitting still, sure of it): shelled from out of its reach, not strafed or chased
-  // (2026-11-20, Bastion-r: found again after the hunt ended, the tank strafed it and died in 10 s).
+  // A base that hides and sends salvos (seen sitting still, sure of it, now in its jammer's bubble): shelled from out
+  // of its reach, not strafed or chased (2026-11-20, Bastion-r: found again after the hunt ended, the tank strafed it
+  // and died in 10 s). Not one in plain sight (Woodpecker-r: the wall beats it), and never while missiles are coming:
+  // the hunter grows out of the tank's armor (Woodpecker-r: shed in a salvo of 36, dead 3 s later).
   const b = state.base;
-  if ((cur === 'chase' || cur === 'strafe') && b && b.sure && time - (state.salvoAt ?? -1e9) < 120 && huntOn) {
+  const quiet = time - (state.inbound?.at ?? -99) > 3;
+  if ((cur === 'chase' || cur === 'strafe') && b && b.sure && !F.seen && F.seen60 < 0.3 && quiet && time - (state.salvoAt ?? -1e9) < 120 && huntOn) {
     state.hunt = { at: time, est: { x: b.x, y: b.y }, fromX: self.pos.x, dir: 1, evadeUntil: time, sweep: 1, along: 1 };
     return ['hunt', `a base at x ${Math.round(b.x)} that sends salvos: the hunter shells it from out of its reach`];
   }
