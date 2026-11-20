@@ -1432,11 +1432,11 @@ function brain(e) {
         if (h.tank && state.form === 'tank') {
           const juice = tank() ?? 0;
           const calmNow = time - (state.inbound?.at ?? -99) > 6 && time - (state.lastHit ?? -99) > 3;
-          if ((juice < tankJuice || share < hurtShare) && calmNow) {
+          if ((juice < tankJuice || share < hurtShare || h.exposed) && calmNow) {
             h.tank = false;
             h.fromX = self.pos.x;
             h.evadeUntil = time + 8;
-            say(`the tank's hunt is over (tank ${Math.round(juice)}, ${Math.round(share * 100)}% of the tank left): slims down to the hunter`);
+            say(`the tank's hunt is over (${h.exposed ? 'found in its bubble' : `tank ${Math.round(juice)}, ${Math.round(share * 100)}% of the tank left`}): slims down to the hunter`);
             goPhase('morph', 'dart', 'hunting');
             setTargets(['dart', 'pods'], []);
           }
@@ -1922,6 +1922,14 @@ function salvoWatch(e) {
   }
   // Round 7a: what is coming at it, for the shield wall (two or more within 500 m, or one within 250 m).
   if (n > 0) state.inbound = { n, x: gx / n, y: gy / n, d: dmin, at: time };
+  // Hunting in the tank, hidden: a wave still finds it with the enemy out of sight (2026-11-20, Mirage-rw: waves of 4 to
+  // 9 every 12 s or so came within 50 m of it, and it was worn down and lost; Hive's darts came only once it was seen).
+  // Its pods do not hide something that big from that enemy: it slims to the hunter.
+  const h = state.hunt;
+  if (h && h.tank && !h.ride && !h.exposed && n >= 3 && dmin < 100 && !(e && time - e.at < 5)) {
+    h.exposed = true;
+    say(`a wave of ${n} found the tank in its bubble (${Math.round(dmin)} m off, the enemy unseen): its pods do not hide it`);
+  }
   // Not for an enemy seen in the last 15 s: it knows where that one is (2026-11-20).
   if (n < 3 || !huntOn || state.hunt || (e && (e.seen || time - e.at < 15))) return;
   if (state.phase !== 'fight' && state.phase !== 'land' && state.phase !== 'morph') return;
