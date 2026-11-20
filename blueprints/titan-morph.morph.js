@@ -38,6 +38,8 @@ const hop = param('hop', 3, { min: 0, max: 60 }); // s the dart flies out of the
 const trace = param('trace', 0, { min: 0, max: 30 }); // s between trace lines (where it is, its tilt, the enemy); 0 for none
 const giantMass = param('giantMass', 6000, { min: 0, max: 1e6 }); // kg: a flier this heavy now (not at its peak) gets the bastion
 const rise = param('rise', 10, { min: 2, max: 100 }); // m over the lowest it was seen at: the enemy flies
+const strafeLoss = param('strafeLoss', 30, { min: 5, max: 500 }); // parts shot off in 20 s that end a strafe (its guns point up)
+const wallGap = param('wallGap', 40, { min: 10, max: 250 }); // m off a ground enemy's side the wall lands (its beams graze a low enemy from far off)
 const strafeGap = param('strafeGap', 90, { min: 30, max: 250 }); // m over a grounded enemy's top it strafes from
 const slow = param('slow', 60, { min: 15, max: 600 }); // s a plan may go without hurting the enemy before it pivots
 const retry = param('retry', 120, { min: 0, max: 900 }); // s before a plan that did not work is tried again
@@ -238,7 +240,7 @@ function foeSize(e) {
   };
   const L = pick(-1, 0), R = pick(1, 0), D = pick(0, -1), U = pick(0, 1);
   if (!L || !R || !D || !U) return;
-  state.foeBox = { id: e.id, at: time, halfW: Math.max(e.x - L.x, R.x - e.x, 3) + 1, low: Math.max(e.y - D.y, 1) + 1, top: Math.max(U.y - e.y, 1) + 1 };
+  state.foeBox = { id: e.id, at: time, halfW: Math.max(e.x - L.x, R.x - e.x, 3) + 1, low: Math.max(e.y - D.y, 1) + 1, top: Math.max(U.y - e.y, 1) + 1, tallDx: U.x - e.x };
 }
 
 /** Its own half width, m: the furthest of its parts from its core, sideways. */
@@ -1042,15 +1044,28 @@ function choose() {
       return ['wall', `${Math.round(held)} s ${cur === 'strafe' ? 'over it' : 'after it'} took ${pct(drop(slow))} off it: down to a wall of lasers`];
     }
   }
+  // Strafing a ground titan whose guns point up (a fortress, a bastion) costs parts every pass: back to chasing it
+  // from the side, at the tank's range. Not lightly: off to the side of Juggernaut (a 250 m pole at one end) it was
+  // shoved along by the pole and out of the arena in 60 s, where over it, it lived 250 s: so not while a tall part it
+  // cannot fly round stands to one side of it (`tallSide`, set by the steering).
+  if (cur === 'strafe' && held > 10 && F.lost20 >= strafeLoss && !state.tallSide) {
+    state.failed.strafe = time;
+    return ['chase', `${F.lost20} parts shot off in 20 s over it: its guns point up, back to its side at range`];
+  }
   if (cur === 'chase' && F.grounded >= 3 && !failed('strafe')) return ['strafe', `it is on the ground, ${Math.round(F.range)} m off: over it, guns under the keel`];
   if (cur === 'strafe' && F.airborne >= 4) return ['chase', 'it is off the ground'];
   if (cur === 'wall' || cur === 'fortress') {
-    if (held > 30 && F.seen60 > 0.3 && onShare(30) < 0.1) {
+    // Counted from when the form stands grown and fights (2026-11-19: the wall was judged on 30 s that were mostly its
+    // flight down and its growing, and lifted 13 s after it was done).
+    const stood = state.phase === 'fight' && state.form === formFor(cur) ? time - state.since : 0;
+    // And not while the enemy is coming apart: the wall's beams fire in bursts as its store allows (on 7% of the time,
+    // Woodpecker went from 891 to 562 parts in 30 s).
+    if (stood > 30 && F.seen60 > 0.3 && onShare(30) < 0.1 && drop(30) < 0.05) {
       state.failed[cur] = time;
       return ['chase', `the ${cur}'s guns have had it in their sights ${pct(onShare(30))} of 30 s: up after it`];
     }
     if (cur === 'wall' && F.seen && F.range < 380) state.nearAt = time;
-    if (cur === 'wall' && held > 30 && time - (state.nearAt ?? 0) > 20) return ['chase', `it keeps out of the wall's reach (${Math.round(F.range)} m): up after it`];
+    if (cur === 'wall' && stood > 30 && time - (state.nearAt ?? 0) > 20) return ['chase', `it keeps out of the wall's reach (${Math.round(F.range)} m): up after it`];
     if (cur === 'fortress' && held > 45 && time - (state.flewAt ?? -99) > 30) return ['chase', 'it no longer flies: up after it'];
   }
   return [cur];
@@ -1281,6 +1296,17 @@ function brain(e) {
       break;
     }
     case 'land': {
+      // Going down as the wall with the enemy coming after it (Juggernaut follows under it at 20 m/s): a wall it can
+      // reach is a wall it rams, so the wall is off and it stays up after it.
+      const F = state.F;
+      // Its own motion toward it, not the closing speed (the wall flying to its landing spot closes on it too).
+      const toward = e && F && F.range > 1 ? -((e.x - self.pos.x) * e.vx + (e.y - self.pos.y) * e.vy) / F.range : 0;
+      if (state.form === 'wall' && F && F.seen && (F.speed > 6 || toward > 4)) state.followFrom ??= time;
+      else state.followFrom = undefined;
+      if (state.plan === 'wall' && t > 4 && time - (state.followFrom ?? time) > 2) {
+        state.failed.wall = time;
+        setPlan('chase', `it follows the wall down (${F.speed.toFixed(0)} m/s, ${toward.toFixed(0)} toward it): the wall is off, up after it`);
+      }
       // The plan changed on the way down: an air form flies on, another ground form lands instead.
       const want = state.form === 'cocoon' ? 'cocoon' : formFor(state.plan);
       if (want !== state.form && !state.hunt) {
@@ -1452,11 +1478,14 @@ function fly(tx, ty, vmax, lean, hurry = false) {
   const vy = self.vel.y;
   let vxWant = clamp((tx - c.x) * 0.4, -vmax, vmax);
   // Round 3: toward the arena's edge it slows as it nears it (rammed while flying out there, it was carried over it).
-  if (vxWant * c.x > 0) vxWant = sign(vxWant) * Math.min(Math.abs(vxWant), Math.max(2, (lim - Math.abs(c.x)) * 0.15));
+  // 2026-11-19: and no faster than it can stop before the edge (the tank brakes sideways at under 1 m/s/s: running
+  // from Juggernaut at 30 m/s it went 150 m past `lim` and out of the arena).
+  if (vxWant * c.x > 0) vxWant = sign(vxWant) * Math.min(Math.abs(vxWant), Math.max(2, (lim - Math.abs(c.x)) * 0.15), Math.sqrt(1.6 * Math.max(0, lim + 100 - Math.abs(c.x))));
   const vyWant = clamp((ty - c.y) * 0.5, -Math.min(vmax, 25), Math.min(vmax, 30));
   const liftMax = g.lift.length * BOOST;
   const upMax = liftMax / c.m - G;
   const ax = clamp((vxWant - vx) * 0.8, -8, 8);
+  if (trace > 0) state.flyT = `${Math.round(tx)},${Math.round(ty)} vx ${vxWant.toFixed(0)} ax ${ax.toFixed(1)}`;
   const ay = clamp((vyWant - vy) * 1.2, -0.8 * G, Math.max(0.5, upMax * 0.8));
   const ang = tilt();
   // Lean into the push, as far as the lift can still hold the weight.
@@ -1514,10 +1543,12 @@ function steer(e) {
   // it flies and dodges as the form it still is until the enemy is off, then goes down.
   const box = state.foeBox ?? { halfW: 40 };
   let rammable = e && e.seen && Math.hypot(e.x - me.x, e.y - me.y) < box.halfW + myHalfW() + 60;
-  // The wall goes down 120 m off the side of an enemy on the ground, in its lasers' reach (300 m) and out of a ram's.
+  // The wall goes down `wallGap` m off the side of a slow enemy on the ground, in its lasers' reach (300 m) and out of
+  // a ram's. 100 m off a flat Woodpecker (232 m from its core) the beams grazed it and hit the ground or the wall's own
+  // base first.
   if (state.phase === 'land' && state.form === 'wall' && e) {
     const side = Math.sign(me.x - e.x) || 1;
-    const spot = clamp(e.x + side * (box.halfW + myHalfW() + 100), -lim + 60, lim - 60);
+    const spot = clamp(e.x + side * (box.halfW + myHalfW() + wallGap), -lim + 60, lim - 60);
     if (Math.abs(me.x - spot) > 30) return fly(spot, Math.max(me.y, gy + 40, e.y + 30), 30, 0.25);
     rammable = rammable && state.F.closing > 3;
   }
@@ -1541,12 +1572,37 @@ function steer(e) {
   if (!e) return search(f);
   state.searchSaid = false;
   let side = Math.sign(me.x - e.x) || 1;
+  // Its tallest part stands to one side and reaches the ceiling (Juggernaut's 250 m pole): that side cannot be flown
+  // round, and the pole shoves whatever is there along with it. Keep to its other side.
+  const tallSide = arena && box.tallDx !== undefined && Math.abs(box.tallDx) > 20 && e.y + (box.top ?? 0) > arena.y - 70 ? Math.sign(box.tallDx) : 0;
+  state.tallSide = tallSide;
+  if (tallSide !== 0 && !state.hunt) {
+    side = -tallSide;
+    if (state.tallSaid !== tallSide) {
+      say(`its tall part (${Math.round(e.y + box.top - groundY())} m) stands on its ${tallSide > 0 ? 'right' : 'left'}: keeps to its ${tallSide > 0 ? 'left' : 'right'}`);
+      state.tallSaid = tallSide;
+    }
+  }
   // Near the arena's edge, the side away from it.
   if (Math.abs(e.x + side * f.range) > lim) side = -side;
   // Morphing in the air: stand well off while the new form is soft.
   const range = state.phase === 'morph' ? 600 : f.range;
   let tx = e.x + side * range;
   let ty = Math.max(e.y + f.above, gy + 50);
+  // A ground enemy: over its top, out of its body's reach (2026-11-19, Juggernaut-rw: the tank kept 48 m up and 91 m
+  // off a 190 m wide titan that followed it at 17 m/s, and was shoved out of the arena against its flank).
+  const topY = e.y + (box.top ?? 25);
+  if (state.F && state.F.grounded >= 2) ty = Math.max(ty, topY + 40);
+  // Pinned between the enemy and the arena's edge: up over it, to its other side.
+  const out = Math.sign(me.x) || 1;
+  if (Math.abs(me.x) > 0.75 * lim && Math.sign(me.x - e.x) === out && Math.abs(me.x - e.x) < (box.halfW ?? 40) + myHalfW() + 120) {
+    ty = Math.max(ty, topY + 70);
+    tx = me.y > topY + 15 ? e.x - out * range : me.x;
+    if (time - (state.edgeSaid ?? -99) > 10) {
+      say(`pinned against the arena's edge (${Math.round(me.x)} m): over the enemy to its other side`);
+      state.edgeSaid = time;
+    }
+  }
   // Strafing (round 7a): over the enemy on the ground and a little to the side, its belly guns pointing down at it.
   if (state.plan === 'strafe' && state.form === 'tank' && state.phase === 'fight') {
     tx = e.x + side * 20;
@@ -2112,7 +2168,7 @@ function tick() {
   pilot(e);
   if (trace > 0 && frame % Math.round(trace * 60) === 0) {
     const ex = e ? `e ${Math.round(e.x - self.pos.x)},${Math.round(e.y - self.pos.y)}${e.seen ? '' : ' unseen'}` : 'no enemy';
-    log(`trace ${state.hunt ? 'hunting ' : ''}${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} ${ex}`);
+    log(`trace ${state.hunt ? 'hunting ' : ''}${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} ${ex}${state.flyT ? ` to ${state.flyT}` : ''}${(() => { const h = [0, 0, 0, 0, 0, 0]; let d = 0, n = 0; for (const p of liveParts().values()) if (p.type === 'laser') { h[p.out.sightSide ?? 0]++; if (p.out.sightSide === 0) { d += p.out.sight ?? 0; n++; } } return ` sights ${h.join('/')} none-at ${n ? Math.round(d / n) : '-'}`; })()}`);
   }
   if (trace > 0 && frame % 1800 === 900) {
     const list = turrets().map((t) => `${t.name} ${state.can[t.name]?.shots ?? 0}/${Math.round(state.can[t.name]?.blocked ?? 0)}s`);
