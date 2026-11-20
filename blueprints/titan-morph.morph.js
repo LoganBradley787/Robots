@@ -1422,7 +1422,10 @@ function brain(e) {
           // A salvo that ended by itself (Mirage: 13 s): the next is far off, so off as the dart and the hunter now, as
           // before. One still coming after 20 s is a stream (Hive, Bastion): the next is never far off, so it hides
           // and hunts in the tank (2026-11-20: hunting in the tank, Mirage's next salvos found it and wore it down).
-          if (h.tank && state.form === 'tank' && !quiet) {
+          // Its pods go up only then: grown during the ride they changed how Mirage's salvo went (a 13 s ride, 64 parts
+          // lost, and a win at 300 s, not 69 s).
+          if (tankHunt === 1 && state.form === 'tank' && !quiet) {
+            h.tank = true;
             h.evadeUntil = time;
             say(`still coming after 20 s, a stream (t=${time.toFixed(1)}, ${state.lossLog.filter((q) => q > h.at).length} parts lost riding it): hidden in its pods' bubble, it hunts in the tank`);
             break;
@@ -1948,7 +1951,6 @@ function salvoWatch(e) {
   // they are past (the next salvo at a place the launcher cannot see is about 45 s off).
   if (now === 'tank' && state.phase === 'fight' && state.flying) {
     state.hunt.ride = true;
-    state.hunt.tank = tankHunt === 1;
     state.hunt.evadeUntil = Infinity;
     setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}): rides it out in the tank, shield up, then hunts`);
     return;
