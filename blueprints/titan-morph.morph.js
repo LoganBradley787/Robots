@@ -66,6 +66,7 @@ const scoutMax = param('scoutMax', 6, { min: 0, max: 40 }); // scouts it makes i
 const blindFor = param('blindFor', 8, { min: 0, max: 120 }); // s without the enemy in its own sensors before it sends scouts
 const guardsOut = param('guards', 2, { min: 0, max: 6 }); // guards it keeps out while missiles come at the tank (0: none)
 const guardMax = param('guardMax', 4, { min: 0, max: 40 }); // guards it makes in a fight at most
+const flier = param('flier', 80, { min: 0, max: 1000 }); // m: a salvo from this high up or more came from a flier (scouts search for it)
 const listen = param('listen', 8, { min: 2, max: 60 }); // s between gaps in its cloak while scouts are out (a radio in a jam neither sends nor hears)
 
 const G = 9.81;
@@ -503,10 +504,10 @@ function attachments(e) {
  * enemy hidden in a jam and keeps it seen) and `guard` (29 kg: two laser turrets, screens it from what comes at it).
  * Each is made in a bay sized for it with a meter of slack, grown on top of an end of the form, the bay's near wall a
  * cell clear of the outermost turret (a part beside a rotator would lock it); `y` is the row its floor stands on.
- * Not on the hunter: a bay draws 800 W while it builds, and the hunter that made scouts ran its store dry and landed.
+ * A bay draws 800 W while it builds: the hunter that made scouts on half its store ran it dry and landed.
  */
 const KIDS = {
-  scout: { size: [5, 3], at: { tank: { near: 17, y: 6 }, dart: { near: 9, y: 1 } } },
+  scout: { size: [5, 3], at: { tank: { near: 17, y: 6 }, dart: { near: 9, y: 1 }, hunter: { near: 9, y: 1 } } },
   guard: { size: [10, 5], at: { tank: { near: 17, y: 6 } } },
 };
 // The bay's tag: made at run time, so not a name the validator can find in the blueprint. One bay, on the end away
@@ -562,25 +563,31 @@ function scoutBay(fly) {
   state.kidsOut = out.scout + out.guard;
   const blind = time - (state.ownSeenAt ?? -99) > blindFor;
   const shot = time - (state.inbound?.at ?? -99) < 40;
-  // Scouts only while it hunts an enemy that sends salvos from where it cannot see (it hides in a jam); guards only
-  // against missiles from an enemy it can see (a hidden one is hunted instead).
+  // Scouts only while it hunts a flier that sends salvos from where it cannot see (it hides in a jam: the salvo came
+  // from `flier` m up or more; a hidden base on the ground the hunter cannot fight, and the scouts search high);
+  // guards only against missiles from an enemy it can see (a hidden one is hunted instead).
+  const h = state.hunt;
   const wants = {
-    scout: scoutsOut > 0 && !!state.hunt && blind && out.scout < scoutsOut && state.kidsMade.scout < scoutMax,
+    scout: scoutsOut > 0 && !!h && h.est.y - groundY() >= flier && blind && out.scout < scoutsOut && state.kidsMade.scout < scoutMax,
     guard: guardsOut > 0 && !state.hunt && shot && out.guard < guardsOut && state.kidsMade.guard < guardMax,
   };
   radio();
-  // A bay draws 800 W while it builds: only with half its store, and it goes under a quarter.
+  // A bay draws 800 W while it builds: only with a share of its store (the tank riding a salvo out spends most of its
+  // on lasers and cannons, and kept under half for the whole ride), and it goes under a smaller one.
   const store = self.energy.capacity > 0 ? self.energy.stored / self.energy.capacity : 0;
-  // Not while its plan is a ground form: the dart it flies out of the brick on was about to land as the bastion.
-  const air = FORMS[formFor(state.plan)]?.air === true;
-  const ok = (k) => fly && air && wants[k] && KIDS[k].at[state.form] !== undefined && store > (state.targets.includes(KB) ? 0.25 : 0.5);
+  // Only on the form its plan wants (the dart it flies out of the brick on was about to land as the bastion; the dart
+  // that flees a salvo before it grows the hunter was knocked off its line), or the tank riding a salvo out.
+  const settled = state.form === formFor(state.plan) || (h && h.ride && state.form === 'tank');
+  // The hunter has the smallest store, and its cannons charge from it: a bay only over 60% of it, sold under 40%.
+  const hunter = state.form === 'hunter';
+  const ok = (k) => fly && settled && wants[k] && KIDS[k].at[state.form] !== undefined && store > (state.targets.includes(KB) ? (hunter ? 0.4 : 0.15) : hunter ? 0.6 : 0.3);
   const up = state.targets.includes(KB) ? state.kidKind : undefined;
   if (up && ok(up)) return true;
   const next = ['scout', 'guard'].find((k) => ok(k) && k !== up) ?? null;
   if (up && !next) {
     const n = up === 'scout' ? out.scout : out.guard;
     const most = up === 'scout' ? scoutsOut : guardsOut;
-    state.kidGone = up === 'scout' && !blind ? 'it sees the enemy itself' : up === 'guard' && !shot ? 'nothing has come at it for 40 s' : n >= most ? `${n} ${up}s out` : state.kidsMade[up] >= (up === 'scout' ? scoutMax : guardMax) ? `all the ${up}s it makes` : store <= 0.25 ? 'its store is low' : 'not on this form';
+    state.kidGone = up === 'scout' && !blind ? 'it sees the enemy itself' : up === 'guard' && !shot ? 'nothing has come at it for 40 s' : n >= most ? `${n} ${up}s out` : state.kidsMade[up] >= (up === 'scout' ? scoutMax : guardMax) ? `all the ${up}s it makes` : store <= (hunter ? 0.4 : 0.15) ? 'its store is low' : 'not on this form';
     return false;
   }
   if (!next || (tank() ?? 0) < reserve + 200) return false;
@@ -618,9 +625,8 @@ function kidBay() {
  * A child ready in the bay is let go at once (the robot no more than 20 degrees off level), except a scout while
  * missiles are coming (one let go into a salvo was blown up 2 s out): a copy in a bay is sealed, so it waits there.
  * A bay that is no longer wanted lets its copy go whatever comes (sold with it, the copy falls as loose parts). A scout
- * is told where to look: the enemy's last place, else where a salvo came from, else the far half of the arena. Every other scout sweeps
- * the near band, between this robot and that place (an enemy that keeps its distance is there), the others that place
- * and past it. A guard is told which side of the line to the threat it takes, every other one the other side.
+ * is told where to look: the enemy's last place, else where a salvo came from, else the far half of the arena. The
+ * first sweeps that place and past it, the next the near band between this robot and that place, and so on. A guard is told which side of the line to the threat it takes, every other one the other side.
  */
 function kids(e) {
   const ready = get(KB, 'ready');
@@ -639,7 +645,8 @@ function kids(e) {
       const f = state.foe;
       const far = f ? f.x : state.hunt ? state.hunt.est.x : -self.pos.x;
       const h = f && f.y - groundY() > 60 ? f.y - groundY() - 25 : 170;
-      const near = n % 2 === 1;
+      // The first sweeps that place and past it (a launcher that hides keeps its distance), the next the near band.
+      const near = n % 2 === 0;
       const x = near ? (self.pos.x + far) / 2 : far;
       const leg = near ? Math.abs(far - self.pos.x) / 2 + 100 : 400;
       const dir = near ? Math.sign(far - self.pos.x) || 1 : Math.sign(self.pos.x - far) || -1;
@@ -2078,10 +2085,10 @@ function salvoWatch(e) {
   if (now === 'tank' && state.phase === 'fight' && state.flying) {
     state.hunt.ride = true;
     state.hunt.evadeUntil = Infinity;
-    setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}): rides it out in the tank, shield up, then hunts`);
+    setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}, ${Math.round(est.y - groundY())} m up): rides it out in the tank, shield up, then hunts`);
     return;
   }
-  setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}): it hides in its own jammer's bubble and hunts`);
+  setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}, ${Math.round(est.y - groundY())} m up): it hides in its own jammer's bubble and hunts`);
   goPhase('morph', as, 'hunting');
   setTargets(as === 'dart' ? ['dart', 'pods'] : ['hunter'], []);
 }
