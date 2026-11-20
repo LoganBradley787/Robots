@@ -320,7 +320,9 @@ function overhead(e, margin = 40, ahead = 3) {
   for (const t of [0, ahead]) {
     const ex = e.x + e.vx * t - self.vel.x * t;
     const ey = e.y + e.vy * t;
-    if (Math.abs(ex - self.pos.x) < reach && ey - box.low > self.pos.y - 15) return true;
+    // Its underside off the ground, too: one lying on the ground beside it is not over it (2026-11-20, Mirage-r brought
+    // down 49 m off: the tank held on the ground beside it for 90 s, "the enemy is over it, 0 m up").
+    if (Math.abs(ex - self.pos.x) < reach && ey - box.low > Math.max(self.pos.y - 15, groundY() + 3)) return true;
   }
   return false;
 }
