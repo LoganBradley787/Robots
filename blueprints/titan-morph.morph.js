@@ -11,9 +11,15 @@
 //   list: what the next form has that the robot lacks is made, what it has that the form lacks is sold. Air to air
 //   forms change in the air; a ground form lands first. Badly hurt, it lands, wraps itself in the cocoon, grows a new
 //   dart inside and cracks out: the same move as the opening.
-// - Which form comes next goes by the fight: how far the enemy is, whether it flies, how hurt this form is, and how
-//   long the form has stood. Every form keeps its keel (frames along its bottom row) and its heart (radar, batteries
-//   round the core), so any form can grow out of any other on the ground.
+// - Round 7a (Logan: read the fight, pick the best plan, hold it while it is best): once a second `read()` sums up the
+//   last minute (does the enemy fly, is it grounded or slow, does it close, is it a heavy rammer, how many parts this
+//   robot lost, how much of the time its guns were on it), and `choose()` keeps a plan until a reason ends it, logged
+//   as `plan: <new> because <reason>`. Plans: `chase` (the tank after it), `strafe` (over a ground enemy, belly guns
+//   under the keel), `bastion` (a heavy flier), `fortress` (out-gunned in the air), `wall` (a slow ground enemy chase
+//   and strafe do not hurt: it lands 40 m off its side as a tower of 30 lasers) and `hunt` (round 6). A plan that did
+//   not work waits `retry` s. Shield walls and a roof grow toward missiles and rams and go once the threat is past.
+//   Every form keeps its keel (frames along its bottom row) and its heart (radar, batteries round the core), so any
+//   form can grow out of any other on the ground.
 // - The pilot flies whatever form it has: it finds its lift (tag `lift`), pushers (`pushr`, `pushl`) and gyros
 //   (`gyro`) in its parts, holds itself level with gyros and the lift's spread, leans to move, and keeps away from
 //   the enemy's rams. It never lifts off or climbs with the enemy over it, and never leaves the arena. A ground form
@@ -1047,8 +1053,9 @@ function choose() {
   // Strafing a ground titan whose guns point up (a fortress, a bastion) costs parts every pass: back to chasing it
   // from the side, at the tank's range. Not lightly: off to the side of Juggernaut (a 250 m pole at one end) it was
   // shoved along by the pole and out of the arena in 60 s, where over it, it lived 250 s: so not while a tall part it
-  // cannot fly round stands to one side of it (`tallSide`, set by the steering).
-  if (cur === 'strafe' && held > 10 && F.lost20 >= strafeLoss && !state.tallSide) {
+  // cannot fly round stands to one side of it (`tallSide`, set by the steering), nor while the strafe is cutting it up,
+  // nor while it moves (one that follows it to its side is no better there).
+  if (cur === 'strafe' && held > 10 && F.lost20 >= strafeLoss && drop(20) < 0.05 && !state.tallSide && F.slow > 10) {
     state.failed.strafe = time;
     return ['chase', `${F.lost20} parts shot off in 20 s over it: its guns point up, back to its side at range`];
   }
