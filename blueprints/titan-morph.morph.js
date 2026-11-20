@@ -423,6 +423,23 @@ function belly() {
 }
 
 /**
+ * The hunter's siege guns (2026-11-20): two more cannons hung under its keel either side of its belly gun, pointing
+ * down, and two small reactors to charge them, grown while it shells a base (see `siegeSteer`). Its top turrets cannot
+ * swing down past its wings, so the belly guns are the ones that reach a base's roof from over its side. About 160 kg:
+ * the hunter still lifts 1.2 times its weight.
+ */
+function siegeSpecs() {
+  const c = state.core;
+  const out = [];
+  [[-6, 'hcl'], [7, 'hcr']].forEach(([x, name]) => {
+    out.push({ part: 'heavyrotator', x: c.x + x, y: c.y - 5, rot: 180, tags: [`${name}.rot`], auto: false });
+    out.push({ part: 'cannon', x: c.x + x, y: c.y - 6, rot: 180, tags: [`${name}.cannon`] });
+  });
+  for (const x of [-3, 4]) out.push({ part: 'smallreactor', x: c.x + x, y: c.y - 5, rot: 0, tags: ['siege'] });
+  return out;
+}
+
+/**
  * A shield wall toward what is coming at the tank: out to its side (`shieldL`, `shieldR`), an arm of three frames
  * off the top of its end wall and a wall of armor plates 17 tall, 24 m out (one plate thick: the lift holds a heavier
  * one level only just); or over its roof (`shieldT`), a row of plates on two struts, clear of its turrets.
@@ -467,7 +484,7 @@ function shieldSide(e) {
   return state.shield;
 }
 
-const ADDS = { belly: 'belly guns', shieldL: 'shield wall (left)', shieldR: 'shield wall (right)', shieldT: 'shield roof' };
+const ADDS = { belly: 'belly guns', siege: 'siege guns', shieldL: 'shield wall (left)', shieldR: 'shield wall (right)', shieldT: 'shield roof' };
 
 /** What the tank grows on itself now, logged as it goes up and comes down. Only the tank, flying, the right way up. */
 function attachments(e) {
@@ -477,10 +494,15 @@ function attachments(e) {
     const side = shieldSide(e);
     if (side) want.push(side);
   }
+  // The hunter shelling a base, there and the right way up: its siege guns.
+  const h = state.hunt;
+  if (h && state.phase === 'fight' && state.form === 'hunter' && state.flying && state.up === 0 && h.thereAt !== undefined && time - (h.siegeAt ?? -99) < 2) want.push('siege');
   const now = state.phase === 'fight' ? state.targets.slice(1) : [];
   if (want.join() === now.join()) return;
-  for (const a of want) if (!now.includes(a)) log(`${ADDS[a]} up because ${a === 'belly' ? 'it strafes an enemy on the ground' : state.shieldWhy}`);
-  for (const a of now) if (!want.includes(a)) log(`${ADDS[a]} down: ${a === 'belly' ? 'no longer strafing' : 'the threat is past'}`);
+  const upWhy = { belly: 'it strafes an enemy on the ground', siege: 'it shells a base from out of its reach' };
+  const downWhy = { belly: 'no longer strafing', siege: 'no longer shelling' };
+  for (const a of want) if (!now.includes(a)) log(`${ADDS[a]} up because ${upWhy[a] ?? state.shieldWhy}`);
+  for (const a of now) if (!want.includes(a)) log(`${ADDS[a]} down: ${downWhy[a] ?? 'the threat is past'}`);
   state.targets = [state.form, ...want];
   state.replan = true;
 }
@@ -673,7 +695,7 @@ function plan() {
   let total = 0;
   for (const name of state.targets) {
     let list;
-    const specs = name === 'gunports' ? gunports() : name === 'pods' ? pods() : name === 'belly' ? belly() : name.startsWith('shield') ? shieldSpecs(name) : null;
+    const specs = name === 'gunports' ? gunports() : name === 'pods' ? pods() : name === 'belly' ? belly() : name === 'siege' ? siegeSpecs() : name.startsWith('shield') ? shieldSpecs(name) : null;
     if (specs) {
       const at = liveAt();
       list = specs.map((e) => {
@@ -2230,8 +2252,9 @@ function cannons(e) {
     if (!inArc) st.outAt ??= time;
     else st.outAt = undefined;
     // In reach, or seen near lately (a jammer hides it until it is within 150 m): a charge takes 6 s, so it starts early.
-    const reach = d < 330 && inArc;
-    const near = inArc && (reach || (time - e.at < 20 && d < 650) || (!e.seen && time - e.at < 10) || (e.still && d < 560));
+    // A base that never moves is hit from as far as a bolt flies (600 m in its 2 s): the siege shells it from 370 m.
+    const reach = (d < 330 || (e.still === true && d < 560)) && inArc;
+    const near = inArc && (reach || (time - e.at < 20 && d < 650) || (!e.seen && time - e.at < 10));
     let fire = 0;
     if (charged >= 0.999) {
       if (st.full < 0) st.full = time;
