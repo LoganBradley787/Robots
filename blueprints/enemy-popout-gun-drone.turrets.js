@@ -108,12 +108,29 @@ function wrap(a) {
   return a;
 }
 
+/**
+ * This tick's contacts the turrets look through, sorted out once for all of them: robots on the other side with a
+ * core, and friends, each in contacts order.
+ */
+function sides() {
+  if (state.sidesAt !== frame) {
+    const foes = [];
+    const friends = [];
+    for (const c of contacts) {
+      if (c.side === 'friend') friends.push(c);
+      else if (c.side === 'enemy' && c.core) foes.push(c);
+    }
+    state.sidesAt = frame;
+    state.sides = { foes, friends };
+  }
+  return state.sides;
+}
+
 /** A friend the radar tracks within `clear` meters of the path from `from` toward `angle`, nearer than `distance`. */
 function friendOnPath(from, angle, distance) {
   const ux = Math.cos(angle);
   const uy = Math.sin(angle);
-  for (const c of contacts) {
-    if (c.side !== 'friend') continue;
+  for (const c of sides().friends) {
     const rx = c.center.x - from.x;
     const ry = c.center.y - from.y;
     const along = rx * ux + ry * uy;
@@ -288,8 +305,8 @@ function aimTurret(name) {
   const rest = aim - get(name + '.rot', 'angle') * swing;
   const from = { x: gun.pos.x + 0.5 * Math.cos(aim), y: gun.pos.y + 0.5 * Math.sin(aim) };
   let best;
-  for (const c of contacts) {
-    if (c.side !== 'enemy' || !c.core || c.distance > track || (st.skip[c.id] || 0) > time) continue;
+  for (const c of sides().foes) {
+    if (c.distance > track || (st.skip[c.id] || 0) > time) continue;
     const l = lead(c.pos, c.vel, from);
     if (Math.abs(wrap(l.angle - rest)) > swing) continue;
     // Keep the target it has unless something is much closer.

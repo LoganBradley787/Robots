@@ -104,12 +104,29 @@ function wrap(a) {
   return a;
 }
 
+/**
+ * This tick's contacts the turrets look through, sorted out once for all of them: robots on the other side with a
+ * core, and friends, each in contacts order.
+ */
+function sides() {
+  if (state.sidesAt !== frame) {
+    const foes = [];
+    const friends = [];
+    for (const c of contacts) {
+      if (c.side === 'friend') friends.push(c);
+      else if (c.side === 'enemy' && c.core) foes.push(c);
+    }
+    state.sidesAt = frame;
+    state.sides = { foes, friends };
+  }
+  return state.sides;
+}
+
 /** A friend the radar tracks within `clear` meters of the line from `from` toward `angle`, nearer than `distance`. */
 function friendOnPath(from, angle, distance) {
   const ux = Math.cos(angle);
   const uy = Math.sin(angle);
-  for (const c of contacts) {
-    if (c.side !== 'friend') continue;
+  for (const c of sides().friends) {
     const rx = c.center.x - from.x;
     const ry = c.center.y - from.y;
     const along = rx * ux + ry * uy;
@@ -288,9 +305,9 @@ function aimTurret(name, powered) {
   // breaks and flies 2 s, so a friend is looked for all the way out, not only as far as the sight's first thing.
   const ours = side === SIGHT.own || side === SIGHT.friend || friendOnPath(from, aim, speed * 2);
   let best;
-  for (const c of contacts) {
+  for (const c of sides().foes) {
     // Not missiles and drone bombs: a shot that takes seconds to charge is for the robot that sent them.
-    if (c.side !== 'enemy' || !c.core || c.distance > track || c.mass < light) continue;
+    if (c.distance > track || c.mass < light) continue;
     const l = lead(c.pos, c.vel, from);
     if (Math.abs(wrap(l.angle - rest)) > swing) continue;
     const d = l.distance - (c.id === st.id ? 20 : 0);
