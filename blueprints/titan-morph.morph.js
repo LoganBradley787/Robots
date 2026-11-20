@@ -210,7 +210,8 @@ function read(e) {
     if (sure && !was.sure) say(`a base: it still sits on the ground at x ${Math.round(e.x)} (t=${time.toFixed(0)})`);
     state.base = { id: e.id, x: e.x, y: e.y, mass: e.mass, at: time, first: was ? was.first : time, sure };
   }
-  if (state.flewAt !== undefined) state.base = undefined;
+  // Seen moving (Juggernaut sits still a while, then drives at 20 m/s): not a base.
+  if (state.flewAt !== undefined || (seen && Math.hypot(e.vx, e.vy) > 3)) state.base = undefined;
   const down = seen && low < 8 && Math.abs(e.vy) < 3;
   F.grounded = down ? F.grounded + 1 : 0;
   F.airborne = seen && !down ? F.airborne + 1 : seen ? 0 : F.airborne;
