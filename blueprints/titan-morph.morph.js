@@ -1831,7 +1831,7 @@ function steer(e) {
       state.underSaid = time;
     }
   }
-  ty = Math.min(ty, gy + 450, arena ? arena.y - (state.targets.includes('veil') && state.plan === 'strafe' ? 28 : 60) : 1e9);
+  ty = Math.min(ty, gy + 450, arena ? arena.y - (state.targets.includes('veil') && state.plan === 'strafe' ? 24 : 60) : 1e9);
   // Hopping out of the brick: low, so it is down again in moments.
   if (state.hop) ty = Math.min(ty, gy + 20);
   fly(tx, ty, f.vmax, f.lean);
