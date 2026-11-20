@@ -2015,6 +2015,8 @@ function huntSteer(e) {
     // On the ground and never seen flying since the hunt began: a ground fort, not a flier brought down. Over it is in
     // reach of every gun it has: it keeps out of a laser's reach (300 m) and low.
     if (e.y - gy < 40 && !((state.flewAt ?? -1) > h.at)) {
+      if (!h.fort) say(`found it on the ground (t=${time.toFixed(0)}): a ground fort, not a flier brought down; it keeps off it`);
+      h.fort = { x: e.x, at: time };
       const off = Math.sign(me.x - e.x) || 1;
       return go(e.x + off * 320, gy + 30, 45, 0.35);
     }
@@ -2026,6 +2028,13 @@ function huntSteer(e) {
     // A steady place to shoot from (leaning 0.45 it swung 24 degrees either way and its first bolt missed the core),
     // 45 m in under the deck from the core: fallen behind its stern it was no longer under the deck and had a salvo.
     return go(e.x + e.vx + h.bow * 45, Math.max(gy + 30, e.y - huntGap), 45, 0.35);
+  }
+  // A ground fort found on this hunt: out of its reach, not legs over where its salvos came from, which is the fort
+  // (2026-11-20, Bastion-r: the legs took the hunting tank back over it every pass until its juice ran out at 550 s).
+  if (h.fort) {
+    const off = Math.sign(me.x - h.fort.x) || 1;
+    const tx = Math.abs(h.fort.x + off * 400) < lim ? h.fort.x + off * 400 : h.fort.x - off * 400;
+    return go(tx, gy + 30, 45, 0.35);
   }
   const hull = state.hull;
   if (hull && time - hull.at < 3) {
