@@ -1150,6 +1150,7 @@ function setPlan(next, why) {
   state.slotAt = time;
   state.slotsTried = 0;
   state.slotSide = undefined;
+  state.groundTried = false;
 }
 
 /**
@@ -1174,12 +1175,21 @@ function angleWatch(e) {
     state.slotAt = time;
     state.slotsTried = 0;
     state.slotSide = undefined;
+    state.groundTried = false;
   }
   if (time - state.slotAt < 20) return;
   const [a, n] = aim(12);
   if (n < 8 || a >= 0.1) return;
-  state.slotsTried++;
   state.slotAt = time;
+  // A ground enemy: the wall's beams, not another spot for the tank's roof guns (2026-11-20, Woodpecker-r: level and
+  // under it the tank got nothing either, and the wall came 100 s later than it had).
+  if (time - (state.flewAt ?? -99) > 30 && !state.groundTried) {
+    state.groundTried = true;
+    state.noAngle = time;
+    say(`its guns gave ${Math.round(a * 100)}% of 12 s on it on the ground`);
+    return;
+  }
+  state.slotsTried++;
   state.slotSide = undefined;
   const was = SLOTS[state.slot];
   if (state.slotsTried >= SLOTS.length) {
