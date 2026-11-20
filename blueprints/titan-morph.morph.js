@@ -202,17 +202,17 @@ function read(e) {
   if (F.flies) state.flewAt = time;
   // A base: an enemy seen sitting still on the ground, never seen off it. Where it sits is known from then on, seen
   // or not (a jammer hides its core past 150 m).
-  // Three looks at least (a flier sits on the ground for its first second or two).
+  // It is sure of it (`sure`) seen still twice 10 s apart, or once a salvo came from there (see `salvoWatch`): a
+  // flier sits on the ground for its first second or two (Hive).
   if (seen && state.flewAt === undefined && low < 8 && Math.hypot(e.vx, e.vy) < 1) {
-    const n = (state.stillSeen ?? 0) + 1;
-    state.stillSeen = n;
-    if (n === 3) say(`a base: it sits still on the ground at x ${Math.round(e.x)} (t=${time.toFixed(0)})`);
-    if (n >= 3) state.base = { id: e.id, x: e.x, y: e.y, mass: e.mass, at: time };
+    const was = state.base;
+    const sure = !!was && (was.sure || time - was.first > 10);
+    if (sure && !was.sure) say(`a base: it still sits on the ground at x ${Math.round(e.x)} (t=${time.toFixed(0)})`);
+    state.base = { id: e.id, x: e.x, y: e.y, mass: e.mass, at: time, first: was ? was.first : time, sure };
   }
   if (state.flewAt !== undefined) state.base = undefined;
   const down = seen && low < 8 && Math.abs(e.vy) < 3;
   F.grounded = down ? F.grounded + 1 : 0;
-  if (seen) state.foeDown = down;
   F.airborne = seen && !down ? F.airborne + 1 : seen ? 0 : F.airborne;
   F.seenFor = seen ? F.seenFor + 1 : 0;
   F.slow = seen && Math.hypot(e.vx, e.vy) < 6 ? (F.slow ?? 0) + 1 : 0;
@@ -1123,6 +1123,13 @@ function choose() {
     return ['chase', 'out of the brick: after it in the air'];
   }
   if (cur === 'hunt') return huntEnd(F) ?? [cur];
+  // A base that sends salvos (seen sitting still, sure of it): shelled from out of its reach, not strafed or chased
+  // (2026-11-20, Bastion-r: found again after the hunt ended, the tank strafed it and died in 10 s).
+  const b = state.base;
+  if ((cur === 'chase' || cur === 'strafe') && b && b.sure && time - (state.salvoAt ?? -1e9) < 120 && huntOn) {
+    state.hunt = { at: time, est: { x: b.x, y: b.y }, fromX: self.pos.x, dir: 1, evadeUntil: time, sweep: 1, along: 1 };
+    return ['hunt', `a base at x ${Math.round(b.x)} that sends salvos: the hunter shells it from out of its reach`];
+  }
   if (cur === 'bastion') {
     if (giant()) return [cur];
     return ['chase', `no heavy flier for 90 s (the enemy is ${tons} now): up after it`];
@@ -1465,7 +1472,7 @@ function brain(e) {
           const lost = state.lossLog.filter((q) => q > h.at).length;
           // A base to shell (see `siegeSteer`): no dash off low as the dart (2026-11-20: the dart slimmed down at 60 m/s
           // 20 m up and rolled on the ground), it grows the hunter on the way up to where it shells from.
-          if (state.base) {
+          if (state.base && state.base.sure) {
             h.evadeUntil = time;
             say(`the salvo is past (t=${time.toFixed(1)}, ${lost} parts lost riding it out): the hunter, to shell the base`);
             goPhase('morph', 'hunter', 'hunting');
@@ -1964,6 +1971,7 @@ function salvoWatch(e) {
   }
   // Round 7a: what is coming at it, for the shield wall (two or more within 500 m, or one within 250 m).
   if (n > 0) state.inbound = { n, x: gx / n, y: gy / n, d: dmin, at: time };
+  if (n >= 3) state.salvoAt = time;
   if (n < 3 || !huntOn || state.hunt || (e && e.seen)) return;
   // A hunt that ended lately is not begun again: the tank's shield and lasers take this one.
   if (time - (state.failed.hunt ?? -1e9) < retry) return;
@@ -1971,10 +1979,15 @@ function salvoWatch(e) {
   // Where they came from: the first few seen of this salvo (the later ones were let go further along).
   const first = state.salvoPts.filter((q) => time - q.at < 2);
   let est = { x: first.reduce((a, q) => a + q.x, 0) / first.length, y: first.reduce((a, q) => a + q.y, 0) / first.length };
-  // An enemy last seen sitting on the ground (a base in its bubble) is still there: the missiles' first points are only
-  // where its radar first saw them (2026-11-20, Bastion-r: 520 m short of the base, and the hunt searched there).
-  const f = state.foe;
-  if (f && state.foeDown && time - f.at < 60) est = { x: f.x, y: f.y };
+  // A base (seen sitting still, never off the ground) is still where it sat: the missiles' first points are only where
+  // its radar first saw them. Not a flier that sat on the ground at the start (2026-11-20, Hive-rw: the hunt searched
+  // its starting place and was shot down there).
+  const b = state.base;
+  if (b && !b.sure && Math.abs(est.x - b.x) < 200) {
+    b.sure = true;
+    say(`a base: the salvo came from where it sits on the ground (x ${Math.round(b.x)})`);
+  }
+  if (b && b.sure) est = { x: b.x, y: b.y };
   // Off away from where the missiles are, unless the arena's edge is that way.
   let dir = Math.sign(self.pos.x - gx / n) || -1;
   if (Math.abs(self.pos.x + dir * 320) > xLimit()) dir = -dir;
@@ -2056,7 +2069,7 @@ function huntSteer(e) {
   // Off, low and flat out: the missiles are 6 s out, and it must be 150 m from where they go by then.
   if (time < h.evadeUntil && !(e && e.seen)) return fly(clamp(h.fromX + h.dir * 400, -lim, lim), gy + 20, 60, 0.75, true);
   // A base (seen sitting still on the ground, never off it): shelled from out of its turrets' reach.
-  if (e && state.base && e.id === state.base.id) return siegeSteer(h, state.base);
+  if (e && state.base && state.base.sure && e.id === state.base.id) return siegeSteer(h, state.base);
   if (e && time - e.at < 6) {
     if (h.bow === undefined) {
       // Which way its deck runs from its core: toward where the hull was seen, else where it came from.
@@ -2463,7 +2476,7 @@ function tick() {
   let e = enemy();
   // Hunting a base it lost sight of: it is where it sat (see `read`).
   const b = state.base;
-  if (!e && state.hunt && b) e = { id: b.id, x: b.x, y: b.y, vx: 0, vy: 0, mass: b.mass, at: b.at, cx: b.x, cy: b.y, seen: false, still: true };
+  if (!e && state.hunt && b && b.sure) e = { id: b.id, x: b.x, y: b.y, vx: 0, vy: 0, mass: b.mass, at: b.at, cx: b.x, cy: b.y, seen: false, still: true };
   foeSize(e);
   if (frame % 15 === 3) salvoWatch(e);
   if (state.hunt) {
