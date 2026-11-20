@@ -1192,7 +1192,7 @@ function choose() {
  * - on an enemy found on the ground that its guns give next to nothing on (a base under thick armor), or one that
  *   takes the hunter apart while they give little. The chase, whose next look picks the strafe, the fortress or the
  *   wall.
- * A hunt that ended is not begun again for `retry` s: a salvo meanwhile is the tank's shield's.
+ * A hunt that ended is not begun again for 15 s: a salvo meanwhile is the tank's shield's.
  */
 function huntEnd(F) {
   const h = state.hunt;
@@ -1973,8 +1973,10 @@ function salvoWatch(e) {
   if (n > 0) state.inbound = { n, x: gx / n, y: gy / n, d: dmin, at: time };
   if (n >= 3) state.salvoAt = time;
   if (n < 3 || !huntOn || state.hunt || (e && e.seen)) return;
-  // A hunt that ended lately is not begun again: the tank's shield and lasers take this one.
-  if (time - (state.failed.hunt ?? -1e9) < retry) return;
+  // A hunt that ended in the last 15 s is not begun again (the tank's shield and lasers take this salvo). After that a
+  // salvo sends it hunting again (2026-11-20, Hive-rw: the chase after a hunt that found nothing was shot down by the
+  // next salvos while the old rule kept it from hiding for 120 s).
+  if (time - (state.failed.hunt ?? -1e9) < 15) return;
   if (state.phase !== 'fight' && state.phase !== 'land' && state.phase !== 'morph') return;
   // Where they came from: the first few seen of this salvo (the later ones were let go further along).
   const first = state.salvoPts.filter((q) => time - q.at < 2);
