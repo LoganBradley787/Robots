@@ -61,6 +61,8 @@ const huntOn = param('hunt', 1, { min: 0, max: 1 }); // 1: a salvo from an enemy
 const huntLow = param('huntLow', 40, { min: 10, max: 200 }); // m over the ground it searches at (out of a hull's radar reach)
 const huntGap = param('huntGap', 90, { min: 30, max: 140 }); // m under the enemy's core it holds (its radar sees 150 m into a bubble)
 const podEvery = param('podEvery', 4.5, { min: 1, max: 5 }); // s between its jammer pods while it hunts (a pod jams 5 s)
+const siegeOff = param('siegeOff', 320, { min: 100, max: 550 }); // m to the side of a base it shells from (its turrets reach 300 m)
+const siegeUp = param('siegeUp', 190, { min: 20, max: 300 }); // m over a base's core it shells from (the belly gun shoots down through its roof)
 const huntFor = param('huntFor', 45, { min: 10, max: 600 }); // s a hunt goes on with no clue (no hull, no core seen) before it ends
 
 const G = 9.81;
@@ -198,6 +200,16 @@ function read(e) {
   // Anvil, seed 1: seen for its first 2.5 s, climbing 4 m/s, then dark in its jammer's bubble until it is upon it.
   F.flies = seen && (e.y - minY > rise || low > 25 || e.vy > 2.5);
   if (F.flies) state.flewAt = time;
+  // A base: an enemy seen sitting still on the ground, never seen off it. Where it sits is known from then on, seen
+  // or not (a jammer hides its core past 150 m).
+  // Three looks at least (a flier sits on the ground for its first second or two).
+  if (seen && state.flewAt === undefined && low < 8 && Math.hypot(e.vx, e.vy) < 1) {
+    const n = (state.stillSeen ?? 0) + 1;
+    state.stillSeen = n;
+    if (n === 3) say(`a base: it sits still on the ground at x ${Math.round(e.x)} (t=${time.toFixed(0)})`);
+    if (n >= 3) state.base = { id: e.id, x: e.x, y: e.y, mass: e.mass, at: time };
+  }
+  if (state.flewAt !== undefined) state.base = undefined;
   const down = seen && low < 8 && Math.abs(e.vy) < 3;
   F.grounded = down ? F.grounded + 1 : 0;
   if (seen) state.foeDown = down;
@@ -1159,7 +1171,7 @@ function huntEnd(F) {
   if (h.ride) return null;
   if (F.seen) h.seenAt ??= time;
   if (F.seen) h.lastSeen = time;
-  const clue = Math.max(h.at + 8, h.lastSeen ?? -99, state.hull?.at ?? -99);
+  const clue = Math.max(h.at + 8, h.lastSeen ?? -99, state.hull?.at ?? -99, h.siegeAt ?? -99);
   const pct = (x) => `${Math.round(Math.max(0, x) * 100)}%`;
   let why;
   if (time - clue > huntFor) why = `the hunt found nothing in ${Math.round(time - clue)} s: up after it`;
@@ -1428,8 +1440,18 @@ function brain(e) {
           if (state.form === 'tank' && !(quiet && time - h.at > 4) && time - h.at < 20) break;
           h.ride = false;
           h.fromX = self.pos.x;
+          const lost = state.lossLog.filter((q) => q > h.at).length;
+          // A base to shell (see `siegeSteer`): no dash off low as the dart (2026-11-20: the dart slimmed down at 60 m/s
+          // 20 m up and rolled on the ground), it grows the hunter on the way up to where it shells from.
+          if (state.base) {
+            h.evadeUntil = time;
+            say(`the salvo is past (t=${time.toFixed(1)}, ${lost} parts lost riding it out): the hunter, to shell the base`);
+            goPhase('morph', 'hunter', 'hunting');
+            setTargets(['hunter'], []);
+            break;
+          }
           h.evadeUntil = time + 8;
-          say(`the salvo is past (t=${time.toFixed(1)}, ${state.lossLog.filter((q) => q > h.at).length} parts lost riding it out): slims down to the dart and hunts`);
+          say(`the salvo is past (t=${time.toFixed(1)}, ${lost} parts lost riding it out): slims down to the dart and hunts`);
           goPhase('morph', 'dart', 'hunting');
           setTargets(['dart', 'pods'], []);
           break;
@@ -2011,6 +2033,8 @@ function huntSteer(e) {
   if (h.ride) return fly(clamp(h.fromX + h.dir * 400, -lim, lim), gy + 30, FORMS.tank.vmax, FORMS.tank.lean, true);
   // Off, low and flat out: the missiles are 6 s out, and it must be 150 m from where they go by then.
   if (time < h.evadeUntil && !(e && e.seen)) return fly(clamp(h.fromX + h.dir * 400, -lim, lim), gy + 20, 60, 0.75, true);
+  // A base (seen sitting still on the ground, never off it): shelled from out of its turrets' reach.
+  if (e && state.base && e.id === state.base.id) return siegeSteer(h, state.base);
   if (e && time - e.at < 6) {
     if (h.bow === undefined) {
       // Which way its deck runs from its core: toward where the hull was seen, else where it came from.
@@ -2045,6 +2069,38 @@ function huntSteer(e) {
     }
   }
   return fly(h.legX, gy + huntLow, 45, 0.4);
+}
+
+/**
+ * The siege (2026-11-20, Bastion-r: 40 t of armor that never moves, its core 20 plates deep, a dart from each of
+ * twenty bays every 4 s at whatever its radars see, and laser turrets that reach 300 m). Close in, the tank lost 228
+ * parts in 20 s over it and died in two minutes having taken 13 of its 2268; the wall cost 4500 juice to land and grow
+ * and saw nothing from 200 m. So the hunter keeps `siegeOff` m to the side and `siegeUp` m over it, out of its
+ * turrets' reach and inside its own jammer's bubble, and its belly gun's bolts (1500 each, through six plates; they fly
+ * 600 m) dig toward the core from over its roof, every bolt down about the same line.
+ */
+function siegeSteer(h, b) {
+  const me = self.pos;
+  const lim = xLimit();
+  let side = h.siegeSide ?? (Math.sign(me.x - b.x) || 1);
+  if (Math.abs(b.x + side * siegeOff) > lim - 40) side = -side;
+  // Found by its darts where it shells from (hurt fast there, not on the way): the other side.
+  const ty = Math.min(b.y + siegeUp, arena ? arena.y - 60 : 1e9);
+  const there = Math.hypot(me.x - (b.x + side * siegeOff), me.y - ty) < 60;
+  h.thereAt = there ? (h.thereAt ?? time) : undefined;
+  if (there && time - h.thereAt > 10 && state.F && state.F.hurt20 > 60 && time - (h.sideAt ?? -99) > 30 && Math.abs(b.x - side * siegeOff) < lim - 40) {
+    side = -side;
+    h.sideAt = time;
+    say(`shelled where it shells from (${Math.round(state.F.hurt20)} parts' worth in 20 s): to its other side`);
+  }
+  h.siegeSide = side;
+  h.siegeAt = time;
+  const tx = b.x + side * siegeOff;
+  if (time - (h.siegeSaid ?? -99) > 30) {
+    say(`shelling the base at x ${Math.round(b.x)} from ${Math.round(Math.hypot(tx - b.x, ty - b.y))} m, its ${side > 0 ? 'right' : 'left'} (t=${time.toFixed(0)}, ${state.bolts} bolts so far)`);
+    h.siegeSaid = time;
+  }
+  return fly(tx, ty, 45, 0.3);
 }
 
 function pilot(e) {
@@ -2175,7 +2231,7 @@ function cannons(e) {
     else st.outAt = undefined;
     // In reach, or seen near lately (a jammer hides it until it is within 150 m): a charge takes 6 s, so it starts early.
     const reach = d < 330 && inArc;
-    const near = inArc && (reach || (time - e.at < 20 && d < 650) || (!e.seen && time - e.at < 10));
+    const near = inArc && (reach || (time - e.at < 20 && d < 650) || (!e.seen && time - e.at < 10) || (e.still && d < 560));
     let fire = 0;
     if (charged >= 0.999) {
       if (st.full < 0) st.full = time;
@@ -2381,7 +2437,10 @@ function tick() {
     say(`brick: ${state.known.size} parts${state.flipped ? ', flipped' : ''}, the dart grows inside`);
     return;
   }
-  const e = enemy();
+  let e = enemy();
+  // Hunting a base it lost sight of: it is where it sat (see `read`).
+  const b = state.base;
+  if (!e && state.hunt && b) e = { id: b.id, x: b.x, y: b.y, vx: 0, vy: 0, mass: b.mass, at: b.at, cx: b.x, cy: b.y, seen: false, still: true };
   foeSize(e);
   if (frame % 15 === 3) salvoWatch(e);
   if (state.hunt) {
