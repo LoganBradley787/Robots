@@ -191,28 +191,45 @@ function extremes(t) {
 function bestPart(target, from, floorY) {
   const list = target.parts > huge ? scan(target.id, { near: from, most }) : scanned(target.id);
   if (!list || list.length === 0) return undefined;
-  const shells = (p) => Math.ceil(p.health / (damage * (SHELL[p.type] ?? 1)));
-  const order = list.map((p) => ({ p, bound: (WORTH[p.type] ?? 1) / shells(p) }));
+  // Each part's place from here and the shells it takes, worked out once, not once per part it may be in front of.
+  const n = list.length;
+  const xs = [];
+  const ys = [];
+  const cs = [];
+  const order = [];
+  for (let i = 0; i < n; i++) {
+    const p = list[i];
+    xs[i] = p.pos.x - from.x;
+    ys[i] = p.pos.y - from.y;
+    cs[i] = Math.ceil(p.health / (damage * (SHELL[p.type] ?? 1)));
+    order[i] = { i, bound: (WORTH[p.type] ?? 1) / cs[i] };
+  }
   order.sort((a, b) => b.bound - a.bound);
   let best;
-  for (const { p, bound } of order) {
+  for (const { i, bound } of order) {
     if (best && bound <= best.score) break;
+    const p = list[i];
     if (p.pos.y < floorY) continue; // too low for the gun to get a line to
     const worth = WORTH[p.type] ?? 1;
-    const rx = p.pos.x - from.x;
-    const ry = p.pos.y - from.y;
+    const rx = xs[i];
+    const ry = ys[i];
     const d = Math.hypot(rx, ry);
     if (d < 0.1) continue;
     const ux = rx / d;
     const uy = ry / d;
-    let cost = shells(p);
-    for (const q of list) {
-      if (q === p) continue;
-      const qx = q.pos.x - from.x;
-      const qy = q.pos.y - from.y;
+    const end = d - 0.3;
+    let cost = cs[i];
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      const qx = xs[j];
+      const qy = ys[j];
       const along = qx * ux + qy * uy;
-      if (along <= 0 || along >= d - 0.3) continue;
-      if (Math.abs(qx * uy - qy * ux) < 0.6) cost += shells(q);
+      if (along <= 0 || along >= end) continue;
+      if (Math.abs(qx * uy - qy * ux) < 0.6) {
+        cost += cs[j];
+        // More in front only costs more: once it cannot beat the best, the rest need not be counted.
+        if (best && worth / cost <= best.score) break;
+      }
     }
     const score = worth / cost;
     if (!best || score > best.score) best = { p, score };

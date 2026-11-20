@@ -168,28 +168,45 @@ function bestPart(target, from) {
     list = cut;
   }
   // Best first by what each could score with nothing in front of it; stop once none left can beat the best.
-  const order = list.map((p) => ({ p, bound: (WORTH[p.type] ?? 1) / Math.max(1, p.health) }));
+  // Each part's place from here, worked out once, not once per part it may be in front of.
+  const n = list.length;
+  const xs = [];
+  const ys = [];
+  const order = [];
+  for (let i = 0; i < n; i++) {
+    const p = list[i];
+    xs[i] = p.pos.x - from.x;
+    ys[i] = p.pos.y - from.y;
+    order[i] = { i, bound: (WORTH[p.type] ?? 1) / Math.max(1, p.health) };
+  }
   order.sort((a, b) => b.bound - a.bound);
   let best;
-  for (const { p, bound } of order) {
+  for (const { i, bound } of order) {
     if (best && bound <= best.score) break;
-    const rx = p.pos.x - from.x;
-    const ry = p.pos.y - from.y;
+    const p = list[i];
+    const worth = WORTH[p.type] ?? 1;
+    const rx = xs[i];
+    const ry = ys[i];
     const d = Math.hypot(rx, ry);
     if (d < 0.1) continue;
     const ux = rx / d;
     const uy = ry / d;
+    const end = d - 0.3;
     let cost = Math.max(1, p.health);
     if (big) cost += p.cover;
-    else for (const q of list) {
-      if (q === p) continue;
-      const qx = q.pos.x - from.x;
-      const qy = q.pos.y - from.y;
+    else for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      const qx = xs[j];
+      const qy = ys[j];
       const along = qx * ux + qy * uy;
-      if (along <= 0 || along >= d - 0.3) continue;
-      if (Math.abs(qx * uy - qy * ux) < 0.6) cost += q.health;
+      if (along <= 0 || along >= end) continue;
+      if (Math.abs(qx * uy - qy * ux) < 0.6) {
+        cost += list[j].health;
+        // More in front only costs more: once it cannot beat the best, the rest need not be counted.
+        if (best && worth / cost <= best.score) break;
+      }
     }
-    const score = (WORTH[p.type] ?? 1) / cost;
+    const score = worth / cost;
     if (!best || score > best.score) best = { p, score };
   }
   return best && best.p;
