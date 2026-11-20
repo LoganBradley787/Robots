@@ -61,6 +61,7 @@ const huntOn = param('hunt', 1, { min: 0, max: 1 }); // 1: a salvo from an enemy
 const huntLow = param('huntLow', 40, { min: 10, max: 200 }); // m over the ground it searches at (out of a hull's radar reach)
 const huntGap = param('huntGap', 90, { min: 30, max: 140 }); // m under the enemy's core it holds (its radar sees 150 m into a bubble)
 const podEvery = param('podEvery', 4.5, { min: 1, max: 5 }); // s between its jammer pods while it hunts (a pod jams 5 s)
+const huntFor = param('huntFor', 45, { min: 10, max: 600 }); // s a hunt goes on with no clue (no hull, no core seen) before it ends
 
 const G = 9.81;
 // Seconds a job to make each part takes (its def's build time, times 3).
@@ -199,6 +200,7 @@ function read(e) {
   if (F.flies) state.flewAt = time;
   const down = seen && low < 8 && Math.abs(e.vy) < 3;
   F.grounded = down ? F.grounded + 1 : 0;
+  if (seen) state.foeDown = down;
   F.airborne = seen && !down ? F.airborne + 1 : seen ? 0 : F.airborne;
   F.seenFor = seen ? F.seenFor + 1 : 0;
   F.slow = seen && Math.hypot(e.vx, e.vy) < 6 ? (F.slow ?? 0) + 1 : 0;
@@ -1086,7 +1088,7 @@ function choose() {
     if (F.grounded >= 2) return ['strafe', `it sits on the ground ${Math.round(F.range)} m off: over it, guns under the keel`];
     return ['chase', 'out of the brick: after it in the air'];
   }
-  if (cur === 'hunt') return [cur];
+  if (cur === 'hunt') return huntEnd(F) ?? [cur];
   if (cur === 'bastion') {
     if (giant()) return [cur];
     return ['chase', `no heavy flier for 90 s (the enemy is ${tons} now): up after it`];
@@ -1140,9 +1142,42 @@ function choose() {
   return [cur];
 }
 
+/**
+ * When the hunt is over (2026-11-20, Bastion-r: a salvo in the opening sent it hunting for good, and it hung 1450 m off
+ * the base for 250 s doing nothing). It hunts while it rides a salvo out, while it has a clue (a hull over it, the core
+ * seen) and while its guns work on what it found. It ends:
+ * - with nothing found: no hull and no core seen for `huntFor` s. Up after it as the tank: the chase searches from
+ *   where it was last seen.
+ * - on an enemy found on the ground that its guns give next to nothing on (a base under thick armor), or one that
+ *   takes the hunter apart while they give little. The chase, whose next look picks the strafe, the fortress or the
+ *   wall.
+ * A hunt that ended is not begun again for `retry` s: a salvo meanwhile is the tank's shield's.
+ */
+function huntEnd(F) {
+  const h = state.hunt;
+  if (!h) return ['chase', 'no hunt under way'];
+  if (h.ride) return null;
+  if (F.seen) h.seenAt ??= time;
+  if (F.seen) h.lastSeen = time;
+  const clue = Math.max(h.at + 8, h.lastSeen ?? -99, state.hull?.at ?? -99);
+  const pct = (x) => `${Math.round(Math.max(0, x) * 100)}%`;
+  let why;
+  if (time - clue > huntFor) why = `the hunt found nothing in ${Math.round(time - clue)} s: up after it`;
+  else if (h.seenAt !== undefined && time - h.seenAt > 15) {
+    const [a, n] = aim(15);
+    if (n >= 8 && a < 0.1 && F.grounded >= 5) why = `found it on the ground, but the hunter's guns gave ${pct(a)} of 15 s on it`;
+    else if (n >= 8 && a < 0.15 && F.hurt20 >= 30) why = `the hunter is being taken apart (${Math.round(F.hurt20)} parts' worth in 20 s) and its guns gave ${pct(a)}`;
+  }
+  if (!why) return null;
+  state.failed.hunt = time;
+  return ['chase', why];
+}
+
 /** One line for each change of plan, logged whatever `verbose` is (Logan watches these in the app). */
 function setPlan(next, why) {
   log(`plan: ${next} because ${why} (t=${time.toFixed(0)}, ${state.form}, tank ${Math.round(tank() ?? 0)})`);
+  // Out of the hunt: no more pods lit, flown and grown by the new plan.
+  if (next !== 'hunt') state.hunt = undefined;
   state.plan = next;
   state.planAt = time;
   state.plans++;
@@ -1504,7 +1539,18 @@ function brain(e) {
         break;
       }
       const p = current();
-      if (p && settled(p, p.want.length)) {
+      // How far it still has to go, and when that last got shorter.
+      if (p && (state.progOf !== state.since || p.want.length + p.extra.length < state.progLeft)) {
+        state.progOf = state.since;
+        state.progLeft = p.want.length + p.extra.length;
+        state.progAt = time;
+      }
+      // Grown as far as it will grow here: nothing gained for 20 s (longer than any one part takes), 30 s in (2026-11-20, Bastion-r: a hunter rolled
+      // onto its back on the ground grew itself again the other way up, 25 of its cells under the ground and 27 old
+      // parts it could not sell; it lay there for 250 s). It fights as it is, and grows the rest once it can.
+      const stuck = p && t > 30 && time - state.progAt > 20;
+      if (p && (settled(p, p.want.length) || stuck)) {
+        if (stuck) say(`the ${state.form} grows no further here (${p.want.length} cells to make, ${p.extra.length} old parts): fights as it is`);
         goPhase('fight', state.form, 'grown');
         setTargets([state.form], []);
         state.been[state.form] = true;
@@ -1875,10 +1921,16 @@ function salvoWatch(e) {
   // Round 7a: what is coming at it, for the shield wall (two or more within 500 m, or one within 250 m).
   if (n > 0) state.inbound = { n, x: gx / n, y: gy / n, d: dmin, at: time };
   if (n < 3 || !huntOn || state.hunt || (e && e.seen)) return;
+  // A hunt that ended lately is not begun again: the tank's shield and lasers take this one.
+  if (time - (state.failed.hunt ?? -1e9) < retry) return;
   if (state.phase !== 'fight' && state.phase !== 'land' && state.phase !== 'morph') return;
   // Where they came from: the first few seen of this salvo (the later ones were let go further along).
   const first = state.salvoPts.filter((q) => time - q.at < 2);
-  const est = { x: first.reduce((a, q) => a + q.x, 0) / first.length, y: first.reduce((a, q) => a + q.y, 0) / first.length };
+  let est = { x: first.reduce((a, q) => a + q.x, 0) / first.length, y: first.reduce((a, q) => a + q.y, 0) / first.length };
+  // An enemy last seen sitting on the ground (a base in its bubble) is still there: the missiles' first points are only
+  // where its radar first saw them (2026-11-20, Bastion-r: 520 m short of the base, and the hunt searched there).
+  const f = state.foe;
+  if (f && state.foeDown && time - f.at < 60) est = { x: f.x, y: f.y };
   // Off away from where the missiles are, unless the arena's edge is that way.
   let dir = Math.sign(self.pos.x - gx / n) || -1;
   if (Math.abs(self.pos.x + dir * 320) > xLimit()) dir = -dir;
@@ -1891,7 +1943,9 @@ function salvoWatch(e) {
   // 2026-11-20 (Logan: shedding its armor the moment the missiles arrive is backwards): the tank, flying and grown,
   // rides the salvo out as it is, its shield toward the missiles, off low and away; it slims down for the hunt once
   // they are past (the next salvo at a place the launcher cannot see is about 45 s off).
-  if (now === 'tank' && state.phase === 'fight' && state.flying) {
+  // Still growing, in the air, it grows on and rides it out the same (2026-11-20, Bastion-r: a salvo 0.2 s into the
+  // dart's turning into the tank stripped it back to the dart).
+  if (now === 'tank' && (state.phase === 'fight' || state.phase === 'morph') && state.flying) {
     state.hunt.ride = true;
     state.hunt.evadeUntil = Infinity;
     setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}): rides it out in the tank, shield up, then hunts`);
