@@ -204,7 +204,7 @@ function read(e) {
   // or not (a jammer hides its core past 150 m).
   // It is sure of it (`sure`) seen still twice 10 s apart, or once a salvo came from there (see `salvoWatch`): a
   // flier sits on the ground for its first second or two (Hive).
-  if (seen && state.flewAt === undefined && low < 8 && Math.hypot(e.vx, e.vy) < 1) {
+  if (seen && state.flewAt === undefined && !state.noBase && low < 8 && Math.hypot(e.vx, e.vy) < 1) {
     const was = state.base;
     const sure = !!was && (was.sure || time - was.first > 10);
     if (sure && !was.sure) say(`a base: it still sits on the ground at x ${Math.round(e.x)} (t=${time.toFixed(0)})`);
@@ -1983,7 +1983,9 @@ function salvoWatch(e) {
   // its radar first saw them. Not a flier that sat on the ground at the start (2026-11-20, Hive-rw: the hunt searched
   // its starting place and was shot down there).
   const b = state.base;
-  if (b && !b.sure && Math.abs(est.x - b.x) < 200) {
+  // Close: Bastion's first salvos traced back to 0 to 17 m from where it sat; Hive-rw's (a flier that sat on the
+  // ground at the start) to 134 m from there.
+  if (b && !b.sure && Math.abs(est.x - b.x) < 80) {
     b.sure = true;
     say(`a base: the salvo came from where it sits on the ground (x ${Math.round(b.x)})`);
   }
@@ -2043,6 +2045,10 @@ function hullCheck() {
     const c = contacts.find((k) => k.id === o.sightId);
     if (c && c.mass < 30) continue;
     state.hull = { x: p.pos.x + Math.cos(o.aim) * o.sight, y: p.pos.y + Math.sin(o.aim) * o.sight, at: time };
+    // A hull in the air: what it took for a base was a flier sitting at the start.
+    if (state.base) say(`a hull in the air: the base at x ${Math.round(state.base.x)} was not one`);
+    state.base = undefined;
+    state.noBase = true;
     if (time - (state.hullSaid ?? -99) > 15) {
       say(`a hull over it: ${Math.round(o.sight)} m up at x ${Math.round(state.hull.x)} (t=${time.toFixed(0)})`);
       state.hullSaid = time;
