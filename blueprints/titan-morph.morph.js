@@ -850,7 +850,7 @@ function runJobs() {
     if (r && r.ok) {
       tankNow -= r.cost;
       building.add(key(next.x, next.y));
-      state.info[r.id] = { type: next.part, x: next.x, y: next.y, rot: next.rot };
+      state.info[r.id] = { type: next.part, x: next.x, y: next.y, rot: next.rot, mod: next.mod };
       state.made.add(r.id);
       if ((next.tags ?? []).includes('ballast')) state.ballast.add(r.id);
       state.making++;
@@ -1253,6 +1253,19 @@ function brain(e) {
       // Round 6: hunting, it is the hunter and nothing else (a new dart out of the cocoon grows its cannons again).
       // Hurt, it grows its lost parts again where it is: a cocoon has no pods, and seen it was shot down.
       if (state.hunt) {
+        const h = state.hunt;
+        if (h.ride) {
+          // The salvo is past: nothing coming for 3 s (or 20 s gone). Then off as the dart with its pods, as before.
+          const quiet = time - (state.inbound?.at ?? -99) > 3;
+          if (state.form === 'tank' && !(quiet && time - h.at > 4) && time - h.at < 20) break;
+          h.ride = false;
+          h.fromX = self.pos.x;
+          h.evadeUntil = time + 8;
+          say(`the salvo is past (t=${time.toFixed(1)}, ${state.lossLog.filter((q) => q > h.at).length} parts lost riding it out): slims down to the dart and hunts`);
+          goPhase('morph', 'dart', 'hunting');
+          setTargets(['dart', 'pods'], []);
+          break;
+        }
         if (state.form !== 'hunter' && !(state.form === 'dart' && time < state.hunt.evadeUntil)) {
           goPhase('morph', 'hunter', `hunting: from the ${state.form}${air ? '' : ', on the ground'}`);
           setTargets(['hunter'], []);
@@ -1729,6 +1742,15 @@ function salvoWatch(e) {
   // Flying, it sheds to the dart with its pods and flies off first (round 7a: the tank grew the hunter where it was and
   // the salvo caught it soft).
   const as = FORMS[now]?.air && state.flying ? 'dart' : 'hunter';
+  // 2026-11-20 (Logan: shedding its armor the moment the missiles arrive is backwards): the tank, flying and grown,
+  // rides the salvo out as it is, its shield toward the missiles, off low and away; it slims down for the hunt once
+  // they are past (the next salvo at a place the launcher cannot see is about 45 s off).
+  if (now === 'tank' && state.phase === 'fight' && state.flying) {
+    state.hunt.ride = true;
+    state.hunt.evadeUntil = Infinity;
+    setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}): rides it out in the tank, shield up, then hunts`);
+    return;
+  }
   setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}): it hides in its own jammer's bubble and hunts`);
   goPhase('morph', as, 'hunting');
   setTargets(as === 'dart' ? ['dart', 'pods'] : ['hunter'], []);
@@ -1785,6 +1807,8 @@ function huntSteer(e) {
   const me = self.pos;
   const gy = groundY();
   const lim = xLimit();
+  // Riding the salvo out in the tank: off away from it, low, as fast as the tank goes (its shield turns to them).
+  if (h.ride) return fly(clamp(h.fromX + h.dir * 400, -lim, lim), gy + 30, FORMS.tank.vmax, FORMS.tank.lean, true);
   // Off, low and flat out: the missiles are 6 s out, and it must be 150 m from where they go by then.
   if (time < h.evadeUntil && !(e && e.seen)) return fly(clamp(h.fromX + h.dir * 400, -lim, lim), gy + 20, 60, 0.75, true);
   if (e && time - e.at < 6) {
@@ -2175,7 +2199,7 @@ function tick() {
   pilot(e);
   if (trace > 0 && frame % Math.round(trace * 60) === 0) {
     const ex = e ? `e ${Math.round(e.x - self.pos.x)},${Math.round(e.y - self.pos.y)}${e.seen ? '' : ' unseen'}` : 'no enemy';
-    log(`trace ${state.hunt ? 'hunting ' : ''}${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} ${ex}${state.flyT ? ` to ${state.flyT}` : ''}${(() => { const h = [0, 0, 0, 0, 0, 0]; let d = 0, n = 0; for (const p of liveParts().values()) if (p.type === 'laser') { h[p.out.sightSide ?? 0]++; if (p.out.sightSide === 0) { d += p.out.sight ?? 0; n++; } } return ` sights ${h.join('/')} none-at ${n ? Math.round(d / n) : '-'}`; })()}`);
+    log(`trace ${state.hunt ? 'hunting ' : ''}${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} ${ex}${state.flyT ? ` to ${state.flyT}` : ''}${(() => { const h = [0, 0, 0, 0, 0, 0]; let d = 0, n = 0; for (const p of liveParts().values()) if (p.type === 'laser') { h[p.out.sightSide ?? 0]++; if (p.out.sightSide === 0) { d += p.out.sight ?? 0; n++; } } let a = 0; for (const id of liveParts().keys()) if (ADDS[state.info[id]?.mod] !== undefined) a++; return ` sights ${h.join('/')} none-at ${n ? Math.round(d / n) : '-'} adds ${a}`; })()}`);
   }
   if (trace > 0 && frame % 1800 === 900) {
     const list = turrets().map((t) => `${t.name} ${state.can[t.name]?.shots ?? 0}/${Math.round(state.can[t.name]?.blocked ?? 0)}s`);
