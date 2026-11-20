@@ -18,6 +18,10 @@
 //   under the keel), `bastion` (a heavy flier), `fortress` (out-gunned in the air), `wall` (a slow ground enemy chase
 //   and strafe do not hurt: it lands 40 m off its side as a tower of 30 lasers) and `hunt` (round 6). A plan that did
 //   not work waits `retry` s. Shield walls and a roof grow toward missiles and rams and go once the threat is past.
+//   Part 3 (Logan's replay: a tank hovering over a Palisade panel for 220 s, shot at and giving nothing back): hurt is
+//   measured as health taken (parts' worth, healed or not), not parts lost; what its guns give is lasers burning and
+//   bolts let go (`aim`); a chase whose guns give nothing tries other spots (`angleWatch`: level, under, close, the
+//   far side), then another target or a plan with other guns.
 //   Every form keeps its keel (frames along its bottom row) and its heart (radar, batteries round the core), so any
 //   form can grow out of any other on the ground.
 // - The pilot flies whatever form it has: it finds its lift (tag `lift`), pushers (`pushr`, `pushl`) and gyros
@@ -120,10 +124,17 @@ function liveParts() {
 
 function enemy() {
   let best = null;
+  let skipped = null;
   for (const c of contacts) {
     if (c.side !== 'enemy' || !c.core || c.mass < 30) continue;
+    // One its guns found no angle on from any spot is left a minute while there is another.
+    if (time - (state.skipFoe[c.id] ?? -99) < 60) {
+      if (!skipped || c.mass > skipped.mass) skipped = c;
+      continue;
+    }
     if (!best || c.mass > best.mass) best = c;
   }
+  best ??= skipped;
   if (best) state.foe = { id: best.id, x: best.pos.x, y: best.pos.y, vx: best.vel.x, vy: best.vel.y, mass: best.mass, at: time, cx: best.center.x, cy: best.center.y };
   const f = state.foe;
   if (!f || time - f.at > 30) return null;
@@ -151,18 +162,25 @@ function read(e) {
   const me = self.pos;
   const gy = groundY();
   const seen = !!(e && e.seen);
-  let on = 0, guns = 0;
+  let on = 0, guns = 0, nl = 0, lon = 0, nc = 0;
   for (const p of liveParts().values()) {
     if (p.type === 'laser') {
       guns++;
+      nl++;
       if (p.out.sightSide === 3) on++;
+      if (p.out.sightSide === 3 && (p.out.sight ?? 0) <= 300) lon++;
     } else if (p.type === 'cannon') {
       guns++;
+      nc++;
       if (p.out.sightSide === 3 || (seen && p.out.sightSide !== 1 && state.can[(p.tags.find((t) => t.endsWith('.cannon')) ?? '').slice(0, -7)]?.outAt === undefined)) on++;
     }
   }
   while (state.lossLog.length > 0 && state.lossLog[0] < time - 60) state.lossLog.shift();
-  const s = { t: time, seen, mass: seen ? e.mass : undefined, y: seen ? e.y : undefined, on: guns > 0 ? on / guns : 0 };
+  // What its guns really give (round 7a part 3): lasers whose sight is the enemy in their reach, and the bolts let go.
+  const bolts = state.bolts - (F.boltsWas ?? state.bolts);
+  F.boltsWas = state.bolts;
+  const s = { t: time, seen, mass: seen ? e.mass : undefined, y: seen ? e.y : undefined, on: guns > 0 ? on / guns : 0, nl, lon, nc, bolts, hurt: state.hurtAcc, juice: tank() ?? 0, id: e ? e.id : -1 };
+  state.hurtAcc = 0;
   F.samples.push(s);
   while (F.samples.length > 0 && F.samples[0].t < time - 60) F.samples.shift();
   const last = F.samples.filter((q) => q.seen && q.t > time - 30).pop();
@@ -190,6 +208,9 @@ function read(e) {
   F.rammer = time - (state.heavyFlewAt ?? -99) < 30;
   if (F.rammer) state.rammerAt = time;
   F.lost20 = state.lossLog.filter((t) => t > time - 20).length;
+  F.hurt20 = F.samples.filter((q) => q.t > time - 20).reduce((a, q) => a + q.hurt, 0);
+  // Juice spent in the last minute (on heals, mostly, while it is shot at): it pays for the fight either way.
+  F.drain = F.samples.length > 0 ? F.samples[0].juice - s.juice : 0;
   F.on = onShare(10);
   F.seen60 = F.samples.filter((q) => q.seen).length / Math.max(1, F.samples.length);
 }
@@ -198,6 +219,31 @@ function read(e) {
 function onShare(window) {
   const list = state.F ? state.F.samples.filter((q) => q.t > time - window) : [];
   return list.reduce((a, q) => a + q.on, 0) / Math.max(1, list.length);
+}
+
+/**
+ * How much its guns give, over the last `window` s the enemy (this one) was seen: lasers burning it (the share of them
+ * whose sight is on it, in reach) and cannons letting go (against one bolt a cannon each 7 s), weighed by their count.
+ * The old `on` took a cannon in its arc and not blocked as on, so a tank whose roof guns could not see down past its
+ * own roof read as half on (2026-11-20, Logan's replay: 220 s hovering over a Palisade panel, taking fire, giving none).
+ * Returns the share and the seconds seen.
+ */
+function aim(window) {
+  const F = state.F;
+  const id = F && F.samples.length > 0 ? F.samples[F.samples.length - 1].id : -1;
+  const list = F ? F.samples.filter((q) => q.t > time - window && q.seen && q.id === id) : [];
+  if (list.length === 0) return [0, 0];
+  let nl = 0, lon = 0, nc = 0, bolts = 0;
+  for (const q of list) {
+    nl += q.nl;
+    lon += q.lon;
+    nc += q.nc;
+    bolts += q.bolts;
+  }
+  const L = nl > 0 ? lon / nl : 0;
+  const C = nc > 0 ? Math.min(1, (bolts * 7) / nc) : 0;
+  const n = (nl + nc) / list.length;
+  return [n > 0 ? (L * nl + C * nc) / (nl + nc) : 0, list.length];
 }
 
 /** The share of its mass the enemy lost in the last `window` s: the first and the last few seconds it was seen. */
@@ -736,6 +782,7 @@ function watchParts() {
       state.quietAt[key(i.x, i.y)] = time;
       state.lossT.push(time);
       state.lossLog.push(time);
+      state.hurtAcc += state.hp[id] !== undefined && state.hpMax[id] ? state.hp[id] / state.hpMax[id] : 1;
       state.lostHere++;
       if (state.shellSet.has(id)) state.shellLost++;
     }
@@ -930,7 +977,12 @@ function guardAll() {
   for (const p of list) {
     if (state.info[p.id] === undefined || state.extraSet.has(p.id)) continue;
     const was = hp[p.id];
-    if (was !== undefined && p.health < was - 0.01) state.hitAt[p.id] = state.lastHit = time;
+    if (was === undefined) state.hpMax[p.id] = p.maxHealth;
+    else if (p.health < was - 0.01) {
+      state.hitAt[p.id] = state.lastHit = time;
+      // Damage taken, in parts' worth: a robot that heals what is hit loses few parts but is still being hurt.
+      state.hurtAcc += (was - p.health) / p.maxHealth;
+    }
     hp[p.id] = p.health;
     const share = p.health / p.maxHealth;
     if (share >= 0.9) continue;
@@ -1023,7 +1075,10 @@ function choose() {
   const cur = state.plan;
   const held = time - (state.planAt ?? 0);
   const juice = tank() ?? 0;
-  const failed = (p) => time - (state.failed[p] ?? -1e9) < retry;
+  // Being hurt (healed or not) it tries a plan that failed again sooner: holding on as it is costs it too.
+  const hurt = F.hurt20 >= 15;
+  const failed = (p) => time - (state.failed[p] ?? -1e9) < (hurt ? retry / 2 : retry);
+  const [a20] = aim(20);
   const tons = `${(F.mass / 1000).toFixed(1)} t`;
   const pct = (x) => `${Math.round(Math.max(0, x) * 100)}%`;
   if (F.rammer && cur !== 'bastion' && cur !== 'hunt' && (juice > 3500 || !cur)) return ['bastion', `it is ${tons} and flies, ${Math.round(F.range)} m off: a base it cannot shove`];
@@ -1040,12 +1095,19 @@ function choose() {
   if (cur === 'chase' || cur === 'strafe') {
     // Out-gunned: being shot up by a flier while its own guns are seldom on it (an enemy that mends itself loses no
     // mass, so what its guns get onto is the measure of what it gives back).
-    if (held > 20 && time - (state.flewAt ?? -99) < 10 && F.lost20 >= 15 && onShare(20) < 0.2 && juice > 2500 && !failed('fortress')) {
+    // Round 7a part 3: or hurt (parts' worth of health taken in 20 s, healed or not) while its guns give next to nothing
+    // after it tried two other spots (a strafe has one spot).
+    const outGunned = (F.lost20 >= 15 && onShare(20) < 0.2) || (hurt && a20 < 0.15 && (cur === 'strafe' || state.slotsTried >= 2 || time - (state.noAngle ?? -99) < 2));
+    if (held > 20 && time - (state.flewAt ?? -99) < 10 && outGunned && juice > 2500 && !failed('fortress')) {
       state.failed[cur] = time;
-      return ['fortress', `out-gunned in the air: ${F.lost20} parts lost in 20 s, its guns on the enemy ${pct(onShare(20))} of the time: down to the fortress, guns up`];
+      return ['fortress', `out-gunned in the air: ${F.lost20} parts lost and ${Math.round(F.hurt20)} parts' worth of hurt in 20 s, its guns gave ${pct(a20)}: down to the fortress, guns up`];
     }
     // Slow, not only grounded: a ground titan that follows it about (Juggernaut, 20 m/s under it) would ram the wall.
-    if (held > slow && F.seen60 > 0.6 && F.slow > 10 && drop(slow) < 0.08 && juice > 4500 && !failed('wall')) {
+    // The wall costs: 4500 in the tank, or 3000 when the fight drains it anyway (heals under fire).
+    const wallJuice = F.drain > 400 ? 3000 : 4500;
+    // No angle from any spot (see `angleWatch`) on a slow enemy: the wall now, not after `slow` s.
+    const stuck = cur === 'chase' && time - (state.noAngle ?? -99) < 2;
+    if ((held > slow || stuck) && F.seen60 > 0.6 && F.slow > 10 && drop(slow) < 0.08 && juice > wallJuice && !failed('wall')) {
       state.failed[cur] = time;
       return ['wall', `${Math.round(held)} s ${cur === 'strafe' ? 'over it' : 'after it'} took ${pct(drop(slow))} off it: down to a wall of lasers`];
     }
@@ -1084,12 +1146,73 @@ function setPlan(next, why) {
   state.plan = next;
   state.planAt = time;
   state.plans++;
+  state.slot = 0;
+  state.slotAt = time;
+  state.slotsTried = 0;
+  state.slotSide = undefined;
+}
+
+/**
+ * Where the chase holds, against the enemy (round 7a part 3, Logan: "this IDIOT just sits there hovering in the air as
+ * it gets shot at constantly"): `over` (the tank's range off, a little over it), `level`, `under`, `close` and the
+ * `far side`. The tank's guns are on its roof: an enemy under its roof line is hidden by the roof (2026-11-20: 33 m
+ * over a Palisade panel 200 m off, its lasers saw its own parts and its cannons were blocked for 220 s).
+ */
+const SLOTS = ['over', 'level', 'under', 'close', 'far side'];
+
+/**
+ * Once a second while it chases: its guns have given under a tenth of what they could for 12 s while the enemy was
+ * seen, 20 s into a spot: the next spot. A spot that works is held. Every spot tried and none works: another enemy
+ * robot its guns may reach, or, with none, `noAngle` for `choose()` (a plan that brings other guns).
+ */
+function angleWatch(e) {
+  const air = FORMS[state.form]?.air === true;
+  if (state.plan !== 'chase' || state.phase !== 'fight' || !air || state.hunt || !e) return;
+  if (e.id !== state.slotFoe) {
+    state.slotFoe = e.id;
+    state.slot = 0;
+    state.slotAt = time;
+    state.slotsTried = 0;
+    state.slotSide = undefined;
+  }
+  if (time - state.slotAt < 20) return;
+  const [a, n] = aim(12);
+  if (n < 8 || a >= 0.1) return;
+  state.slotsTried++;
+  state.slotAt = time;
+  state.slotSide = undefined;
+  const was = SLOTS[state.slot];
+  if (state.slotsTried >= SLOTS.length) {
+    state.slotsTried = 0;
+    state.slot = 0;
+    // Another of its robots (a swarm's other module, its main body) may be in reach of its guns.
+    if (altFoe(e)) {
+      state.skipFoe[e.id] = time;
+      say(`no angle from any spot on it (its guns on it ${Math.round(a * 100)}% of 12 s): another target`);
+      return;
+    }
+    state.noAngle = time;
+    say(`no angle from any spot on it (its guns on it ${Math.round(a * 100)}% of 12 s)`);
+    return;
+  }
+  state.slot = (state.slot + 1) % SLOTS.length;
+  say(`its guns gave ${Math.round(a * 100)}% of 12 s from ${was} it (${Math.round(state.F.hurt20)} parts' worth of hurt in 20 s): tries ${SLOTS[state.slot]} it`);
+}
+
+/** Another live enemy robot with a core, not the one it has, not one it gave up on lately. */
+function altFoe(e) {
+  for (const c of contacts) {
+    if (c.side !== 'enemy' || !c.core || c.mass < 30 || c.id === e.id || time - (state.skipFoe[c.id] ?? -99) < 60) continue;
+    return c;
+  }
+  return null;
 }
 
 /** Once a second after the crack: read the fight and choose. */
 function decide(e) {
   read(e);
   if (state.phase === 'open' || state.phase === 'crack' || state.plan === undefined) return;
+  angleWatch(e);
   const [next, why] = choose();
   if (next !== state.plan) setPlan(next, why);
 }
@@ -1612,6 +1735,19 @@ function steer(e) {
   // A ground enemy: over its top, out of its body's reach (2026-11-19, Juggernaut-rw: the tank kept 48 m up and 91 m
   // off a 190 m wide titan that followed it at 17 m/s, and was shoved out of the arena against its flank).
   const topY = e.y + (box.top ?? 25);
+  // A spot that gives its guns an angle (see `angleWatch`).
+  const slot = state.plan === 'chase' && state.phase === 'fight' && !state.hunt ? state.slot : 0;
+  if (slot === 1) ty = Math.max(e.y + 3, gy + 30);
+  else if (slot === 2) {
+    tx = e.x + side * range * 0.8;
+    ty = Math.max(e.y - 45, gy + 25);
+  } else if (slot === 3) {
+    tx = e.x + side * 110;
+    ty = Math.max(e.y + 10, gy + 30);
+  } else if (slot === 4) {
+    state.slotSide ??= -side;
+    if (Math.abs(e.x + state.slotSide * range) < lim) tx = e.x + state.slotSide * range;
+  }
   if (state.F && state.F.grounded >= 2) ty = Math.max(ty, topY + 40);
   // Pinned between the enemy and the arena's edge: up over it, to its other side.
   const out = Math.sign(me.x) || 1;
@@ -2164,6 +2300,12 @@ function setup() {
   state.failed = {};
   state.adds = [];
   state.plans = 0;
+  state.hurtAcc = 0;
+  state.hpMax = {};
+  state.skipFoe = {};
+  state.slot = 0;
+  state.slotAt = 0;
+  state.slotsTried = 0;
 }
 
 function tick() {
@@ -2199,7 +2341,7 @@ function tick() {
   pilot(e);
   if (trace > 0 && frame % Math.round(trace * 60) === 0) {
     const ex = e ? `e ${Math.round(e.x - self.pos.x)},${Math.round(e.y - self.pos.y)}${e.seen ? '' : ' unseen'}` : 'no enemy';
-    log(`trace ${state.hunt ? 'hunting ' : ''}${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} ${ex}${state.flyT ? ` to ${state.flyT}` : ''}${(() => { const h = [0, 0, 0, 0, 0, 0]; let d = 0, n = 0; for (const p of liveParts().values()) if (p.type === 'laser') { h[p.out.sightSide ?? 0]++; if (p.out.sightSide === 0) { d += p.out.sight ?? 0; n++; } } let a = 0; for (const id of liveParts().keys()) if (ADDS[state.info[id]?.mod] !== undefined) a++; return ` sights ${h.join('/')} none-at ${n ? Math.round(d / n) : '-'} adds ${a}`; })()}`);
+    log(`trace ${state.hunt ? 'hunting ' : ''}${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} ${ex}${state.flyT ? ` to ${state.flyT}` : ''}${(() => { const h = [0, 0, 0, 0, 0, 0]; let d = 0, n = 0; for (const p of liveParts().values()) if (p.type === 'laser') { h[p.out.sightSide ?? 0]++; if (p.out.sightSide === 0) { d += p.out.sight ?? 0; n++; } } let a = 0; for (const id of liveParts().keys()) if (ADDS[state.info[id]?.mod] !== undefined) a++; return ` sights ${h.join('/')} none-at ${n ? Math.round(d / n) : '-'} adds ${a}`; })()} slot ${SLOTS[state.slot]} aim ${Math.round(aim(10)[0] * 100)}% hurt ${Math.round(state.F?.hurt20 ?? 0)} foes ${contacts.filter((c) => c.side === 'enemy' && c.core).map((c) => `${Math.round(c.mass)}kg@${Math.round(c.pos.x - self.pos.x)},${Math.round(c.pos.y - self.pos.y)}`).join(' ')}`);
   }
   if (trace > 0 && frame % 1800 === 900) {
     const list = turrets().map((t) => `${t.name} ${state.can[t.name]?.shots ?? 0}/${Math.round(state.can[t.name]?.blocked ?? 0)}s`);
