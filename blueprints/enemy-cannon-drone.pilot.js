@@ -105,6 +105,7 @@ const own = (p) => p.type === 'propeller' && (p.tags.includes('lprop') || p.tags
  */
 function kept() {
   const had = state.kept;
+  if (had !== undefined && had.at === frame) return had;
   if (had !== undefined && had.parts.length === parts.length) {
     let same = true;
     for (let i = 0; i < parts.length; i++) {
@@ -113,7 +114,10 @@ function kept() {
         break;
       }
     }
-    if (same) return had;
+    if (same) {
+      had.at = frame;
+      return had;
+    }
   }
   let props = 0;
   const guns = [];
@@ -123,7 +127,7 @@ function kept() {
     const tag = p.tags.find((t) => t.endsWith('.gun') || t.endsWith('.laser'));
     guns.push({ p, rot: tag ? tag.slice(0, tag.lastIndexOf('.')) + '.rot' : undefined });
   }
-  state.kept = { parts, props, guns };
+  state.kept = { parts, props, guns, at: frame };
   return state.kept;
 }
 

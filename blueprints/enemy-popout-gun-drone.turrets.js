@@ -79,6 +79,7 @@ function turrets() {
  */
 function layout() {
   const had = state.layout;
+  if (had !== undefined && had.at === frame) return had;
   if (had !== undefined && had.parts.length === parts.length) {
     let same = true;
     for (let i = 0; i < parts.length; i++) {
@@ -87,7 +88,10 @@ function layout() {
         break;
       }
     }
-    if (same) return had;
+    if (same) {
+      had.at = frame;
+      return had;
+    }
   }
   const names = [];
   const by = Object.create(null);
@@ -98,7 +102,7 @@ function layout() {
       if (m && !names.includes(m[1])) names.push(m[1]);
     }
   }
-  state.layout = { parts, names, by };
+  state.layout = { parts, names, by, at: frame };
   return state.layout;
 }
 
