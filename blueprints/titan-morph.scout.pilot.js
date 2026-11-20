@@ -9,8 +9,9 @@
 // - Searching: high (`high` m over the ground), in legs `leg` m either way of that place, so its radar passes within
 //   150 m of whatever flies there.
 // - Spotted (its own radar sees an enemy of `minMass` kg or more with a live core): it holds `watch` m off that enemy's
-//   core, level with it, on the side away from the rest of its body (its stern: what comes up from below at the core
-//   does not cross it), matching its speed. Lost from sight, it goes to where the enemy should be by now for `memory` s,
+//   core and `under` m below it, on the side away from the rest of its body (its stern: what comes up from below at the
+//   core does not cross it), matching its speed. Never level with the core: a scout that climbed to it while crossing
+//   to the stern side flew into Mirage's 160 m hull and broke up. Lost from sight, it goes to where the enemy should be by now for `memory` s,
 //   then searches again from there.
 // - It keeps `space` m from friends near it, so two scouts do not stack.
 // Flying is the gun drone bomb's: asked for a velocity, time-optimal leaning, balance from its parts, so it works flipped.
@@ -30,7 +31,8 @@ const high = param('high', 170, { min: 10, max: 400 }); // m over the ground it 
 const leg = param('leg', 300, { min: 50, max: 2000 }); // m each way of the place it was sent that it sweeps
 const gx = param('gx', 0, { min: -5000, max: 5000 }); // deployed alone: the x it searches round
 const dir0 = param('dir', 1, { min: -1, max: 1 }); // deployed alone: which way it sweeps first
-const watch = param('watch', 90, { min: 35, max: 145 }); // m off a spotted enemy's core it holds (a jam hides nothing within 150 m)
+const watch = param('watch', 90, { min: 35, max: 145 }); // m off a spotted enemy's core it holds, sideways (a jam hides nothing within 150 m)
+const under = param('under', 50, { min: 0, max: 100 }); // m under a spotted enemy's core it holds (clear of its hull)
 const minMass = param('minMass', 40, { min: 0, max: 100000 }); // kg: lighter enemies (missiles, drones) are not what it looks for
 const memory = param('memory', 10, { min: 0, max: 60 }); // s it goes to where a spotted enemy should be after losing it
 const space = param('space', 12, { min: 0, max: 50 }); // m it keeps from friendly robots near it
@@ -174,13 +176,13 @@ function tick() {
     // Its stern: the side of its core away from the middle of its mass.
     const side = Math.abs(t.pos.x - t.center.x) > 3 ? Math.sign(t.pos.x - t.center.x) : Math.sign(self.pos.x - t.pos.x) || 1;
     state.side = side;
-    goTo(t.pos.x + side * watch, t.pos.y, t.vel.x, t.vel.y);
+    goTo(t.pos.x + side * watch, t.pos.y - under, t.vel.x, t.vel.y);
     return;
   }
   const l = state.last;
   if (l && time - l.at < memory) {
     const k = time - l.at;
-    goTo(l.x + l.vx * k + (state.side ?? 1) * watch * 0.5, l.y + l.vy * k);
+    goTo(l.x + l.vx * k + (state.side ?? 1) * watch * 0.5, l.y + l.vy * k - under);
     return;
   }
   if (l && time - l.at >= memory && !state.lostSaid) {

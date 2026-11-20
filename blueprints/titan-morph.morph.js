@@ -569,25 +569,27 @@ function scoutBay(fly) {
   const h = state.hunt;
   const wants = {
     scout: scoutsOut > 0 && !!h && h.est.y - groundY() >= flier && blind && out.scout < scoutsOut && state.kidsMade.scout < scoutMax,
-    guard: guardsOut > 0 && !state.hunt && shot && out.guard < guardsOut && state.kidsMade.guard < guardMax,
+    guard: guardsOut > 0 && !state.hunt && !blind && shot && out.guard < guardsOut && state.kidsMade.guard < guardMax,
   };
   radio();
-  // A bay draws 800 W while it builds: only with a share of its store (the tank riding a salvo out spends most of its
-  // on lasers and cannons, and kept under half for the whole ride), and it goes under a smaller one.
-  const store = self.energy.capacity > 0 ? self.energy.stored / self.energy.capacity : 0;
+  // A bay draws 800 W while it builds (a scout is 6.6 kJ): only with enough in its store, and it goes under less. Counted
+  // in joules, not as a share: a form just grown has its batteries empty (they come back empty), and the tank's share
+  // stayed under a third for the whole of a salvo ride with 20 kJ and more in it.
+  const store = self.energy.stored;
   // Only on the form its plan wants (the dart it flies out of the brick on was about to land as the bastion; the dart
   // that flees a salvo before it grows the hunter was knocked off its line), or the tank riding a salvo out.
   const settled = state.form === formFor(state.plan) || (h && h.ride && state.form === 'tank');
-  // The hunter has the smallest store, and its cannons charge from it: a bay only over 60% of it, sold under 40%.
+  // The hunter has the smallest store (90 kJ), and its cannons charge from it (6 kJ a bolt): a bay only over 30 kJ,
+  // sold under 20 kJ (one that made scouts on half its store ran it dry and landed); 20 and 10 kJ on the others.
   const hunter = state.form === 'hunter';
-  const ok = (k) => fly && settled && wants[k] && KIDS[k].at[state.form] !== undefined && store > (state.targets.includes(KB) ? (hunter ? 0.4 : 0.15) : hunter ? 0.6 : 0.3);
+  const ok = (k) => fly && settled && wants[k] && KIDS[k].at[state.form] !== undefined && store > (state.targets.includes(KB) ? (hunter ? 20000 : 10000) : hunter ? 30000 : 20000);
   const up = state.targets.includes(KB) ? state.kidKind : undefined;
   if (up && ok(up)) return true;
   const next = ['scout', 'guard'].find((k) => ok(k) && k !== up) ?? null;
   if (up && !next) {
     const n = up === 'scout' ? out.scout : out.guard;
     const most = up === 'scout' ? scoutsOut : guardsOut;
-    state.kidGone = up === 'scout' && !blind ? 'it sees the enemy itself' : up === 'guard' && !shot ? 'nothing has come at it for 40 s' : n >= most ? `${n} ${up}s out` : state.kidsMade[up] >= (up === 'scout' ? scoutMax : guardMax) ? `all the ${up}s it makes` : store <= (hunter ? 0.4 : 0.15) ? 'its store is low' : 'not on this form';
+    state.kidGone = up === 'scout' && !blind ? 'it sees the enemy itself' : up === 'guard' && !shot ? 'nothing has come at it for 40 s' : n >= most ? `${n} ${up}s out` : state.kidsMade[up] >= (up === 'scout' ? scoutMax : guardMax) ? `all the ${up}s it makes` : store <= (hunter ? 20000 : 10000) ? 'its store is low' : 'not on this form';
     return false;
   }
   if (!next || (tank() ?? 0) < reserve + 200) return false;
