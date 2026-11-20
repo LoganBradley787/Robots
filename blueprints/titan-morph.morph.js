@@ -475,11 +475,11 @@ function attachments(e) {
   const want = [];
   if (state.phase === 'fight' && state.form === 'tank' && state.flying && state.up === 0) {
     if (state.plan === 'strafe') want.push('belly');
-    // Shot at from below while it strafes (guns that point up, Juggernaut's roof): the veil, for the rest of the
-    // strafe. Out of the enemy's radar's sight it is not aimed at, and what the enemy mends by watching its beams
-    // goes unmended.
+    // Shot at from below while it strafes (guns that point up, Juggernaut's roof) and the strafe is not taking the
+    // enemy apart: the veil, for the rest of the strafe. Out of the enemy's radar's sight it is not aimed at, and what
+    // the enemy mends by watching its beams goes unmended. A strafe that works stays low and takes the hits.
     if (state.plan !== 'strafe') state.veilWhy = undefined;
-    else if (state.veilWhy === undefined && (state.F?.hurt20 ?? 0) >= veilHurt) state.veilWhy = `${Math.round(state.F.hurt20)} parts' worth of hurt in 20 s over it`;
+    else if (state.veilWhy === undefined && (state.F?.hurt20 ?? 0) >= veilHurt && drop(20) < 0.05) state.veilWhy = `${Math.round(state.F.hurt20)} parts' worth of hurt in 20 s over it, and it took ${Math.round(drop(20) * 100)}% off it`;
     if (state.veilWhy !== undefined) want.push('veil');
     const side = shieldSide(e);
     if (side) want.push(side);
