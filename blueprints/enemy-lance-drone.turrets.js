@@ -174,14 +174,17 @@ function bestPart(target, from, carries) {
   if (!list || list.length === 0) return undefined;
   if (list.length > huge || big) {
     let near = Infinity;
-    for (const p of list) {
+    const ds = [];
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
       const d = Math.hypot(p.pos.x - from.x, p.pos.y - from.y);
+      ds[i] = d;
       if (d < near) near = d;
     }
     const cut = [];
-    for (const p of list) {
-      if (Math.hypot(p.pos.x - from.x, p.pos.y - from.y) > near + band) continue;
-      cut[cut.length] = p;
+    for (let i = 0; i < list.length; i++) {
+      if (ds[i] > near + band) continue;
+      cut[cut.length] = list[i];
       if (cut.length >= most) break;
     }
     list = cut;
@@ -194,42 +197,56 @@ function bestPart(target, from, carries) {
   const n = list.length;
   const xs = [];
   const ys = [];
-  const order = [];
+  const bs = [];
   for (let i = 0; i < n; i++) {
     const p = list[i];
     xs[i] = p.pos.x - from.x;
     ys[i] = p.pos.y - from.y;
-    order[i] = { i, bound: worth(p) };
+    bs[i] = worth(p);
   }
-  order.sort((a, b) => b.bound - a.bound);
   let best;
-  for (const { i, bound } of order) {
-    if (best && bound <= best.score) break;
-    const p = list[i];
-    const rx = xs[i];
-    const ry = ys[i];
-    const d = Math.hypot(rx, ry);
-    if (d < 0.1) continue;
-    const ux = rx / d;
-    const uy = ry / d;
-    const end = d - 0.3;
-    let cost = Math.max(1, p.health);
-    if (big) cost += p.cover;
-    else for (let j = 0; j < n; j++) {
-      if (j === i) continue;
-      const qx = xs[j];
-      const qy = ys[j];
-      const along = qx * ux + qy * uy;
-      if (along <= 0 || along >= end) continue;
-      if (Math.abs(qx * uy - qy * ux) < wide) {
-        cost += list[j].health;
-        // More in front only costs more: once it cannot beat the best, the rest need not be counted.
-        if (best && cost > carries && (bound * carries) / cost <= best.score) break;
-      }
+  // Best first in the order a stable sort by bound gives (equal bounds in list order), one bound at a time: there are
+  // few different ones, and a pass over them costs less than a sort's calls to compare.
+  let top = Infinity;
+  let first = true;
+  walk: for (;;) {
+    let bound = -Infinity;
+    for (let j = 0; j < n; j++) {
+      const b = bs[j];
+      if ((first || b < top) && b > bound) bound = b;
     }
-    // Out of one bolt's reach: still worth its share, since the next bolt down the same line finishes the job.
-    const score = cost <= carries ? bound : (bound * carries) / cost;
-    if (!best || score > best.score) best = { p, score };
+    if (bound === -Infinity) break;
+    first = false;
+    top = bound;
+    for (let i = 0; i < n; i++) {
+      if (bs[i] !== bound) continue;
+      if (best && bound <= best.score) break walk;
+      const p = list[i];
+      const rx = xs[i];
+      const ry = ys[i];
+      const d = Math.hypot(rx, ry);
+      if (d < 0.1) continue;
+      const ux = rx / d;
+      const uy = ry / d;
+      const end = d - 0.3;
+      let cost = Math.max(1, p.health);
+      if (big) cost += p.cover;
+      else for (let j = 0; j < n; j++) {
+        if (j === i) continue;
+        const qx = xs[j];
+        const qy = ys[j];
+        const along = qx * ux + qy * uy;
+        if (along <= 0 || along >= end) continue;
+        if (Math.abs(qx * uy - qy * ux) < wide) {
+          cost += list[j].health;
+          // More in front only costs more: once it cannot beat the best, the rest need not be counted.
+          if (best && cost > carries && (bound * carries) / cost <= best.score) break;
+        }
+      }
+      // Out of one bolt's reach: still worth its share, since the next bolt down the same line finishes the job.
+      const score = cost <= carries ? bound : (bound * carries) / cost;
+      if (!best || score > best.score) best = { p, score };
+    }
   }
   return best && best.p;
 }
