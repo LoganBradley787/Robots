@@ -102,8 +102,8 @@ const own = (p) => p.type === 'propeller' && (p.tags.includes('lprop') || p.tags
 
 /**
  * What it reads off its own parts' kinds and tags, worked out again only when its parts change (a part keeps its
- * object while it stays on, so the same objects in the same order are the same parts): how many of its own
- * propellers it has, and its guns with the rotator each turns on.
+ * object while it stays on, so the same objects in the same order are the same parts): where its own propellers
+ * are in the list and which of them are rprop, and its guns with the rotator each turns on.
  */
 function kept() {
   const had = state.kept;
@@ -121,15 +121,20 @@ function kept() {
       return had;
     }
   }
-  let props = 0;
+  const ownAt = [];
+  const rprop = [];
   const guns = [];
-  for (const p of parts) {
-    if (own(p)) props++;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (own(p)) {
+      ownAt.push(i);
+      rprop.push(p.tags.includes('rprop'));
+    }
     if (p.type !== 'gun' && p.type !== 'laser') continue;
     const tag = p.tags.find((t) => t.endsWith('.gun') || t.endsWith('.laser'));
     guns.push({ p, rot: tag ? tag.slice(0, tag.lastIndexOf('.')) + '.rot' : undefined });
   }
-  state.kept = { parts, props, guns, at: frame };
+  state.kept = { parts, own: ownAt, rprop, guns, at: frame };
   return state.kept;
 }
 
@@ -173,7 +178,7 @@ function body() {
 /** Flies toward a sideways speed `vx` and a height `height` (or a climb speed `vy` when given). */
 function fly(vx, height, vy) {
   const g = 9.81;
-  const props = kept().props;
+  const props = kept().own.length;
   const up = props * lift * Math.max(0.3, Math.cos(self.angle));
   const rise = Math.max(0.5, up / self.mass - g);
   let climbing = vy;

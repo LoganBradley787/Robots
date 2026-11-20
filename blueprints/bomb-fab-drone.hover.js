@@ -28,8 +28,8 @@ const own = (p) => p.type === 'propeller' && (p.tags.includes('lprop') || p.tags
 
 /**
  * What it reads off its own parts' kinds and tags, worked out again only when its parts change (a part keeps its
- * object while it stays on, so the same objects in the same order are the same parts): how many of its own
- * propellers it has, and its guns with the rotator each turns on.
+ * object while it stays on, so the same objects in the same order are the same parts): where its own propellers
+ * are in the list and which of them are rprop, and its guns with the rotator each turns on.
  */
 function kept() {
   const had = state.kept;
@@ -47,15 +47,20 @@ function kept() {
       return had;
     }
   }
-  let props = 0;
+  const ownAt = [];
+  const rprop = [];
   const guns = [];
-  for (const p of parts) {
-    if (own(p)) props++;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (own(p)) {
+      ownAt.push(i);
+      rprop.push(p.tags.includes('rprop'));
+    }
     if (p.type !== 'gun' && p.type !== 'laser') continue;
     const tag = p.tags.find((t) => t.endsWith('.gun') || t.endsWith('.laser'));
     guns.push({ p, rot: tag ? tag.slice(0, tag.lastIndexOf('.')) + '.rot' : undefined });
   }
-  state.kept = { parts, props, guns, at: frame };
+  state.kept = { parts, own: ownAt, rprop, guns, at: frame };
   return state.kept;
 }
 /** One of its propellers that point down. */
@@ -101,12 +106,11 @@ function body() {
   let split = 0; // right minus left: a throttle difference d turns it by lift * d * split
   let right = 0; // lever arms of the propellers right of the center of mass: all at full, the rest off, is the hardest turn
   let left = 0;
-  for (let i = 0; i < n; i++) {
-    const p = parts[i];
-    if (!own(p)) continue;
-    const u = us[i] - cu;
+  const k = kept();
+  for (let j = 0; j < k.own.length; j++) {
+    const u = us[k.own[j]] - cu;
     sum += u;
-    split += p.tags.includes('rprop') ? u : -u;
+    split += k.rprop[j] ? u : -u;
     // By where they are, not their tags, so it works deployed flipped (the rprop ones are then on the left).
     if (u > 0) right += u;
     else left -= u;
@@ -148,7 +152,7 @@ function tick() {
   // Up and down, the same way as leaning (Logan, Gate 6): W and S ask for a climb or sink speed, and it gets there with
   // all the push it has; let go and it stops at the height it can stop at soonest, braking just in time.
   const g = 9.81;
-  const props = kept().props;
+  const props = kept().own.length;
   // Leaning tips the push sideways: only the upward part of it counts.
   const up = props * lift * Math.max(0.3, Math.cos(self.angle));
   const rise = Math.max(0.5, up / self.mass - g); // the most it can speed up upward (or brake a fall)
