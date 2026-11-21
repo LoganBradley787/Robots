@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "name": "morph-guard",
+  "kind": "missile",
+  "grid": [
+    ".  =  .  .  .  .  .  =  .",
+    ".  a  .  .  .  .  .  d  .",
+    ".  b  .  .  O  .  .  c  .",
+    "L  F  L  F  C  F  R  F  R",
+    ".  .  L  G  Z  N  R  .  ."
+  ],
+  "legend": {
+    "L": { "part": "propeller", "tags": ["lprop"], "auto": false },
+    "R": { "part": "propeller", "tags": ["rprop"], "auto": false },
+    "O": { "part": "radar", "tags": ["radar"] },
+    "N": { "part": "radio", "tags": ["radio"] },
+    "G": { "part": "gyro", "tags": ["stab"], "auto": false },
+    "a": { "part": "laser", "tags": ["gl1.laser"] },
+    "b": { "part": "rotator", "tags": ["gl1.rot"], "auto": false },
+    "c": { "part": "rotator", "tags": ["gl2.rot"], "auto": false },
+    "d": { "part": "laser", "tags": ["gl2.laser"] }
+  },
+  "scripts": [
+    { "id": "pilot", "source": { "file": "morph-guard.pilot.js" } },
+    { "id": "lasers", "params": { "light": 20, "track": 350 }, "source": { "file": "morph-guard.lasers.js" } }
+  ]
+}

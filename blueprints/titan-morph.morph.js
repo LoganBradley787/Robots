@@ -34,6 +34,12 @@
 // - Round 6 (Logan: flashy and effective, against Mirage): a salvo from an enemy it cannot see sends it hunting. It
 //   hides in its own jammer's bubble, flies off from where the missiles are going, grows the hunter, finds the hull
 //   low down by its lasers' sights, gets under the core and fires up through it (see `salvoWatch`, `huntSteer`).
+// - Round 7b (Logan: "It can build fab bays, and those fab bays can build literally anything"): children. A fab bay
+//   grown for the moment on the end of the form away from the enemy builds a small robot of its own (a recipe of the
+//   blueprint, with its own scripts), lets it go and is sold again once enough are out (see `KIDS`, `scoutBay`, `kids`).
+//   Scouts (radar and radio) go after a launcher that flies and hides in a jam; while one may be out, the battery under
+//   the core is a radio and the cloak has a gap every `listen` s to hear them. Guards (two laser turrets) screen it from
+//   missiles sent by an enemy it can see.
 // - Everything goes by its own cells (`own()`, `module()`), so it works flipped.
 
 const hurtShare = param('hurtShare', 0.55, { min: 0.1, max: 1 }); // a form under this share of its parts goes to the cocoon
@@ -69,6 +75,14 @@ const siegeOff = param('siegeOff', 320, { min: 100, max: 550 }); // m to the sid
 const siegeUp = param('siegeUp', 190, { min: 20, max: 300 }); // m over a base's core it shells from (the belly gun shoots down through its roof)
 const huntFor = param('huntFor', 45, { min: 10, max: 600 }); // s a hunt goes on with no clue (no hull, no core seen) before it ends
 const tankHunt = param('tankHunt', 1, { min: 0, max: 1 }); // 1: a salvo met in the tank is hidden from and hunted in the tank
+const scoutsOut = param('scouts', 2, { min: 0, max: 6 }); // round 7b: scouts it keeps out while its own sensors cannot find the enemy (0: none)
+const scoutMax = param('scoutMax', 6, { min: 0, max: 40 }); // scouts it makes in a fight at most
+const blindFor = param('blindFor', 8, { min: 0, max: 120 }); // s without the enemy in its own sensors before it sends scouts
+const guardsOut = param('guards', 2, { min: 0, max: 6 }); // guards it keeps out while missiles come at the tank (0: none)
+const guardMax = param('guardMax', 4, { min: 0, max: 40 }); // guards it makes in a fight at most
+const strong = param('strong', 40, { min: 1, max: 1000 }); // parts a salvo ride cost: its launcher is too strong to hunt, and gets no scouts
+const flier = param('flier', 80, { min: 0, max: 1000 }); // m: a salvo from this high up or more came from a flier (scouts search for it)
+const listen = param('listen', 15, { min: 2, max: 60 }); // s between gaps in its cloak while scouts are out (a radio in a jam neither sends nor hears)
 
 const G = 9.81;
 // Seconds a job to make each part takes (its def's build time, times 3).
@@ -143,12 +157,22 @@ function enemy() {
     if (!best || c.mass > best.mass) best = c;
   }
   best ??= skipped;
-  if (best) state.foe = { id: best.id, x: best.pos.x, y: best.pos.y, vx: best.vel.x, vy: best.vel.y, mass: best.mass, at: time, cx: best.center.x, cy: best.center.y };
+  if (best) {
+    // Round 7b: seen by its own radar, or only through a friend's radio (a scout's, near an enemy hidden in a jam).
+    const own = best.by.some((b) => b !== 'radio');
+    const was = state.foe && state.foe.id === best.id ? state.foe.own : -99;
+    state.foe = { id: best.id, x: best.pos.x, y: best.pos.y, vx: best.vel.x, vy: best.vel.y, mass: best.mass, at: time, cx: best.center.x, cy: best.center.y, own: own ? time : was };
+    if (own) state.ownSeenAt = time;
+    else if (time - (state.radioSaid ?? -99) > 20) {
+      say(`its scouts see the enemy its own radar cannot: ${Math.round(best.mass)} kg at x ${Math.round(best.pos.x)}, ${Math.round(best.pos.y)} up (t=${time.toFixed(1)})`);
+      state.radioSaid = time;
+    }
+  }
   const f = state.foe;
   if (!f || time - f.at > 30) return null;
   // Where it should be by now, if it was lost for a moment (a jammer).
   const dt0 = Math.min(time - f.at, 3);
-  return { ...f, x: f.x + f.vx * dt0, y: f.y + f.vy * dt0, seen: time - f.at < 0.5 };
+  return { ...f, x: f.x + f.vx * dt0, y: f.y + f.vy * dt0, seen: time - f.at < 0.5, own: time - f.own < 0.5 };
 }
 
 // --- reading the fight (round 7a): once a second, what the enemy is doing and how the plan is going
@@ -352,7 +376,7 @@ function xLimit() {
 function foeSize(e) {
   const f = state.foeBox;
   // On its own beat (frame 27 of each 30): the plan's module() and spare(), and guardHeart's own(), share the 4 scans a tick.
-  if (frame % 30 !== 27 || !e || !e.seen || (f && f.id === e.id && time - f.at < 3)) return;
+  if (frame % 30 !== 27 || !e || !e.own || (f && f.id === e.id && time - f.at < 3)) return;
   const far = 1e6;
   const pick = (dx, dy) => {
     const l = scan(e.id, { near: { x: e.x + dx * far, y: e.y + dy * far }, most: 1 });
@@ -703,13 +727,19 @@ function armSwing(e) {
   state.armGoal = goal;
 }
 
-const ADDS = { pods: 'jammer pods', belly: 'belly guns', veil: 'jammer pods (the veil)', siege: 'siege guns', shieldL: 'shield wall (left)', shieldR: 'shield wall (right)', shieldT: 'shield roof', armL: 'gun arm (left)', armR: 'gun arm (right)' };
+const ADDS = { tpods: 'jammer pods', belly: 'belly guns', veil: 'jammer pods (the veil)', siege: 'siege guns', shieldL: 'shield wall (left)', shieldR: 'shield wall (right)', shieldT: 'shield roof', armL: 'gun arm (left)', armR: 'gun arm (right)', kbay: 'fab bay' };
 
-/** What the tank grows on itself now, logged as it goes up and comes down. Only the tank, flying, the right way up. */
+/**
+ * What it grows on itself now, logged as it goes up and comes down: the tank's belly guns and shields, and (round 7b)
+ * the scouts' fab bay on the tank, the dart or the hunter. Only flying, the right way up. What else the targets hold
+ * (the hunt's pods) stays.
+ */
 function attachments(e) {
   const want = [];
-  if (state.phase === 'fight' && state.form === 'tank' && state.flying && state.up === 0) {
-    if (state.hunt && state.hunt.tank) want.push('pods');
+  const fly = state.phase === 'fight' && state.flying && state.up === 0;
+  if (fly && state.form === 'tank') {
+    // The tank's own pods while it hunts in the tank (`tpods`: not the dart's hunt `pods`, which stay in its targets).
+    if (state.hunt && state.hunt.tank) want.push('tpods');
     if (state.plan === 'strafe') want.push('belly');
     // Shot at from below while it strafes (guns that point up, Juggernaut's roof) and the strafe is not taking the
     // enemy apart: the veil, for the rest of the strafe. Out of the enemy's radar's sight it is not aimed at, and what
@@ -724,15 +754,190 @@ function attachments(e) {
   } else if (state.arm) state.arm.side = undefined;
   // The hunter shelling a base, there and the right way up: its siege guns.
   const h = state.hunt;
-  if (h && state.phase === 'fight' && state.form === 'hunter' && state.flying && state.up === 0 && h.thereAt !== undefined && time - (h.siegeAt ?? -99) < 2) want.push('siege');
-  const now = state.phase === 'fight' ? state.targets.slice(1) : [];
+  if (h && fly && state.form === 'hunter' && h.thereAt !== undefined && time - (h.siegeAt ?? -99) < 2) want.push('siege');
+  if (scoutBay(fly)) want.push(KB);
+  const base = state.targets.filter((t) => ADDS[t] === undefined);
+  const now = state.phase === 'fight' ? state.targets.filter((t) => ADDS[t] !== undefined) : [];
   if (want.join() === now.join()) return;
-  const upWhy = { pods: 'it hides from a launcher it cannot see and hunts it in the tank', belly: 'it strafes an enemy on the ground', veil: state.veilWhy, siege: 'it shells a base from out of its reach' };
-  const downWhy = { pods: 'not hunting as the flying tank now', belly: 'no longer strafing', veil: 'no longer strafing', siege: 'no longer shelling' };
+  const upWhy = { tpods: 'it hides from a launcher it cannot see and hunts it in the tank', belly: 'it strafes an enemy on the ground', veil: state.veilWhy, siege: 'it shells a base from out of its reach', [KB]: state.kidWhy };
+  const downWhy = { tpods: 'not hunting as the flying tank now', belly: 'no longer strafing', veil: 'no longer strafing', siege: 'no longer shelling', [KB]: state.kidGone };
   for (const a of want) if (!now.includes(a)) log(`${ADDS[a]} up because ${a.startsWith('arm') ? state.armWhy ?? '' : upWhy[a] ?? state.shieldWhy} (t=${time.toFixed(0)})`);
   for (const a of now) if (!want.includes(a)) log(`${ADDS[a]} down: ${a.startsWith('arm') ? state.armWhy ?? 'the tank changes' : downWhy[a] ?? 'the threat is past'} (t=${time.toFixed(0)})`);
-  state.targets = [state.form, ...want];
+  state.targets = [...base, ...want];
   state.replan = true;
+}
+
+// --- children (round 7b): small robots made in a fab bay grown for the moment, let go, and the bay sold again
+
+/**
+ * The children, each a recipe of the blueprint with scripts of its own: `scout` (14 kg: a radar and a radio, finds an
+ * enemy hidden in a jam and keeps it seen) and `guard` (29 kg: two laser turrets, screens it from what comes at it).
+ * Each is made in a bay sized for it with a meter of slack, grown on top of an end of the form, the bay's near wall a
+ * cell clear of the outermost turret (a part beside a rotator would lock it); `y` is the row its floor stands on.
+ * A bay draws 800 W while it builds: the hunter that made scouts on half its store ran it dry and landed.
+ */
+const KIDS = {
+  scout: { size: [5, 3], at: { tank: { near: 17, y: 6 }, dart: { near: 9, y: 1 }, hunter: { near: 9, y: 1 } } },
+  guard: { size: [10, 5], at: { tank: { near: 17, y: 6 } } },
+};
+// The bay's tag: made at run time, so not a name the validator can find in the blueprint. One bay, on the end away
+// from the enemy: a second on the tank's other end blocked its guns' low shots at a salvo (60 parts lost riding it out,
+// not 14).
+const KB = 'kbay';
+
+/**
+ * Its children out now, by kind: those let go in the last 12 s, or seen (by its radar, or a friend's radio) in the last
+ * 12 s. Told apart by weight: a guard is 20 kg or more, a scout less (a friend under 30 kg is one of them: its other
+ * friends are missiles from the carrier's bays, and only while they fly).
+ */
+function kidsOut() {
+  const live = state.kidSeen;
+  for (const c of contacts) if (c.side === 'friend' && c.core && c.mass < 30) live[c.id] = { at: time, kind: c.mass >= 20 ? 'guard' : 'scout' };
+  const out = { scout: 0, guard: 0 };
+  for (const id in live) {
+    if (time - live[id].at < 12) out[live[id].kind]++;
+    else delete live[id];
+  }
+  for (const k in out) out[k] = Math.max(out[k], state.kidsLaunch[k].filter((t) => time - t < 12).length);
+  return out;
+}
+
+/**
+ * What riding the salvo out cost it, in parts shot off (so far, while it still rides). A launcher whose salvo took
+ * `strong` parts or more off the tank is armed past what the hunter can fight (Hive-rw: 57 parts, and the hunter that
+ * found it was shot down; Mirage's ghosts took 13 to 26): it sends no scouts after it.
+ */
+function rideLost(h) {
+  return h.rideLost ?? state.lossLog.filter((q) => q > h.at).length;
+}
+
+/**
+ * The radio under its core: while a scout let go in the last 150 s may be out, the heart's battery under the core is
+ * swapped for a radio (what its scouts see is then in its own contacts), and back after. The heart is the same in every
+ * form, so the swap holds through changes of form; only the right way up.
+ */
+function radio() {
+  const on = state.kidsLaunch.scout.some((t) => time - t < 150) && state.up === 0 && state.phase !== 'open' && state.phase !== 'crack';
+  if (on === !!state.radioOn) return;
+  state.radioOn = on;
+  state.replan = true;
+  say(on ? 'a radio under its core in place of a battery: its scouts are out' : 'the battery under its core again: no scout out');
+}
+
+/** The radio's spec, and the cell it takes from the form. */
+function radioSpec() {
+  const c = state.core;
+  return { part: 'radio', x: c.x, y: c.y - 1, rot: 0, tags: ['kradio'] };
+}
+
+/**
+ * Which kind of child it wants made now, or null. Scouts while it hunts an enemy that hides in a jam and its own
+ * sensors have not had it for `blindFor` s (a jam hides a robot from sensors further off than 150 m; the scouts fly
+ * close and their radios tell it what they see): `scouts` of them out, `scoutMax` made at most. Guards, on the tank
+ * only, when missiles from an enemy it can see have come at it in the last 40 s: `guards` out, `guardMax` made. A bay making one kind keeps on while that kind is wanted; the bay goes once
+ * enough are out (or it sees the enemy itself, or no missile has come for a while), and its juice goes back in the tank.
+ */
+function scoutBay(fly) {
+  const out = kidsOut();
+  state.kidsOut = out.scout + out.guard;
+  const blind = time - (state.ownSeenAt ?? -99) > blindFor;
+  const shot = time - (state.inbound?.at ?? -99) < 40;
+  // Scouts only while it hunts a flier that sends salvos from where it cannot see (it hides in a jam: the salvo came
+  // from `flier` m up or more; a hidden base on the ground the hunter cannot fight, and the scouts search high);
+  // guards only against missiles from an enemy it can see (a hidden one is hunted instead).
+  const h = state.hunt;
+  state.scoutOk = !!h && rideLost(h) < strong;
+  const wants = {
+    scout: scoutsOut > 0 && !!h && h.est.y - groundY() >= flier && blind && out.scout < scoutsOut && state.kidsMade.scout < scoutMax && rideLost(h) < strong,
+    guard: guardsOut > 0 && !state.hunt && !blind && shot && out.guard < guardsOut && state.kidsMade.guard < guardMax,
+  };
+  radio();
+  // A bay draws 800 W while it builds (a scout is 6.6 kJ): only with enough in its store, and it goes under less. Counted
+  // in joules, not as a share: a form just grown has its batteries empty (they come back empty), and the tank's share
+  // stayed under a third for the whole of a salvo ride with 20 kJ and more in it.
+  const store = self.energy.stored;
+  // Only on the form its plan wants (the dart it flies out of the brick on was about to land as the bastion; the dart
+  // that flees a salvo before it grows the hunter was knocked off its line), or the tank riding a salvo out.
+  const settled = state.form === formFor(state.plan) || (h && h.ride && state.form === 'tank');
+  // The hunter has the smallest store (90 kJ), and its cannons charge from it (6 kJ a bolt): a bay only over 30 kJ,
+  // sold under 20 kJ (one that made scouts on half its store ran it dry and landed); 20 and 10 kJ on the others.
+  const hunter = state.form === 'hunter';
+  const ok = (k) => fly && settled && wants[k] && KIDS[k].at[state.form] !== undefined && store > (state.targets.includes(KB) ? (hunter ? 20000 : 10000) : hunter ? 30000 : 20000);
+  const up = state.targets.includes(KB) ? state.kidKind : undefined;
+  if (up && ok(up)) return true;
+  const next = ['scout', 'guard'].find((k) => ok(k) && k !== up) ?? null;
+  if (up && !next) {
+    const n = up === 'scout' ? out.scout : out.guard;
+    const most = up === 'scout' ? scoutsOut : guardsOut;
+    state.kidGone = up === 'scout' && !blind ? 'it sees the enemy itself' : up === 'guard' && !shot ? 'nothing has come at it for 40 s' : n >= most ? `${n} ${up}s out` : state.kidsMade[up] >= (up === 'scout' ? scoutMax : guardMax) ? `all the ${up}s it makes` : store <= (hunter ? 20000 : 10000) ? 'its store is low' : 'not on this form';
+    return false;
+  }
+  if (!next || (tank() ?? 0) < reserve + 200) return false;
+  // Behind it: away from the enemy's last place, else from where a salvo came, else from the middle of the arena.
+  const f = state.foe;
+  const from = f ? f.x : state.hunt ? state.hunt.est.x : 0;
+  const away = Math.sign(self.pos.x - from) || 1;
+  state.kidSide = state.flipped ? -away : away;
+  state.kidKind = next;
+  ADDS[KB] = `fab bay (${next}s)`;
+  state.kidWhy = next === 'scout' ? `its own sensors have not had the enemy for ${Math.round(time - (state.ownSeenAt ?? 0))} s: scouts to find it (${out.scout} out)` : `missiles came at it ${Math.round(time - state.inbound.at)} s ago: guards to screen it (${out.guard} out)`;
+  // A bay for the other kind is sold and the new one grown in its place.
+  if (up) {
+    log(`fab bay (${up}s) down: it wants ${next}s now`);
+    state.targets = state.targets.filter((t) => t !== KB);
+    state.replan = true;
+    return false;
+  }
+  return true;
+}
+
+/** The bay as a spec for make(). */
+function kidBay() {
+  const kid = KIDS[state.kidKind];
+  const k = kid?.at[state.form];
+  if (!k) return [];
+  const c = state.core;
+  const s = state.kidSide ?? 1;
+  const w = kid.size[0];
+  const ox = s > 0 ? k.near + 1 : -(k.near + w);
+  return [{ part: 'fabbay', x: c.x + ox, y: c.y + k.y, rot: 0, size: kid.size, makes: state.kidKind, tags: [KB] }];
+}
+
+/**
+ * A child ready in the bay is let go at once (the robot no more than 20 degrees off level), except a scout while
+ * missiles are coming (one let go into a salvo was blown up 2 s out): a copy in a bay is sealed, so it waits there.
+ * A bay that is no longer wanted lets its copy go whatever comes (sold with it, the copy falls as loose parts). A scout
+ * is told where to look: the enemy's last place, else where a salvo came from, else the far half of the arena. The
+ * first sweeps that place and past it, the next the near band between this robot and that place, and so on. A guard is told which side of the line to the threat it takes, every other one the other side.
+ */
+function kids(e) {
+  const ready = get(KB, 'ready');
+  if (ready === undefined) return;
+  const kind = state.kidKind ?? 'scout';
+  const leaving = !state.targets.includes(KB);
+  const salvo = kind === 'scout' && time - (state.inbound?.at ?? -99) < 2;
+  // A scout no longer wanted (the salvo cost too much) stays in the bay and is sold with it.
+  const go = ready > 0 && Math.abs(tilt()) < 0.35 && (leaving || !salvo) && (kind !== 'scout' || state.scoutOk);
+  if (go) {
+    const n = ++state.kidsMade[kind];
+    state.kidsLaunch[kind].push(time);
+    if (kind === 'guard') {
+      send(KB + get(KB, 'built'), { slot: n % 2 === 1 ? 1 : -1 });
+      say(`guard ${n} out: to screen it (t=${time.toFixed(1)})`);
+    } else {
+      const f = state.foe;
+      const far = f ? f.x : state.hunt ? state.hunt.est.x : -self.pos.x;
+      const h = f && f.y - groundY() > 60 ? f.y - groundY() - 25 : 170;
+      // The first sweeps that place and past it (a launcher that hides keeps its distance), the next the near band.
+      const near = n % 2 === 0;
+      const x = near ? (self.pos.x + far) / 2 : far;
+      const leg = near ? Math.abs(far - self.pos.x) / 2 + 100 : 400;
+      const dir = near ? Math.sign(far - self.pos.x) || 1 : Math.sign(self.pos.x - far) || -1;
+      send(KB + get(KB, 'built'), { x, h, dir, leg });
+      say(`scout ${n} out: to sweep ${Math.round(leg)} m either way of x ${Math.round(x)}, ${Math.round(h)} m up (t=${time.toFixed(1)})`);
+    }
+  }
+  set(KB, 'release', go ? 1 : 0);
 }
 
 /**
@@ -921,16 +1126,21 @@ function plan() {
   const conflict = new Set();
   const totals = {};
   let total = 0;
-  for (const name of state.targets) {
+  const rs = state.radioOn ? radioSpec() : null;
+  for (const name of rs ? [...state.targets, 'kradio'] : state.targets) {
     let list;
-    const specs = name === 'gunports' ? gunports() : name === 'pods' ? pods() : name === 'belly' ? belly() : name === 'veil' ? veil() : name === 'siege' ? siegeSpecs() : name.startsWith('shield') ? shieldSpecs(name) : name.startsWith('arm') ? armSpecs(name) : null;
+    const specs = name === 'gunports' ? gunports() : name === 'pods' || name === 'tpods' ? pods() : name === 'belly' ? belly() : name === 'veil' ? veil() : name === 'siege' ? siegeSpecs() : name === KB ? kidBay() : name === 'kradio' ? [rs] : name.startsWith('shield') ? shieldSpecs(name) : name.startsWith('arm') ? armSpecs(name) : null;
     if (specs) {
       const at = liveAt();
       list = specs.map((e) => {
-        const id = at.get(`${e.part}@${e.x},${e.y}/${e.rot}`);
+        // The radio takes the battery's cell: that battery is in the way, and goes first.
+        const id = at.get(`${e.part}@${e.x},${e.y}/${e.rot}`) ?? (name === 'kradio' ? liveCells().get(key(e.x, e.y)) : undefined);
         return id !== undefined ? { ...e, taken: id } : e;
       });
-    } else list = moduleList(name, placeOf(name));
+    } else {
+      list = moduleList(name, placeOf(name));
+      if (list && rs) list = list.filter((e) => e.x !== rs.x || e.y !== rs.y);
+    }
     if (!list) return null;
     if (name === 'bastion') list = bastionSlots(list);
     // The hunter's cannons are what it is for: they stay cannons under fire. What is grown on the tank for the
@@ -1736,6 +1946,7 @@ function brain(e) {
           h.ride = false;
           h.fromX = self.pos.x;
           const lost = state.lossLog.filter((q) => q > h.at).length;
+          h.rideLost = lost;
           // A base to shell (see `siegeSteer`): no dash off low as the dart (2026-11-20: the dart slimmed down at 60 m/s
           // 20 m up and rolled on the ground), it grows the hunter on the way up to where it shells from.
           if (state.base && state.base.sure) {
@@ -2262,8 +2473,9 @@ function salvoWatch(e) {
   // Round 7a: what is coming at it, for the shield wall (two or more within 500 m, or one within 250 m).
   if (n > 0) state.inbound = { n, x: gx / n, y: gy / n, d: dmin, at: time };
   // A salvo from a launcher it cannot see (one in plain sight is fought where it is).
-  if (n >= 3 && !(e && e.seen)) state.salvoAt = time;
-  if (n < 3 || !huntOn || state.hunt || (e && (e.seen || time - e.at < 15))) return;
+  if (n >= 3 && !(e && e.own)) state.salvoAt = time;
+  if (n < 3 || !huntOn || state.hunt || (e && (e.own || time - (state.foe?.own ?? -1e9) < 15))) return;
+  // (Round 7b: an enemy seen only through its scouts' radios is still hidden from it: hunted.)
   // A hunt that ended in the last 15 s is not begun again (the tank's shield and lasers take this salvo). After that a
   // salvo sends it hunting again (2026-11-20, Hive-rw: the chase after a hunt that found nothing was shot down by the
   // next salvos while the old rule kept it from hiding for 120 s).
@@ -2304,10 +2516,10 @@ function salvoWatch(e) {
     // param nudges). Mirage's salvo then goes on longer (a 13 s ride, a win at 300 s, not 69 s): still a win.
     state.hunt.tank = tankHunt === 1;
     state.hunt.evadeUntil = Infinity;
-    setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}): rides it out in the tank, shield up, then hunts`);
+    setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}, ${Math.round(est.y - groundY())} m up): rides it out in the tank, shield up, then hunts`);
     return;
   }
-  setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}): it hides in its own jammer's bubble and hunts`);
+  setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}, ${Math.round(est.y - groundY())} m up): it hides in its own jammer's bubble and hunts`);
   goPhase('morph', as, 'hunting');
   setTargets(as === 'dart' ? ['dart', 'pods'] : ['hunter'], []);
 }
@@ -2324,6 +2536,12 @@ function cloak() {
       state.lit.add(p.id);
       state.pod = p.id;
       state.podAt = time + podEvery;
+      // Round 7b: a radio in a jam neither sends nor hears. With a scout let go in the last 150 s (it may be alive),
+      // every `listen` s the next pod waits till this one is spent and 0.6 s more: a moment to hear what they see.
+      if (state.radioOn && time - (state.listenAt ?? -99) > listen) {
+        state.podAt = time + 5.6;
+        state.listenAt = time + 5;
+      }
       return;
     }
   }
@@ -2374,10 +2592,11 @@ function huntSteer(e) {
   // Riding the salvo out in the tank: off away from it, low, as fast as the tank goes (its shield turns to them).
   if (h.ride) return go(clamp(h.fromX + h.dir * 400, -lim, lim), gy + 30, FORMS.tank.vmax, FORMS.tank.lean, true);
   // Off, low and flat out: the missiles are 6 s out, and it must be 150 m from where they go by then.
-  if (time < h.evadeUntil && !(e && e.seen)) return go(clamp(h.fromX + h.dir * 400, -lim, lim), gy + 20, 60, 0.75, true);
+  if (time < h.evadeUntil && !(e && e.own)) return go(clamp(h.fromX + h.dir * 400, -lim, lim), gy + 20, 60, 0.75, true);
   // A base (seen sitting still on the ground, never off it): shelled from out of its turrets' reach.
   if (e && state.base && state.base.sure && e.id === state.base.id) return siegeSteer(h, state.base);
-  if (e && time - e.at < 6) {
+  // Round 7b: a place its scouts' radios gave is heard only in the gaps of its cloak: kept twice as long.
+  if (e && time - e.at < (state.radioOn ? 12 : 6)) {
     if (h.bow === undefined) {
       // Which way its deck runs from its core: toward where the hull was seen, else where it came from.
       h.bow = state.hull && time - state.hull.at < 10 ? Math.sign(state.hull.x - e.x) || 1 : Math.sign(me.x - e.x) || 1;
@@ -2491,8 +2710,12 @@ function pilot(e) {
   // Once up, the steering keeps it out from under (steer).
   // Not for an enemy sitting still on the ground beside it (round 7b, Palisade-rw: the tank grew again on the ground 29 m
   // from the keep's 33 part stub, read it as over it, and sat there 470 s with its roof guns unable to bear on it).
+  // Round 7b: hunting, an enemy down on the ground is not over it, whatever its box says (a hull's stern block, cut off
+  // and fallen with its core, sat 66 m beside a hunter that held on the ground for 130 s, its cannons unable to reach
+  // level and its belly gun pointing into the ground).
+  const downed = state.hunt && e && e.y - groundY() < 40;
   const sits = state.F && state.F.grounded >= 3 && e && e.y - groundY() < 25;
-  if (flying && !state.flying && overhead(e, 60, 4) && !sits) {
+  if (flying && !state.flying && !downed && overhead(e, 60, 4) && !sits) {
     flying = false;
     state.heldAt ??= time;
     if (time - (state.holdSaid ?? -99) > 10) {
@@ -2862,6 +3085,10 @@ function setup() {
   state.slot = 0;
   state.slotAt = 0;
   state.slotsTried = 0;
+  state.kidSeen = {};
+  state.kidsLaunch = { scout: [], guard: [] };
+  state.kidsMade = { scout: 0, guard: 0 };
+  state.kidsOut = 0;
 }
 
 function tick() {
@@ -2906,6 +3133,7 @@ function tick() {
     const list = turrets().map((t) => `${t.name} ${state.can[t.name]?.shots ?? 0}/${Math.round(state.can[t.name]?.blocked ?? 0)}s`);
     if (list.length > 0) log(`cannons (shots/s blocked): ${list.join(' ')}`);
   }
+  if (frame % 5 === 1) kids(e);
   if (state.form === 'carrier' && state.phase === 'fight') bays(e);
   else if (frame % 30 === 5) emptyBays(e);
   cannons(shover() ?? poleTarget(e) ?? e);

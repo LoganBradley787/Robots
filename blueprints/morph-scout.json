@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "name": "morph-scout",
+  "kind": "missile",
+  "grid": [
+    "L  L  R  R",
+    "F  C  O  N",
+    ".  G  Z  F"
+  ],
+  "legend": {
+    "L": { "part": "propeller", "tags": ["lprop"], "auto": false },
+    "R": { "part": "propeller", "tags": ["rprop"], "auto": false },
+    "O": { "part": "radar", "tags": ["radar"] },
+    "N": { "part": "radio", "tags": ["radio"] },
+    "G": { "part": "gyro", "tags": ["stab"], "auto": false }
+  },
+  "scripts": [{ "id": "pilot", "source": { "file": "morph-scout.pilot.js" } }]
+}

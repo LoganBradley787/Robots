@@ -2,7 +2,8 @@
 // then changes form through the fight. Run from anywhere: node tournaments/gen/titan-morph.mjs
 // Writes blueprints/titan-morph.json. The scripts are written by hand: titan-morph.morph.js (the brain and the pilot),
 // titan-morph.lasers.js and titan-morph.cannon.js (copies of Anvil-nano's turret scripts), and
-// titan-morph.missile-up.guide.js (the fab drone's missile guide, for the carrier's bays).
+// titan-morph.missile-up.guide.js (the fab drone's missile guide, for the carrier's bays). The children's
+// scripts (round 7b) are copied from morph-scout.*.js and morph-guard.*.js: edit those.
 //
 // Every form is a module anchored on the core, so module(name, coreCell) puts it round the core wherever the core is
 // in the grid. Rules every form keeps, so one form can be grown out of another on the ground:
@@ -19,8 +20,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.resolve(here, '../../blueprints');
 const NAME = 'titan-morph';
 
-const MASS = { jammer: 0.5, grapple: 1, core: 2, radar: 1, densebattery: 3, armorplate: 20, frame: 1, smallreactor: 20, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 4, heavyrotator: 6, cannon: 40, fabbay: 13 };
-const JUICE = { jammer: 1, grapple: 1, core: 50, radar: 5, densebattery: 3, armorplate: 5, frame: 1, smallreactor: 30, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 20, heavyrotator: 6, cannon: 30, fabbay: 100 };
+const MASS = { radio: 1, jammer: 0.5, grapple: 1, core: 2, radar: 1, densebattery: 3, armorplate: 20, frame: 1, smallreactor: 20, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 4, heavyrotator: 6, cannon: 40, fabbay: 13 };
+const JUICE = { radio: 1, jammer: 1, grapple: 1, core: 50, radar: 5, densebattery: 3, armorplate: 5, frame: 1, smallreactor: 30, heavygyro: 1.5, booster: 1.5, rotator: 1.5, laser: 20, heavyrotator: 6, cannon: 30, fabbay: 100 };
 
 /** Tokens every form shares. */
 const BASE = {
@@ -58,7 +59,10 @@ class Form {
   fill(x0, x1, y, token) {
     for (let x = x0; x <= x1; x++) this.put(x, y, token);
   }
-  /** The heart: radar over the core, dense batteries round it, a ring of armor round them. The same in every form. */
+  /**
+   * The heart: radar over the core, dense batteries round it, a ring of armor round them. The same in every form.
+   * (Round 7b: while its scouts may be out, the script swaps the battery under the core for a radio.)
+   */
   heart() {
     this.row(-2, 2, 'A A A A A');
     this.row(-2, 1, 'A Z O Z A');
@@ -471,6 +475,20 @@ for (const s of missile.scripts) {
   if (s.id === 'guide') Object.assign(s.params, { clearDist: 25, spread: 0.4, passBy: 30 });
 }
 
+// Round 7b: the children it makes in a fab bay grown for the moment: the scout and the guard. Their scripts are
+// copied here from `morph-scout.*.js` and `morph-guard.*.js` (edit those).
+function child(name) {
+  const bp = JSON.parse(fs.readFileSync(path.join(out, `morph-${name}.json`), 'utf8'));
+  for (const s of bp.scripts) {
+    const file = `${NAME}.${name}.${s.id}.js`;
+    fs.copyFileSync(path.join(out, s.source.file), path.join(out, file));
+    s.source.file = file;
+  }
+  return bp;
+}
+const scout = child('scout');
+const guard = child('guard');
+
 const bp = {
   format: 1,
   name: NAME,
@@ -484,7 +502,7 @@ const bp = {
     { id: 'lasers', params: { light: 20 }, source: { file: `${NAME}.lasers.js` } },
   ],
   modules: Object.fromEntries(forms.map((f) => [f.name, f.module()])),
-  recipes: { 'missile-up': missile },
+  recipes: { 'missile-up': missile, scout, guard },
 };
 fs.writeFileSync(path.join(out, `${NAME}.json`), `${JSON.stringify(bp, null, 1)}\n`);
 console.log(`brick: ${b.stats.parts} parts, ${b.stats.juice} juice, ${b.stats.mass} kg`);
