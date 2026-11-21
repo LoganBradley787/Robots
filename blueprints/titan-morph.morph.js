@@ -170,13 +170,26 @@ function read(e) {
   const me = self.pos;
   const gy = groundY();
   const seen = !!(e && e.seen);
-  let on = 0, guns = 0, nl = 0, lon = 0, nc = 0;
+  let on = 0, guns = 0, nl = 0, lon = 0, nc = 0, anl = 0, alon = 0;
+  // Round 7b: a gun arm laser on the enemy with no power to burn gives nothing (the lasers script holds fire under a
+  // tenth of the store, and burns again over 12%). On Logan's replay the arm's lasers sat on a panel 80% of a minute
+  // while the store was spent, so the tank read as giving and was never out-gunned. (The roof guns are read as before.)
+  const cap = self.energy.capacity;
+  const share = cap > 0 ? self.energy.stored / cap : 1;
+  state.lasersLow = state.lasersLow ? share <= 0.12 : share <= 0.1;
+  const power = !state.lasersLow;
   for (const p of liveParts().values()) {
     if (p.type === 'laser') {
       guns++;
       nl++;
-      if (p.out.sightSide === 3) on++;
-      if (p.out.sightSide === 3 && (p.out.sight ?? 0) <= 300) lon++;
+      const arm = isArm(p.id);
+      if (p.out.sightSide === 3 && (power || !arm)) on++;
+      const burns = p.out.sightSide === 3 && (p.out.sight ?? 0) <= 300;
+      if (burns && (power || !arm)) lon++;
+      if (arm) {
+        anl++;
+        if (burns && power) alon++;
+      }
     } else if (p.type === 'cannon') {
       guns++;
       nc++;
@@ -187,7 +200,7 @@ function read(e) {
   // What its guns really give (round 7a part 3): lasers whose sight is the enemy in their reach, and the bolts let go.
   const bolts = state.bolts - (F.boltsWas ?? state.bolts);
   F.boltsWas = state.bolts;
-  const s = { t: time, seen, mass: seen ? e.mass : undefined, y: seen ? e.y : undefined, on: guns > 0 ? on / guns : 0, nl, lon, nc, bolts, hurt: state.hurtAcc, juice: tank() ?? 0, id: e ? e.id : -1, off: foesOff(), all: state.jNow ?? 0 };
+  const s = { t: time, seen, mass: seen ? e.mass : undefined, y: seen ? e.y : undefined, on: guns > 0 ? on / guns : 0, nl, lon, nc, anl, alon, bolts, hurt: state.hurtAcc, juice: tank() ?? 0, id: e ? e.id : -1, off: foesOff(), all: state.jNow ?? 0 };
   state.hurtAcc = 0;
   F.samples.push(s);
   while (F.samples.length > 0 && F.samples[0].t < time - 60) F.samples.shift();
@@ -355,7 +368,7 @@ function myHalfW() {
   if (state.myHalfWAt === parts.length) return state.myHalfW;
   let w = 3;
   const cs = Math.cos(self.angle), sn = Math.sin(self.angle);
-  for (const p of liveParts().values()) w = Math.max(w, Math.abs((p.pos.x - self.pos.x) * cs + (p.pos.y - self.pos.y) * sn));
+  for (const p of liveParts().values()) if (!isArm(p.id)) w = Math.max(w, Math.abs((p.pos.x - self.pos.x) * cs + (p.pos.y - self.pos.y) * sn));
   state.myHalfW = w + 1;
   state.myHalfWAt = parts.length;
   return state.myHalfW;
@@ -384,7 +397,8 @@ function overhead(e, margin = 40, ahead = 3) {
 function clearance() {
   if (state.clearAt === frame) return state.clear;
   let low = Infinity;
-  for (const p of liveParts().values()) if (p.pos.y < low) low = p.pos.y;
+  // The gun arm hangs 18 m under the hull and swings: the pilot keeps the hull clear, and the arm high enough (steer).
+  for (const p of liveParts().values()) if (p.pos.y < low && !isArm(p.id)) low = p.pos.y;
   state.clear = low - groundY() - 0.5;
   state.clearAt = frame;
   return state.clear;
@@ -545,7 +559,151 @@ function shieldSide(e) {
   return state.shield;
 }
 
-const ADDS = { pods: 'jammer pods', belly: 'belly guns', veil: 'jammer pods (the veil)', siege: 'siege guns', shieldL: 'shield wall (left)', shieldR: 'shield wall (right)', shieldT: 'shield roof' };
+/**
+ * The gun arm (round 7b, Logan's replay: the tank's roof guns could not bear on a panel 200 m off and 33 m under it for
+ * 220 s): a limb hanging from the keel near one end, on a heavy rotator (`gaj`), nine frames down to a crossbar, and on
+ * the crossbar a hand of three laser turrets (`ga0` to `ga2`), 18 m under the core. Built hanging straight down, then
+ * the shoulder swings it out toward the enemy (`armSwing`), so its lasers see under the hull and past its ends. Its
+ * cells touch nothing else of the tank (a part touching both would weld the joint still). Side `armR` or `armL`.
+ */
+function armSpecs(side) {
+  const c = state.core;
+  const X = c.x + (side === 'armR' ? 19 : -19);
+  const out = [{ part: 'heavyrotator', x: X, y: c.y - 5, rot: 180, tags: ['gunarm', 'gaj'], auto: false }];
+  for (let y = 6; y <= 14; y++) out.push({ part: 'frame', x: X, y: c.y - y, rot: 0, tags: ['gunarm'] });
+  for (let k = -2; k <= 2; k++) out.push({ part: 'frame', x: X + k, y: c.y - 15, rot: 0, tags: ['gunarm'] });
+  [-2, 0, 2].forEach((k, i) => {
+    out.push({ part: 'rotator', x: X + k, y: c.y - 16, rot: 180, tags: [`ga${i}.rot`, 'gunarm'], auto: false });
+    out.push({ part: 'laser', x: X + k, y: c.y - 17, rot: 180, tags: [`ga${i}.laser`, 'gunarm'] });
+  });
+  return out;
+}
+
+/** An arm part (of either side), by the module it was made for. */
+function isArm(id) {
+  const m = state.info[id]?.mod;
+  return m === 'armL' || m === 'armR';
+}
+
+/**
+ * The share of the arm's lasers (or, `roof`, of the tank's other lasers) whose sight was the enemy in reach, over the
+ * last `window` s the enemy was seen. Returns the share and how many samples had such lasers.
+ */
+function laserAim(window, arm) {
+  const list = state.F ? state.F.samples.filter((q) => q.t > time - window && q.seen) : [];
+  let n = 0, on = 0, k = 0;
+  for (const q of list) {
+    const a = arm ? q.anl : q.nl - q.anl;
+    if (a <= 0) continue;
+    n += a;
+    on += arm ? q.alon : q.lon - q.alon;
+    k++;
+  }
+  return [n > 0 ? on / n : 0, k];
+}
+
+/**
+ * Where the enemy is from the tank, in its own frame (x along it, y up it), and whether its roof guns cannot see it:
+ * under the roof line past the hull's end (the roof guns stand 6 m over the core, the hull ends 21 m out: a target
+ * further down than a tenth of its distance is behind the roof), or under the hull.
+ */
+function bearing(e) {
+  const ca = Math.cos(self.angle), sa = Math.sin(self.angle);
+  const rx = e.x - self.pos.x, ry = e.y - self.pos.y;
+  const dx = rx * ca + ry * sa;
+  const dy = -rx * sa + ry * ca;
+  const hidden = Math.abs(dx) > 25 ? dy - 6 < -0.1 * Math.abs(dx) : dy < 0;
+  return { dx, dy, hidden };
+}
+
+/**
+ * Whether the tank wants its gun arm now, and on which side (round 7b). Up when the enemy is within its lasers' reach
+ * and its roof guns cannot bear (behind the roof line for 2 s, or they gave under 12% of 8 s); on the enemy's side,
+ * and grown again on the other side once the enemy has kept there 6 s. Sold back when the enemy is out of reach or lost
+ * for 10 s, when the roof guns have had the angle for 15 s, or when the arm itself got next to nothing for 15 s (then
+ * not again for 40 s). Only while chasing: a strafe has its belly guns.
+ */
+function gunArm(e) {
+  const A = (state.arm ??= { side: undefined, hidSince: undefined, seenOk: time, openSince: undefined, otherSince: undefined, blockUntil: -99, at: -99 });
+  const F = state.F;
+  const off = (why, block = 0) => {
+    if (A.side) state.armWhy = why;
+    A.side = undefined;
+    A.blockUntil = time + block;
+    return undefined;
+  };
+  if (state.plan !== 'chase' || state.hunt || !e || !F) return off('no longer chasing');
+  const b = bearing(e);
+  const range = Math.hypot(e.x - self.pos.x, e.y - self.pos.y);
+  const inReach = e.seen && range < (A.side ? 420 : 330);
+  if (inReach) A.seenOk = time;
+  if (b.hidden && e.seen) A.hidSince ??= time;
+  else A.hidSince = undefined;
+  if (!b.hidden && e.seen) A.openSince ??= time;
+  else A.openSince = undefined;
+  const pct = (x) => `${Math.round(x * 100)}%`;
+  if (!A.side) {
+    if (!inReach || time < A.blockUntil || (tank() ?? 0) < reserve + 150) return undefined;
+    const [ra, rn] = laserAim(8, false);
+    const hid = A.hidSince !== undefined && time - A.hidSince > 2;
+    if (!hid && !(rn >= 6 && ra < 0.12)) return undefined;
+    A.side = b.dx >= 0 ? 'armR' : 'armL';
+    A.at = time;
+    A.otherSince = undefined;
+    state.armWhy = hid
+      ? `its roof guns cannot bear: the enemy is ${Math.round(Math.abs(b.dx))} m off and ${Math.round(-b.dy)} m under it, behind its roof line`
+      : `its roof guns gave ${pct(ra)} of 8 s on it, ${Math.round(range)} m off`;
+    return A.side;
+  }
+  if (time - A.seenOk > 10) return off(`the enemy is out of its reach or lost for 10 s (${Math.round(range)} m)`);
+  const up = time - A.at;
+  const [ra] = laserAim(10, false);
+  if (up > 20 && A.openSince !== undefined && time - A.openSince > 15 && ra >= 0.25) return off(`its roof guns have the angle again (${pct(ra)} of 10 s)`);
+  const [aa, an] = laserAim(15, true);
+  if (up > 30 && an >= 10 && aa < 0.05) return off(`the arm's lasers gave ${pct(aa)} of 15 s too`, 40);
+  // The enemy keeps to the tank's other side: the arm is grown again there.
+  const s = A.side === 'armR' ? 1 : -1;
+  if (e.seen && Math.sign(b.dx) === -s && Math.abs(b.dx) > 30) A.otherSince ??= time;
+  else if (e.seen) A.otherSince = undefined;
+  if (A.otherSince !== undefined && time - A.otherSince > 6 && up > 10) {
+    A.side = s > 0 ? 'armL' : 'armR';
+    A.at = time;
+    A.otherSince = undefined;
+    state.armWhy = `the enemy went round to its ${s > 0 ? 'left' : 'right'}: the arm grows again on that side`;
+  }
+  return A.side;
+}
+
+/**
+ * The gun arm's shoulder: swings the arm from hanging straight down toward the enemy, out over its own side only (15
+ * degrees in under the hull at most, 95 out, so it never sweeps the keel; 60 with a shield wall on that side, whose
+ * plates come down to 6 m under the core). With no enemy it hangs. A heavy rotator turns about 0.5 rad/s with the hand on.
+ */
+function armSwing(e) {
+  if (frame % 2 !== 0) return;
+  const live = liveParts();
+  if (state.armJ === undefined || !live.has(state.armJ)) {
+    state.armJ = undefined;
+    if (frame % 30 !== 0) return;
+    for (const [id, p] of live) if (p.type === 'heavyrotator' && isArm(id)) state.armJ = id;
+    if (state.armJ === undefined) return;
+  }
+  const sh = live.get(state.armJ);
+  const j = (sh.out.angle ?? 0) * 2.0944;
+  const s = (state.info[sh.id]?.x ?? 0) > state.core.x ? 1 : -1;
+  if (!e || !e.seen) {
+    set(sh.id, 'turn', clamp(-2 * j, -1, 1));
+    return;
+  }
+  // Joint angle wanted: from hanging (straight down the tank) to the enemy, counterclockwise.
+  const want = wrap(Math.atan2(e.y - sh.pos.y, e.x - sh.pos.x) - (self.angle - Math.PI / 2));
+  const hi = state.targets.includes(s > 0 ? 'shieldR' : 'shieldL') ? 1.05 : 1.66;
+  const goal = s > 0 ? clamp(want, -0.26, hi) : clamp(want, -hi, 0.26);
+  set(sh.id, 'turn', clamp(2 * (goal - j), -1, 1));
+  state.armGoal = goal;
+}
+
+const ADDS = { pods: 'jammer pods', belly: 'belly guns', veil: 'jammer pods (the veil)', siege: 'siege guns', shieldL: 'shield wall (left)', shieldR: 'shield wall (right)', shieldT: 'shield roof', armL: 'gun arm (left)', armR: 'gun arm (right)' };
 
 /** What the tank grows on itself now, logged as it goes up and comes down. Only the tank, flying, the right way up. */
 function attachments(e) {
@@ -561,7 +719,9 @@ function attachments(e) {
     if (state.veilWhy !== undefined) want.push('veil');
     const side = shieldSide(e);
     if (side) want.push(side);
-  }
+    const arm = gunArm(e);
+    if (arm) want.push(arm);
+  } else if (state.arm) state.arm.side = undefined;
   // The hunter shelling a base, there and the right way up: its siege guns.
   const h = state.hunt;
   if (h && state.phase === 'fight' && state.form === 'hunter' && state.flying && state.up === 0 && h.thereAt !== undefined && time - (h.siegeAt ?? -99) < 2) want.push('siege');
@@ -569,8 +729,8 @@ function attachments(e) {
   if (want.join() === now.join()) return;
   const upWhy = { pods: 'it hides from a launcher it cannot see and hunts it in the tank', belly: 'it strafes an enemy on the ground', veil: state.veilWhy, siege: 'it shells a base from out of its reach' };
   const downWhy = { pods: 'not hunting as the flying tank now', belly: 'no longer strafing', veil: 'no longer strafing', siege: 'no longer shelling' };
-  for (const a of want) if (!now.includes(a)) log(`${ADDS[a]} up because ${upWhy[a] ?? state.shieldWhy}`);
-  for (const a of now) if (!want.includes(a)) log(`${ADDS[a]} down: ${downWhy[a] ?? 'the threat is past'}`);
+  for (const a of want) if (!now.includes(a)) log(`${ADDS[a]} up because ${a.startsWith('arm') ? state.armWhy ?? '' : upWhy[a] ?? state.shieldWhy} (t=${time.toFixed(0)})`);
+  for (const a of now) if (!want.includes(a)) log(`${ADDS[a]} down: ${a.startsWith('arm') ? state.armWhy ?? 'the tank changes' : downWhy[a] ?? 'the threat is past'} (t=${time.toFixed(0)})`);
   state.targets = [state.form, ...want];
   state.replan = true;
 }
@@ -763,7 +923,7 @@ function plan() {
   let total = 0;
   for (const name of state.targets) {
     let list;
-    const specs = name === 'gunports' ? gunports() : name === 'pods' ? pods() : name === 'belly' ? belly() : name === 'veil' ? veil() : name === 'siege' ? siegeSpecs() : name.startsWith('shield') ? shieldSpecs(name) : null;
+    const specs = name === 'gunports' ? gunports() : name === 'pods' ? pods() : name === 'belly' ? belly() : name === 'veil' ? veil() : name === 'siege' ? siegeSpecs() : name.startsWith('shield') ? shieldSpecs(name) : name.startsWith('arm') ? armSpecs(name) : null;
     if (specs) {
       const at = liveAt();
       list = specs.map((e) => {
@@ -1980,6 +2140,8 @@ function steer(e) {
     if (Math.abs(e.x + state.slotSide * range) < lim) tx = e.x + state.slotSide * range;
   }
   if (state.F && state.F.grounded >= 2) ty = Math.max(ty, topY + 40);
+  // The gun arm hangs 18 m under the core: high enough that it swings clear of the ground.
+  if (state.targets.includes('armL') || state.targets.includes('armR')) ty = Math.max(ty, gy + 40);
   // Pinned between the enemy and the arena's edge: up over it, to its other side.
   const out = Math.sign(me.x) || 1;
   if (Math.abs(me.x) > 0.75 * lim && Math.sign(me.x - e.x) === out && Math.abs(me.x - e.x) < (box.halfW ?? 40) + myHalfW() + 120) {
@@ -2327,7 +2489,10 @@ function pilot(e) {
   // Never off the ground with the enemy over it or coming over: it waits where it is, guns up, till the sky is clear.
   // (Not only right on the ground: a brick rolled onto its roof holds its new dart 16 m up.)
   // Once up, the steering keeps it out from under (steer).
-  if (flying && !state.flying && overhead(e, 60, 4)) {
+  // Not for an enemy sitting still on the ground beside it (round 7b, Palisade-rw: the tank grew again on the ground 29 m
+  // from the keep's 33 part stub, read it as over it, and sat there 470 s with its roof guns unable to bear on it).
+  const sits = state.F && state.F.grounded >= 3 && e && e.y - groundY() < 25;
+  if (flying && !state.flying && overhead(e, 60, 4) && !sits) {
     flying = false;
     state.heldAt ??= time;
     if (time - (state.holdSaid ?? -99) > 10) {
@@ -2387,8 +2552,12 @@ function cannons(e) {
   // of the store (2026-11-20, Bastion-r: three guns charging on a 2000 floor emptied it, and the hunter sank to the
   // ground and was worn down there). The tank hunting keeps the flier's floor (2026-11-20, Hive-rw: its cannons charged
   // it down to 2000 under a shield roof 106 m up, it ran dry, fell and lost its core).
+  // Round 7b: with the gun arm out, its beams have first call on the store: a cannon starts a charge only well over the
+  // lasers' line (they burn again over 12%). On Logan's replay the store sat at 10% for 80 s, the cannons charging on
+  // every joule over 9.7% and the arm's lasers never let burn.
+  const armOut = state.armJ !== undefined && (state.targets.includes('armL') || state.targets.includes('armR'));
   const siege = !!(state.hunt && e && e.still);
-  const enough = cap <= 0 || self.energy.stored > (siege ? 0.4 * cap : state.hunt && state.form !== 'tank' ? 2000 : 6000 + 0.08 * cap);
+  const enough = cap <= 0 || self.energy.stored > (siege ? 0.4 * cap : state.hunt && state.form !== 'tank' ? 2000 : 6000 + (armOut ? 0.14 : 0.08) * cap);
   // Round 5 (Logan's screenshot: the far side's cannons swung across the pyramid and jammed on the step above, charged
   // and never firing): each cannon left or right of the core swings only across its own side and up (`arc` out from
   // straight up, a little past up the other way), the one over the core either way. With the enemy outside its arc it
@@ -2731,7 +2900,7 @@ function tick() {
   pilot(e);
   if (trace > 0 && frame % Math.round(trace * 60) === 0) {
     const ex = e ? `e ${Math.round(e.x - self.pos.x)},${Math.round(e.y - self.pos.y)}${e.seen ? '' : ' unseen'}` : 'no enemy';
-    log(`trace ${state.hunt ? 'hunting ' : ''}${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} ${ex}${state.flyT ? ` to ${state.flyT}` : ''}${(() => { const h = [0, 0, 0, 0, 0, 0]; let d = 0, n = 0; for (const p of liveParts().values()) if (p.type === 'laser') { h[p.out.sightSide ?? 0]++; if (p.out.sightSide === 0) { d += p.out.sight ?? 0; n++; } } let a = 0; for (const id of liveParts().keys()) if (ADDS[state.info[id]?.mod] !== undefined) a++; return ` sights ${h.join('/')} none-at ${n ? Math.round(d / n) : '-'} adds ${a}`; })()} slot ${SLOTS[state.slot]} aim ${Math.round(aim(10)[0] * 100)}% pay ${[30, 20].map((w) => { const q = pay(w); return `${Math.round(q.off)}/${Math.round(q.spent)}`; }).join(' ')} all ${Math.round(state.jNow ?? 0)} hurt ${Math.round(state.F?.hurt20 ?? 0)} foes ${contacts.filter((c) => c.side === 'enemy' && c.core).map((c) => `${Math.round(c.mass)}kg@${Math.round(c.pos.x - self.pos.x)},${Math.round(c.pos.y - self.pos.y)}`).join(' ')}${state.pole ? (state.pole.none ? ' pole cut' : ` pole at ${Math.round(state.pole.dx)},${Math.round(state.pole.dy)}`) : ''}`);
+    log(`trace ${state.hunt ? 'hunting ' : ''}${state.phase} ${state.form} at ${Math.round(self.pos.x)},${Math.round(self.pos.y)} tilt ${Math.round((tilt() * 180) / Math.PI)} clear ${Math.round(clearance())} v ${Math.round(self.vel.x)},${Math.round(self.vel.y)} ${state.flying ? 'flying' : 'down'} parts ${liveParts().size} tank ${Math.round(tank() ?? 0)} energy ${Math.round((100 * self.energy.stored) / Math.max(1, self.energy.capacity))}% of ${Math.round(self.energy.capacity / 1000)} kJ ${ex}${state.flyT ? ` to ${state.flyT}` : ''}${(() => { const h = [0, 0, 0, 0, 0, 0]; let d = 0, n = 0; for (const p of liveParts().values()) if (p.type === 'laser') { h[p.out.sightSide ?? 0]++; if (p.out.sightSide === 0) { d += p.out.sight ?? 0; n++; } } let a = 0; for (const id of liveParts().keys()) if (ADDS[state.info[id]?.mod] !== undefined) a++; return ` sights ${h.join('/')} none-at ${n ? Math.round(d / n) : '-'} adds ${a}`; })()} slot ${SLOTS[state.slot]} aim ${Math.round(aim(10)[0] * 100)}%${state.armJ !== undefined ? ` arm ${Math.round(((liveParts().get(state.armJ)?.out.angle ?? 0) * 120))}/${Math.round(((state.armGoal ?? 0) * 180) / Math.PI)} deg on ${Math.round(laserAim(10, true)[0] * 100)}%` : ''} pay ${[30, 20].map((w) => { const q = pay(w); return `${Math.round(q.off)}/${Math.round(q.spent)}`; }).join(' ')} all ${Math.round(state.jNow ?? 0)} hurt ${Math.round(state.F?.hurt20 ?? 0)} foes ${contacts.filter((c) => c.side === 'enemy' && c.core).map((c) => `${Math.round(c.mass)}kg@${Math.round(c.pos.x - self.pos.x)},${Math.round(c.pos.y - self.pos.y)}`).join(' ')}${state.pole ? (state.pole.none ? ' pole cut' : ` pole at ${Math.round(state.pole.dx)},${Math.round(state.pole.dy)}`) : ''}`);
   }
   if (trace > 0 && frame % 1800 === 900) {
     const list = turrets().map((t) => `${t.name} ${state.can[t.name]?.shots ?? 0}/${Math.round(state.can[t.name]?.blocked ?? 0)}s`);
@@ -2740,4 +2909,5 @@ function tick() {
   if (state.form === 'carrier' && state.phase === 'fight') bays(e);
   else if (frame % 30 === 5) emptyBays(e);
   cannons(shover() ?? poleTarget(e) ?? e);
+  armSwing(e);
 }
