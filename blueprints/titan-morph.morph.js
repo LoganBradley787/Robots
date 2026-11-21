@@ -2283,6 +2283,9 @@ function salvoWatch(e) {
     say(`a base: the salvo came from where it sits on the ground (x ${Math.round(b.x)})`);
   }
   if (b && b.sure) est = { x: b.x, y: b.y };
+  // An enemy seen in the last 15 s is not hunted on a salvo (2026-11-20, Hive-r: won at 338 s with this, lost at 142 s
+  // without), but a base is (2026-11-21, Bastion-r: the hunt held back 10 s, the ride cost 137 parts and it lost).
+  if (e && time - e.at < 15 && !(b && b.sure)) return;
   // Off away from where the missiles are, unless the arena's edge is that way.
   let dir = Math.sign(self.pos.x - gx / n) || -1;
   if (Math.abs(self.pos.x + dir * 320) > xLimit()) dir = -dir;
