@@ -2263,7 +2263,7 @@ function salvoWatch(e) {
   if (n > 0) state.inbound = { n, x: gx / n, y: gy / n, d: dmin, at: time };
   // A salvo from a launcher it cannot see (one in plain sight is fought where it is).
   if (n >= 3 && !(e && e.seen)) state.salvoAt = time;
-  if (n < 3 || !huntOn || state.hunt || (e && (e.seen || time - e.at < 15))) return;
+  if (n < 3 || !huntOn || state.hunt || (e && e.seen)) return;
   // A hunt that ended in the last 15 s is not begun again (the tank's shield and lasers take this salvo). After that a
   // salvo sends it hunting again (2026-11-20, Hive-rw: the chase after a hunt that found nothing was shot down by the
   // next salvos while the old rule kept it from hiding for 120 s).
@@ -2302,7 +2302,9 @@ function salvoWatch(e) {
     // Its pods grow and light at once, on the ride: hidden from the first seconds (2026-11-20, Hive-rw: grown once the
     // ride was over, the tank never brought the Hive down in 600 s; grown on the ride, it won at 466 to 540 s on three
     // param nudges). Mirage's salvo then goes on longer (a 13 s ride, a win at 300 s, not 69 s): still a win.
-    state.hunt.tank = tankHunt === 1;
+    // Not against a base (2026-11-21, Bastion-r: its pods hid the tank, so the ride ended in 6 s and the hunter grew
+    // into the next salvo and died at 81 s; the hunter shells a base from out of its reach after the ride anyway).
+    state.hunt.tank = tankHunt === 1 && !(b && b.sure);
     state.hunt.evadeUntil = Infinity;
     setPlan('hunt', `a salvo of ${n} from an enemy it cannot see (from about x ${Math.round(est.x)}): rides it out in the tank, shield up, then hunts`);
     return;
