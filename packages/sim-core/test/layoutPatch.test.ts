@@ -117,8 +117,8 @@ function frameOf(id: number, rows: readonly LayoutPart[], salt: number, last?: {
   return { layout: { id, json: layoutJson(rows), ...(last && patch !== undefined ? { patch: { from: last.id, json: patch } } : {}) }, numbers, extras: '' };
 }
 
-function compile(source: string, budget = DEFAULT_LIMITS.budgetPerTick): ScriptInstance {
-  const r = inner.compile(source, { name: 't.js', seed: 1, inspect: true, limits: { ...DEFAULT_LIMITS, budgetPerTick: budget } });
+function compile(source: string, budget = DEFAULT_LIMITS.budgetPerTick, inspect = true): ScriptInstance {
+  const r = inner.compile(source, { name: 't.js', seed: 1, inspect, limits: { ...DEFAULT_LIMITS, budgetPerTick: budget } });
   if (!r.ok) throw new Error(r.error.message);
   return r.instance;
 }
@@ -253,12 +253,13 @@ describe('a script handed a patch sees what it would after the whole layout', ()
 
   it('costs a small part of the budget the whole layout does, and get() no longer walks every part', () => {
     const rows: LayoutPart[] = Array.from({ length: 3000 }, (_, k) => ({ id: `frame@${k}`, type: 'frame', tags: [`frame@${k}`], mass: 1, in: [], out: [] }));
-    const GETS = `function tick() { for (var i = 0; i < 40; i++) get('frame@' + (i * 70), 'nothing'); }`;
-    // With 6 calls a tick (60,000 steps) the whole layout of 3000 parts cannot be read.
-    const whole = compile(GETS, 6);
+    const GETS = `function tick() { for (var i = 0; i < 40; i++) get('frame@' + (i * 70), 'nothing'); set('n', 'parts', parts.length); }`;
+    // With 6 calls a tick (60,000 steps) the whole layout of 3000 parts cannot be read. Without inspect, which makes a
+    // JSON text of every part on every call (tests only, and dearer since QuickJS reads places when asked).
+    const whole = compile(GETS, 6, false);
     expect(whole.tick(frameOf(1, rows, 0))).toMatchObject({ ok: false, error: { kind: 'budget' } });
     // Handed the same parts 500 at a time, as patches, the same script gets there, 40 get()s a tick and all.
-    const patched = compile(GETS, 6);
+    const patched = compile(GETS, 6, false);
     let at: LayoutPart[] = [];
     let id = 0;
     for (let n = 500; n <= 3000; n += 500) {
@@ -272,8 +273,7 @@ describe('a script handed a patch sees what it would after the whole layout', ()
     const frame = frameOf(id + 1, fewer, 0, { id, rows: at });
     expect(JSON.parse(frame.layout.patch?.json ?? '[]')).toEqual([2997, 2, [[7, 8], [1500, 1501], [2999, 3000]]]);
     expect(patched.tick(frame).ok).toBe(true);
-    expect(patched.tick(frame).ok).toBe(true);
-    expect((JSON.parse(patched.inspect?.() ?? '{}') as ScriptInput).parts).toHaveLength(2997);
+    expect(patched.tick(frame)).toMatchObject({ ok: true, writes: [{ target: 'n', channel: 'parts', value: 2997 }] });
     whole.dispose();
     patched.dispose();
   });
