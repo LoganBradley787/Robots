@@ -74,6 +74,7 @@ const podEvery = param('podEvery', 4.5, { min: 1, max: 5 }); // s between its ja
 const siegeOff = param('siegeOff', 320, { min: 100, max: 550 }); // m to the side of a base it shells from (its turrets reach 300 m)
 const siegeUp = param('siegeUp', 190, { min: 20, max: 300 }); // m over a base's core it shells from (the belly gun shoots down through its roof)
 const huntFor = param('huntFor', 45, { min: 10, max: 600 }); // s a hunt goes on with no clue (no hull, no core seen) before it ends
+const armOn = param('gunArm', 0, { min: 0, max: 1 }); // 1: the tank grows its gun arm when its roof guns cannot bear (off: it cost Palisade-r, Hive-rw and Woodpecker-r, 2026-11-21)
 const tankHunt = param('tankHunt', 1, { min: 0, max: 1 }); // 1: a salvo met in the tank is hidden from and hunted in the tank
 const scoutsOut = param('scouts', 2, { min: 0, max: 6 }); // round 7b: scouts it keeps out while its own sensors cannot find the enemy (0: none)
 const scoutMax = param('scoutMax', 6, { min: 0, max: 40 }); // scouts it makes in a fight at most
@@ -656,6 +657,7 @@ function gunArm(e) {
     A.blockUntil = time + block;
     return undefined;
   };
+  if (!armOn) return undefined;
   if (state.plan !== 'chase' || state.hunt || !e || !F) return off('no longer chasing');
   const b = bearing(e);
   const range = Math.hypot(e.x - self.pos.x, e.y - self.pos.y);
