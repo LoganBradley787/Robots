@@ -482,8 +482,9 @@ function think() {
   let healed = 0;
   for (const q of heals) {
     if (free <= 0) break;
-    // A heal under 0.05 is never ordered (`pay` below), so it is not sold for either.
-    if (busy.has(q.id) || q.heal < 0.05) continue;
+    // A heal under 0.05 is never ordered (`pay` below), so it is not sold for either. Nor a part in use (`busy`: a radar
+    // or radio on, within the last second): heal() refuses it, and the next look lists it again.
+    if (busy.has(q.id) || q.busy > 0 || q.heal < 0.05) continue;
     const urgent = q.rank <= 2;
     const bay = q.type === 'fabbay';
     let pay = Math.min(q.heal, urgent ? money : money - float);

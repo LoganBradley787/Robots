@@ -230,7 +230,7 @@ function trade(s) {
  * - Rung 4: nothing left to trade and not enough lift: it lands while it still can, and on the ground propellers do
  *   nothing, so they pay for armor where the enemy is.
  * - What was made comes out at 1 percent health, so what it can reach it heals: the laser first, since a laser at 1
- *   percent goes off at the first shell, then what lifts.
+ *   percent goes off at the first shell, then what lifts. A part in use (`busy` in `own()`) waits until it is not.
  */
 function repairs() {
   if (repairOn < 1 || frame % every !== 0) return;
@@ -283,7 +283,7 @@ function repairs() {
     }
   }
   if (s.hold > 0.05) {
-    const hurt = own({ has: ['throttle', 'fire', 'turn'] }).filter((p) => p.health < healAt * p.maxHealth);
+    const hurt = own({ has: ['throttle', 'fire', 'turn'] }).filter((p) => !(p.busy > 0) && p.health < healAt * p.maxHealth);
     const pick = hurt.find((p) => p.type === 'laser') ?? hurt.find((p) => p.type === 'rotator') ?? hurt[0];
     if (pick) heal(pick.id);
   }
@@ -313,7 +313,7 @@ function ground(s, running) {
     return;
   }
   if (s.hold > 0.05) {
-    const hurt = own({ of: ['armor', 'frame', 'core'] }).filter((a) => a.health < healAt * a.maxHealth);
+    const hurt = own({ of: ['armor', 'frame', 'core'] }).filter((a) => !(a.busy > 0) && a.health < healAt * a.maxHealth);
     hurt.sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
     if (hurt[0]) heal(hurt[0].id);
   }

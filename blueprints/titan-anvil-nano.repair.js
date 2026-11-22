@@ -1104,7 +1104,7 @@ function think() {
   for (const k in state.heat) if (time - state.heat[k] <= quiet) underFire = true;
   if (front && front.d < ramR && (front.closing > ramClose || underFire) && !grounded && need <= 60) {
     const face = plates()
-      .filter((q) => q.health < q.maxHealth && !busy.has(q.id))
+      .filter((q) => q.health < q.maxHealth && !busy.has(q.id) && !(q.busy > 0))
       .map((q) => ({ q, f: facing(cellOf(q.id).x, cellOf(q.id).y, front) }))
       .filter((h) => h.f >= frontAt)
       .sort((a, b) => b.f - a.f || a.q.health - b.q.health);
@@ -1128,7 +1128,8 @@ function think() {
     }
     if (n > 0) say(`hardening its ${faceName(front)} face: an enemy ${front.d.toFixed(0)} m off`);
   }
-  // What it made to fly, healed: the weakest first, with what is over the float. Gone or whole, it is crossed off.
+  // What it made to fly, healed: the weakest first, with what is over the float. Gone or whole, it is crossed off; one
+  // in use (`busy`: a booster pushing, within the last second) stays on the list for a look it is not.
   const healFresh = (most) => {
     const ids = [...Object.keys(state.keepFresh), ...Object.keys(state.fresh).filter((id) => !state.keepFresh[id])].slice(0, 400);
     if (ids.length === 0 || free <= 0 || most <= 0 || money <= float) return;
@@ -1140,7 +1141,7 @@ function think() {
       delete state.keepFresh[id];
     }
     const keepFirst = (q) => (state.keepFresh[q.id] ? 0 : 1);
-    const weak = mine.filter((q) => !busy.has(q.id) && q.health < q.maxHealth).sort((a, b) => keepFirst(a) - keepFirst(b) || a.health / a.maxHealth - b.health / b.maxHealth);
+    const weak = mine.filter((q) => !busy.has(q.id) && !(q.busy > 0) && q.health < q.maxHealth).sort((a, b) => keepFirst(a) - keepFirst(b) || a.health / a.maxHealth - b.health / b.maxHealth);
     for (const q of mine) {
       if (q.health < q.maxHealth) continue;
       delete state.fresh[q.id];
@@ -1225,7 +1226,7 @@ function think() {
   } else if (need === 0 && free > 0 && money > float) {
     // Plates worn thin, the most worn first, with what is over the float.
     let spareMoney = money - float;
-    const worn = plates().filter((q) => q.health < plateAt * q.maxHealth && !busy.has(q.id));
+    const worn = plates().filter((q) => q.health < plateAt * q.maxHealth && !busy.has(q.id) && !(q.busy > 0));
     const toward = (q) => (front ? facing(cellOf(q.id).x, cellOf(q.id).y, front) : 0);
     for (const p of worn.filter((q) => !(lean && front && toward(q) < backAt)).sort((a, b) => toward(b) - toward(a) || a.health - b.health)) {
       if (free <= 0 || spareMoney < 0.05) break;
@@ -1827,7 +1828,7 @@ function shield(gone, orders) {
   // healed from 1 percent to full costs what making one costs, and gives a hundred times the armor. Most worn first,
   // what it can pay of each, over the float.
   let healed = 0;
-  const worn = mine.filter((q) => q.health < shieldHeal * q.maxHealth && !busy.has(q.id));
+  const worn = mine.filter((q) => q.health < shieldHeal * q.maxHealth && !busy.has(q.id) && !(q.busy > 0));
   worn.sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
   for (const q of worn) {
     if (free <= 0 || orders <= 0) break;
@@ -2788,7 +2789,8 @@ function loadout() {
     if (mine) {
       const alive = new Set(mine.map((q) => q.id));
       for (const id of arm) if (!alive.has(id)) delete state.armFresh[id];
-      const weak = mine.filter((q) => q.health < q.maxHealth).sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
+      // One in use (a laser firing, within the last second) stays on the list for a look it is not.
+      const weak = mine.filter((q) => !(q.busy > 0) && q.health < q.maxHealth).sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
       for (const q of mine) if (q.health >= q.maxHealth) delete state.armFresh[q.id];
       for (const q of weak) {
         if (free <= 0 || orders <= 0 || money < 0.05) break;
@@ -2948,7 +2950,7 @@ function transform() {
   // What it made comes out at 1 percent: healed with what is over the float, the weakest first.
   if (free > 0 && money > float) {
     const ids = Object.keys(state.fresh).slice(0, 300);
-    const mine = (own({ of: ids }) ?? []).filter((q) => !busy.has(q.id) && q.health < q.maxHealth);
+    const mine = (own({ of: ids }) ?? []).filter((q) => !busy.has(q.id) && !(q.busy > 0) && q.health < q.maxHealth);
     mine.sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
     for (const q of mine) {
       if (free <= 0 || orders <= 0 || money - float < 0.05) break;

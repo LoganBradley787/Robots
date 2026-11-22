@@ -338,8 +338,8 @@ function offers(short, hard, live, now, busy, drag) {
 }
 
 /**
- * The core and its cover healed while they are hit: only what is hurt and has no job on it, the core and what is
- * lowest first, leaving `SELL` orders for the look. One scan.
+ * The core and its cover healed while they are hit: only what is hurt, has no job on it and is not in use, the core
+ * and what is lowest first, leaving `SELL` orders for the look. One scan.
  */
 function medic() {
   const ids = [state.coreId];
@@ -348,7 +348,7 @@ function medic() {
   const work = jobs();
   const busy = new Set(work.jobs.map((j) => j.part));
   let free = work.free;
-  const hurt = list.filter((q) => q.health < q.maxHealth && !busy.has(q.id));
+  const hurt = list.filter((q) => q.health < q.maxHealth && !busy.has(q.id) && !(q.busy > 0));
   hurt.sort((a, b) => (a.id === state.coreId ? -1 : b.id === state.coreId ? 1 : a.health / a.maxHealth - b.health / b.maxHealth));
   for (const q of hurt) {
     if (free <= SELL) break;
@@ -494,7 +494,9 @@ function think() {
       delete state.fresh[q.id];
       continue;
     }
-    if (busy.has(q.id) || state.sold[q.id]) continue;
+    // In use (`busy`: a gun firing, a rotator turning, a propeller pushing, the radar on, within the last second): heal()
+    // refuses it, and what it made stays on `fresh` for a look it is not.
+    if (busy.has(q.id) || state.sold[q.id] || q.busy > 0) continue;
     const b = BP.get(q.id);
     const cov = q.id === state.coreId ? 0 : state.liveCover.has(q.id) && state.armor.includes(q.id) ? 1 : -1;
     if (cov === 1 && share >= plateAt && !state.fresh[q.id]) continue;

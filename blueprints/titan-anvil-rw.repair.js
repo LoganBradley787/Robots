@@ -868,7 +868,7 @@ function think() {
   // sold its batteries and jammers for that, and had nothing left to rebuild with (Logan, 2026-11-05).
   if (front && front.d < ramR && (front.closing > ramClose || underFire) && !grounded && need <= 60) {
     const face = plates()
-      .filter((q) => q.health < q.maxHealth && !busy.has(q.id))
+      .filter((q) => q.health < q.maxHealth && !busy.has(q.id) && !(q.busy > 0))
       .map((q) => ({ q, f: facing(cellOf(q.id).x, cellOf(q.id).y, front) }))
       .filter((h) => h.f >= frontAt)
       .sort((a, b) => b.f - a.f || a.q.health - b.q.health);
@@ -892,7 +892,8 @@ function think() {
     }
     if (n > 0) say(`hardening its ${faceName(front)} face: an enemy ${front.d.toFixed(0)} m off`);
   }
-  // What it made to fly, healed: the weakest first, with what is over the float. Gone or whole, it is crossed off.
+  // What it made to fly, healed: the weakest first, with what is over the float. Gone or whole, it is crossed off; one
+  // in use (`busy`: a booster pushing, within the last second) stays on the list for a look it is not.
   // One `own` a look for it (a tick has 4 of `lost`, `own` and `spare`: past that they give null, and the sale to
   // steer, last in the look, never ran): what it makes in between is healed from the next look.
   let freshMine = null;
@@ -905,7 +906,7 @@ function think() {
       for (const id of ids) if (!alive.has(id) && !busy.has(id)) delete state.fresh[id];
     }
     const mine = freshMine.filter((q) => state.fresh[q.id]);
-    const weak = mine.filter((q) => !busy.has(q.id) && q.health < q.maxHealth).sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
+    const weak = mine.filter((q) => !busy.has(q.id) && !(q.busy > 0) && q.health < q.maxHealth).sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
     for (const q of mine) if (q.health >= q.maxHealth) delete state.fresh[q.id];
     let n = 0;
     for (const q of weak) {
@@ -975,7 +976,7 @@ function think() {
   } else if (need === 0 && free > 0 && money > float) {
     // Plates worn thin, the most worn first, with what is over the float.
     let spareMoney = money - float;
-    const worn = plates().filter((q) => q.health < plateAt * q.maxHealth && !busy.has(q.id));
+    const worn = plates().filter((q) => q.health < plateAt * q.maxHealth && !busy.has(q.id) && !(q.busy > 0));
     const toward = (q) => (front ? facing(cellOf(q.id).x, cellOf(q.id).y, front) : 0);
     for (const p of worn.filter((q) => !(lean && front && toward(q) < backAt)).sort((a, b) => toward(b) - toward(a) || a.health - b.health)) {
       if (free <= 0 || spareMoney < 0.05) break;

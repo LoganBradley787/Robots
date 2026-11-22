@@ -501,11 +501,13 @@ function wants(gone, h, l) {
 /**
  * Heals what it may with what the tank holds over the wants. `bays0`: its own bays as `own` read them this look, or null
  * (a tick has 4 of `lost`, `own` and `spare`, past that they give null: read a fifth time, its bays were never healed).
+ * Never a part in use (`busy`: a bay making, a propeller pushing, within the last second): heal() refuses it, and the
+ * next look lists it again.
  */
 function mend(free, spare, h, bays0) {
   let left = free;
   const list = own({ near: self.pos, most: 80 }) ?? [];
-  const hurt = list.filter((p) => p.health < 0.95 * p.maxHealth && !h.busy.has(p.id)).sort((a, b) => b.maxHealth / Math.max(1, b.juice) - a.maxHealth / Math.max(1, a.juice));
+  const hurt = list.filter((p) => p.health < 0.95 * p.maxHealth && !h.busy.has(p.id) && !(p.busy > 0)).sort((a, b) => b.maxHealth / Math.max(1, b.juice) - a.maxHealth / Math.max(1, a.juice));
   let money = spare;
   for (const p of hurt) {
     if (left <= 0 || money < 0.05) break;
@@ -519,7 +521,7 @@ function mend(free, spare, h, bays0) {
   }
   if (left > 0 && money > 2) {
     const bays = bays0 ?? own({ of: 'fabbay' }) ?? [];
-    for (const p of bays.filter((q) => q.health < bayHeal * q.maxHealth && calm(colOf(q.type, cellOf(q.id).x)) && !h.busy.has(q.id))) {
+    for (const p of bays.filter((q) => q.health < bayHeal * q.maxHealth && calm(colOf(q.type, cellOf(q.id).x)) && !h.busy.has(q.id) && !(q.busy > 0))) {
       if (left <= 0) break;
       if (heal(p.id, bayHeal).ok) left--;
     }
@@ -557,16 +559,17 @@ function think() {
   if (!wish.some((w) => w.why === 'keep')) {
     for (const p of own({ of: 'armorplate' }) ?? []) {
       if (p.health <= 0) holes.push(cellOf(p.id));
-      else if (p.health < plateAt * p.maxHealth && !h.busy.has(p.id)) plates.push(p);
+      else if (p.health < plateAt * p.maxHealth && !h.busy.has(p.id) && !(p.busy > 0)) plates.push(p);
     }
     plates.sort((a, b) => a.health - b.health);
   }
-  // Bays still standing, nearest the core first: a bay kept is cheaper than a bay made, and it never stops firing.
+  // Bays still standing, nearest the core first: a bay kept is cheaper than a bay made, and it never stops firing. One
+  // making (`busy`) cannot be healed: it is not sold for either, and waits for a look it is not.
   const mend2 = [];
   let bayList = null;
   if (bayMend > 0 && !wish.some((w) => w.why === 'keep') && h.dense.length > bayDense) {
     bayList = own({ of: 'fabbay' }) ?? [];
-    for (const p of bayList) if (p.health < bayMend * p.maxHealth && !h.busy.has(p.id)) mend2.push(p);
+    for (const p of bayList) if (p.health < bayMend * p.maxHealth && !h.busy.has(p.id) && !(p.busy > 0)) mend2.push(p);
     mend2.sort((a, b) => fore(cellOf(a.id).x) - fore(cellOf(b.id).x));
   }
   // What it can pay for now it makes; what it cannot, it sells for, and the sale is kept for that want.

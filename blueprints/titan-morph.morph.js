@@ -1291,15 +1291,26 @@ function runJobs() {
   if (!j) return;
   // Orders left this tick (16 a tick): every order spends one, refused or not.
   let free = j.free;
-  // Heals first: a part that just landed is at one percent and dies to anything.
+  // Heals first: a part that just landed is at one percent and dies to anything. One in use waits in the queue (its
+  // `busy` from the guards' last own(); one refused `in use` waits for their next look).
+  const wait = [];
   while (free > 0 && state.healQ.length > 0) {
     const id = state.healQ.shift();
     if (!liveParts().has(id)) continue;
     // The bastion's ballast is there for its weight: healed later by guardAll, from juice to spare.
     if (state.ballast.has(id)) continue;
-    heal(id);
+    if ((state.busyTo[id] ?? 0) > time) {
+      wait.push(id);
+      continue;
+    }
+    const r = heal(id);
     free--;
+    if (r && r.why === 'in use') {
+      state.busyTo[id] = time + 0.2;
+      wait.push(id);
+    }
   }
+  if (wait.length > 0) state.healQ = wait.concat(state.healQ);
   // Between stages: heals only.
   if (time < (state.pauseUntil ?? -1)) return;
   let tankNow = tank() ?? 0;
@@ -1409,12 +1420,19 @@ function cutList(p) {
 
 // --- healing in a fight
 
+/** When a part of an own() list can next be healed, for the heal queue, which reads no list of its own. */
+function noteBusy(p) {
+  if (p.busy > 0) state.busyTo[p.id] = time + p.busy;
+  else if (state.busyTo[p.id] !== undefined) delete state.busyTo[p.id];
+}
+
 /** The parts round the core, healed as soon as they are hurt: a beam on the heart is the one thing that ends it. */
 function guardHeart() {
   if (frame % 3 !== 1) return;
   const list = own({ near: { x: self.pos.x, y: self.pos.y }, most: 40 });
   if (!list) return;
-  const hurt = list.filter((p) => p.health < 0.85 * p.maxHealth && state.info[p.id] !== undefined);
+  for (const p of list) noteBusy(p);
+  const hurt = list.filter((p) => !(p.busy > 0) && p.health < 0.85 * p.maxHealth && state.info[p.id] !== undefined);
   if (hurt.length === 0) return;
   hurt.sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
   const j = jobs();
@@ -1446,7 +1464,10 @@ function guardAll() {
   const cand = [];
   // All its juice as it stands (what scrapping each part would give, and the tank): what the fight has cost it so far.
   let worth = 0;
-  for (const p of list) worth += p.gives ?? 0;
+  for (const p of list) {
+    worth += p.gives ?? 0;
+    noteBusy(p);
+  }
   state.jNow = worth + (tank() ?? 0);
   const spare = (tank() ?? 0) > reserve + float;
   // What the plan sells is not healed (round 3: healing the brick's shell under fire kept it in there twice as long).
@@ -1465,7 +1486,8 @@ function guardAll() {
     }
     hp[p.id] = p.health;
     const share = p.health / p.maxHealth;
-    if (share >= 0.9) continue;
+    // In use (or within the last second): heal() would refuse it. It is listed again once it is not.
+    if (share >= 0.9 || p.busy > 0) continue;
     const hit = time - (state.hitAt[p.id] ?? -99) < 2;
     // Ballast (the bastion's inside plates) is healed only when hit, or from juice over the reserve and the float, and
     // after everything else (round 5: the tank is spent on armor, not kept idle).
@@ -3050,6 +3072,9 @@ function setup() {
   state.selling = new Set();
   state.gone = [];
   state.healQ = [];
+  // When each part in use can next be healed (`busy` from the last own() that listed it, as a time): heal() refuses a
+  // part in use within the last second.
+  state.busyTo = {};
   state.makeQ = [];
   state.sellQ = [];
   state.quietAt = {};

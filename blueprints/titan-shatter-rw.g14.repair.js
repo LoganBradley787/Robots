@@ -334,14 +334,14 @@ function offers(why, live, now, busy, wanted, gap) {
   return out;
 }
 
-/** The king's core and cover healed, every tick while hit: only what is hurt and has no job on it. */
+/** The king's core and cover healed, every tick while hit: only what is hurt, has no job on it and is not in use. */
 function medic() {
   if (tank() <= 0) return;
   const kit = own({ of: [state.coreId].concat(state.cover) }) ?? [];
   const work = jobs();
   const busy = new Set(work.jobs.map((j) => j.part));
   let left = work.free;
-  const hurt = kit.filter((q) => q.health < q.maxHealth && !busy.has(q.id));
+  const hurt = kit.filter((q) => q.health < q.maxHealth && !busy.has(q.id) && !(q.busy > 0));
   hurt.sort((a, b) => (a.id === state.coreId ? -1 : b.id === state.coreId ? 1 : a.health / a.maxHealth - b.health / b.maxHealth));
   for (const q of hurt) {
     if (left <= SELL) break;
@@ -472,6 +472,9 @@ function think() {
       delete state.fresh[q.id];
       continue;
     }
+    // In use (`busy`: a propeller pushing, a radar on, within the last second): heal() refuses it. What it made stays
+    // on `fresh` for a look it is not.
+    if (q.busy > 0) continue;
     if (q.type === 'propeller') q.rank = 0;
     else if (q.id === state.coreId || state.inCover.has(q.id)) q.rank = 1;
     else if (state.fresh[q.id]) q.rank = 2;

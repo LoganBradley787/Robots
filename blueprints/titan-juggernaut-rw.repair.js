@@ -33,6 +33,12 @@
 // at the first refusal (the rest of a `spare()` list holds together only sold whole and in order) and it never offers a
 // part with a job on it, or one it made and has not healed. A build refused for anything but money is passed over for
 // the next (`skipFor`, `blockFor`), and it says what it made and sold at most once a second.
+//
+// A part in use (a beam firing, a rotator turning, a booster pushing, a radar on) cannot be healed, or for 1 s after
+// (2026-11-22). Its heals are blind orders, so it keeps when each part may next be healed (`state.busyTo`): a part
+// refused `in use`, or one it made whose heal has ended (stopped, maybe, by the part going into use), is not ordered
+// again until an `own()` of it, on a tick it does not look, says it is not in use. What it made is crossed off its
+// list only once that `own()` finds it whole, or not in use after its heal (as it was crossed off before).
 
 const repairOn = param('repair', 1, { min: 0, max: 1 }); // 0: it never scraps, builds or heals
 const every = param('every', 10, { min: 1, max: 60 }); // ticks between looks with no job running
@@ -111,6 +117,9 @@ function setup() {
   state.seen = {}; // what was lost at the last look
   state.until = {}; // part: passed over until then, its build refused (its cell blocked, or nothing to land on)
   state.fresh = {}; // what it made, until it is healed to full
+  // part: in use until then (from `own()`'s `busy`), or to be read again before its next heal once that is past
+  state.busyTo = {};
+  state.after = {}; // what it made and ordered healed: crossed off once read whole or not in use
   state.hits = []; // where it lost parts, newest first: { x, y, cx, cy, t } (world and cell)
   state.mendAt = -1000; // when it last mended
   state.mendNeed = 0; // what the last mend could not pay
@@ -288,12 +297,47 @@ function medic() {
   if (state.watch.length === 0) return;
   // A part with a heal running answers `busy`: no order spent on it.
   const busy = new Set((jobs()?.jobs ?? []).map((j) => j.part));
+  const ids = state.watch.filter((id) => !busy.has(id) && !state.sold[id]);
+  settle(ids, busy);
   let n = 0;
-  for (const id of state.watch) {
+  for (const id of ids) {
     if (n >= ORDERS - 4) break;
-    if (busy.has(id) || state.sold[id]) continue;
-    heal(id, 1);
+    // In use, or not read since it was: heal() would refuse it.
+    if (state.busyTo[id] !== undefined) continue;
+    const done = heal(id, 1);
     n++;
+    if (done && done.why === 'in use') state.busyTo[id] = time;
+  }
+}
+
+/**
+ * Of these parts, those `state.busyTo` holds back whose time is up (and with no job on them) are read with one `own()`:
+ * in use, held back until it says; not, ordered again. One it made is crossed off its list whole, or not in use after
+ * its heal (a heal stopped by use leaves it on). A scan: with none left this tick it reads them later.
+ */
+function settle(ids, busy) {
+  const ask = ids.filter((id) => state.busyTo[id] !== undefined && state.busyTo[id] <= time && !busy.has(id)).slice(0, 200);
+  if (ask.length === 0) return;
+  const list = own({ of: ask });
+  if (!list) return;
+  const alive = new Set();
+  for (const p of list) {
+    alive.add(p.id);
+    if (p.health >= p.maxHealth) delete state.fresh[p.id];
+    if (p.busy > 0) {
+      state.busyTo[p.id] = time + p.busy;
+      delete state.after[p.id];
+      continue;
+    }
+    delete state.busyTo[p.id];
+    if (state.after[p.id]) delete state.fresh[p.id];
+    delete state.after[p.id];
+  }
+  // Gone: a heal on it is refused and crosses it off as it always did.
+  for (const id of ask) {
+    if (alive.has(id)) continue;
+    delete state.busyTo[id];
+    delete state.after[id];
   }
 }
 
@@ -432,7 +476,11 @@ function mend(cash, free, busy) {
     if (free <= 0) break;
     const list = own({ near: { x: h.x, y: h.y }, most: mendMost });
     if (!list) break;
-    const hurt = list.filter((p) => p.health < mendAt * p.maxHealth && p.health > 0 && !busy.has(p.id) && !state.sold[p.id] && !state.fresh[p.id]);
+    for (const p of list) {
+      if (p.busy > 0) state.busyTo[p.id] = time + p.busy;
+      else if (state.busyTo[p.id] !== undefined && !busy.has(p.id)) delete state.busyTo[p.id];
+    }
+    const hurt = list.filter((p) => p.health < mendAt * p.maxHealth && p.health > 0 && !(p.busy > 0) && !busy.has(p.id) && !state.sold[p.id] && !state.fresh[p.id]);
     if (hurt.length === 0) {
       state.hits = state.hits.filter((o) => o !== h);
       continue;
@@ -530,6 +578,8 @@ function think() {
       free--;
       if (done.ok) {
         state.fresh[w.id] = w.why;
+        delete state.busyTo[w.id];
+        delete state.after[w.id];
         money -= w.cost;
         cash -= w.cost;
         made[w.why] = (made[w.why] ?? 0) + 1;
@@ -547,15 +597,16 @@ function think() {
   let healed = 0;
   for (const id of fresh) {
     if (free <= SELL || cash <= 0.5) break;
-    if (busy.has(id)) continue;
+    if (busy.has(id) || state.busyTo[id] !== undefined) continue;
     const urgent = (rank[state.fresh[id]] ?? 9) <= 2;
     if (!urgent && cash <= float) break;
     const done = heal(id, 1);
     free--;
     if (!done.ok) {
       // Whole, or gone again: crossed off. Short is short: it waits for money. Cut off by a sale: it waits for the
-      // sale to land.
-      if (done.why !== 'tank short' && done.why !== 'busy' && done.why !== 'cut off by a sale') delete state.fresh[id];
+      // sale to land. In use: it waits for an `own()` that says it is not.
+      if (done.why === 'in use') state.busyTo[id] = time;
+      else if (done.why !== 'tank short' && done.why !== 'busy' && done.why !== 'cut off by a sale') delete state.fresh[id];
       continue;
     }
     if (!urgent && cash - done.cost < float) {
@@ -567,7 +618,9 @@ function think() {
     money -= done.cost;
     cash -= done.cost;
     healed++;
-    delete state.fresh[id];
+    // Crossed off by an `own()` once the heal is over (see `settle`): a heal stops when its part goes into use.
+    state.busyTo[id] = time;
+    state.after[id] = true;
   }
   if (healed > 0) made.healed = healed;
   // Selling for what it needs and the float, and what the last mend could not pay.
@@ -640,6 +693,10 @@ function tick() {
     // Jobs running (what it just ordered, a sale, a heal): it looks again as soon as they land.
     const running = (jobs()?.jobs.length ?? 0) > 0;
     state.next = now + (again ? 1 : running ? busyEvery : every);
+  } else {
+    // The tick before a look (it sleeps to it): what it made and holds back from healing, read for the look.
+    const fresh = Object.keys(state.fresh);
+    if (fresh.length > 0) settle(fresh, new Set((jobs()?.jobs ?? []).map((j) => j.part)));
   }
   if (state.alert && tickHeal > 0) return;
   sleep(Math.max(0, state.next - now - 1));

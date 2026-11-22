@@ -409,7 +409,7 @@ function think() {
     }
   }
   // The keep's plates and frames, the nearest the core first: a whole plate stops a blast, one at 1 percent none.
-  const keep = (own({ near: self.pos, most: 260 }) ?? []).filter((p) => !busy.has(p.id) && inKeep(cellOf(p.id)) && (p.type === 'armorplate' || p.type === 'frame'));
+  const keep = (own({ near: self.pos, most: 260 }) ?? []).filter((p) => !busy.has(p.id) && !(p.busy > 0) && inKeep(cellOf(p.id)) && (p.type === 'armorplate' || p.type === 'frame'));
   // Frames only near the core: one at 1 percent halves a blast as well as a whole one, and the plates are what stops it.
   const mend = keep.filter((p) => p.health < (p.type === 'frame' ? (away(cellOf(p.id)) <= deepR + 1 ? frameAt : 0) : plateAt) * p.maxHealth).sort((a, b) => away(cellOf(a.id)) - away(cellOf(b.id)) || a.health / a.maxHealth - b.health / b.maxHealth);
   for (const p of mend) {
@@ -434,9 +434,10 @@ function think() {
   }
   // Radars healed to full with what it has, as the eyes are made: one made comes out at 0.4 health, and a draft remade
   // them 20 times in a fight (seed 4). Then dart bays and pod bays standing, healed to full with what is over the float
-  // in calm regions: one made comes out at 1.5 health and dies to the splash of any dart.
+  // in calm regions: one made comes out at 1.5 health and dies to the splash of any dart. Not one in use (`busy`: a radar
+  // on, a bay making, within the last second): heal() refuses it, and the next look lists it again.
   if (free > 0 && cash - save > 0.5) {
-    const kit = (own({ of: ['fabbay', 'radar'] }) ?? []).filter((q) => !busy.has(q.id) && !state.sold[q.id] && q.health < (q.type === 'radar' ? 0.9 : bayMend) * q.maxHealth);
+    const kit = (own({ of: ['fabbay', 'radar'] }) ?? []).filter((q) => !busy.has(q.id) && !(q.busy > 0) && !state.sold[q.id] && q.health < (q.type === 'radar' ? 0.9 : bayMend) * q.maxHealth);
     const fewEyes = kept('radar').length <= 2;
     for (const p of kit.filter((q) => q.type === 'radar')) {
       if (free <= 0 || cash - p.heal < (fewEyes ? save : Math.max(save, float))) break;

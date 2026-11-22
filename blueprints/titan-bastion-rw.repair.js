@@ -488,8 +488,9 @@ function think() {
   let healed = 0;
   for (const q of heals) {
     // A heal of under 0.05 is never ordered (`pay` below), so it is not sold for either: it sold a plate a look for one,
-    // a dozen in a row (2026-11-18).
-    if (free <= 0 || busy.has(q.id) || q.rank >= 9 || q.heal < 0.05) continue;
+    // a dozen in a row (2026-11-18). Nor a part in use (`busy`: a laser firing, within the last second): heal() refuses
+    // it, and it stays on `fresh` for a look it is not.
+    if (free <= 0 || busy.has(q.id) || q.busy > 0 || q.rank >= 9 || q.heal < 0.05) continue;
     const urgent = q.rank < 5;
     const dartBay = q.type === 'fabbay' && !pods.has(q.id);
     let pay = Math.min(q.heal, urgent ? money : money - float / 2);
