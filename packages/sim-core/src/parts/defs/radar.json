@@ -11,6 +11,7 @@
   "symmetry": 1,
   "inputs": [{ "name": "on", "min": 0, "max": 1, "default": 1 }],
   "outputs": [],
+  "busy": ["on"],
   "powerDraw": 3,
   "behavior": "sensor",
   "sensor": { "cone": 360, "range": 1000 },

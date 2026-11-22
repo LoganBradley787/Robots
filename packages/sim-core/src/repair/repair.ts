@@ -10,7 +10,7 @@ import type { StateHasher } from '../replay/StateHasher';
 import type { WorldEvent } from '../world/World';
 import type { PartInstance, Robot } from '../world/Robot';
 import { partLists } from '../world/partLists';
-import { createCost, healCost, jobSeconds, SCRAP_TIME, scrapGives, START_HEALTH, worth, worthNow } from './numbers';
+import { busyTicks, createCost, healCost, jobSeconds, SCRAP_TIME, scrapGives, START_HEALTH, worth, worthNow } from './numbers';
 import { cos, sin } from '../math/fdlibm';
 
 /**
@@ -300,6 +300,8 @@ function heal(host: RepairHost, robot: Robot, id: string, upTo: number): Order {
   if (i !== undefined && welderReach(robot).reached[i] === 0) return { ok: false, why: 'cut off by a sale' };
   const to = Math.min(1, upTo);
   if (!(part.health < to * part.def.health)) return { ok: false, why: 'full' };
+  // In use, or within a second of it (`BUSY_SECONDS`): a gun is not kept whole while it fires.
+  if (busyTicks(part, host.tick, host.dt) > 0) return { ok: false, why: 'in use' };
   if ((robot.repair?.tank ?? 0) <= 0) return { ok: false, why: 'tank short' };
   const seconds = jobSeconds(part.def, part.footprint);
   const gained = to - part.health / part.def.health;
@@ -611,6 +613,8 @@ function runJob(host: RepairHost, robot: Robot, r: RepairState, job: RepairJob):
     host.events.push({ tick: host.tick, robot: robot.id, kind: 'partScrapped', part: part.id, partType: part.def.id, x: pose.x, y: pose.y, gave });
     return true;
   }
+  // The part was in use this tick (`markBusy`, just before): the heal stops. It paid as it went, so nothing comes back.
+  if (part.lastBusy === host.tick) return true;
   const had = part.health / part.def.health;
   const want = Math.min(job.rate, job.to - had);
   if (want <= 0) return true;
@@ -623,6 +627,22 @@ function runJob(host: RepairHost, robot: Robot, r: RepairState, job: RepairJob):
     return true;
   }
   return false;
+}
+
+/**
+ * Marks every part in use this tick (any of its def's `busy` channels not 0) with the tick, before jobs run, so a heal
+ * on it stops and `heal()` refuses it for `BUSY_SECONDS` after. `value` is the channel's value on the part this tick.
+ */
+export function markBusy(robots: readonly Robot[], tick: number, value: (robot: Robot, part: PartInstance, channel: string) => number): void {
+  for (const robot of robots) {
+    for (const part of partLists(robot).busy) {
+      for (const name of part.def.busy as string[]) {
+        if (value(robot, part, name) === 0) continue;
+        part.lastBusy = tick;
+        break;
+      }
+    }
+  }
 }
 
 /** Every robot's jobs, one tick on. In the damage phase, so what they change is rebuilt with the rest. */
@@ -947,14 +967,24 @@ export function repairViews(host: RepairHost): RepairView[] {
   return out;
 }
 
-/** What repair adds to the state hash. A robot that never got an order through adds nothing. */
-export function hashRepairs(h: StateHasher, robots: readonly Robot[]): void {
+/**
+ * What repair adds to the state hash. A robot that never got an order through adds nothing. `tick` is the next tick,
+ * when the parts still too lately in use to heal (`busyTicks`) are hashed with what they have left; none adds nothing.
+ */
+export function hashRepairs(h: StateHasher, robots: readonly Robot[], tick: number, dt: number): void {
   for (const robot of robots) {
     const r = robot.repair;
     if (!r) continue;
     h.addString('repair');
     h.addInt(robot.id);
     h.addF64(r.tank);
+    for (const part of partLists(robot).busy) {
+      const left = busyTicks(part, tick, dt);
+      if (left === 0) continue;
+      h.addString('busy');
+      h.addString(part.id);
+      h.addInt(left);
+    }
     h.addInt(r.jobs.length);
     for (const j of r.jobs) {
       h.addString(j.kind);

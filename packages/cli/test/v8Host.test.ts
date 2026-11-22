@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import variant from '@jitl/quickjs-wasmfile-release-sync';
-import { createQuickJsHost, inputToFrame, type ScriptHost, type ScriptInput, type ScriptResult } from '@robots/sim-core';
+import { createQuickJsHost, inputToFrame, parseWorldFile, World, type ScriptHost, type ScriptInput, type ScriptResult } from '@robots/sim-core';
 import { createV8Host, powProblem, quickJsOnly, type V8Host } from '../src/v8Host';
 import { runDuels, DuelPool } from '../src/duelPool';
 import { draftFolder } from './cli';
@@ -215,6 +215,26 @@ describe('V8 script host', () => {
     expect(v[1]?.engine).toMatch(/^quickjs \(V8 gave up: a script threw: ReferenceError/);
     expect(v[1]?.report?.scriptCrashes.map((c) => c.message)).toEqual(q[1]?.report?.scriptCrashes.map((c) => c.message));
   }, 60_000);
+
+  it('own() reads busy on V8 as on QuickJS: a gyro on its defaults is in use and cannot be healed', async () => {
+    const open = parseWorldFile({ name: 'open', ground: { width: 4000, thickness: 2 }, spawn: { x: 0, y: 3 }, boxes: [] });
+    const source = "function tick() { if (frame === 10 || frame === 80) log(JSON.stringify([own({ of: 'gyro@0,0' })[0].busy, heal('gyro@0,0')])); if (frame >= 20) set('gyro@0,0', 'damp', 0); }";
+    const logs = async (h: ScriptHost): Promise<string[]> => {
+      const w = await World.create({ seed: 1, scripts: h }, open);
+      const r = w.spawnBlueprint({ format: 1, name: 'bot', grid: ['G  C'], scripts: [{ id: 'p', source }] }, { x: 0, y: 0.6 });
+      r.repair = { tank: 10, jobs: [] };
+      (r.parts.get('gyro@0,0') as { health: number }).health = 10;
+      for (let i = 0; i < 82; i++) w.step();
+      const out = w.scriptLogs.map((l) => l.text);
+      w.dispose();
+      return out;
+    };
+    const h = await createV8Host();
+    const [q, v] = [await logs(quick), await logs(h)];
+    expect(q).toEqual(['[1,{"ok":false,"why":"in use"}]', expect.stringMatching(/^\[0,\{"ok":true/)]);
+    expect(v).toEqual(q);
+    expect(h.unsure).toBeUndefined();
+  });
 
   it('a V8 duel whose script never returns is stopped and run again on QuickJS', async () => {
     const dir = draftFolder({

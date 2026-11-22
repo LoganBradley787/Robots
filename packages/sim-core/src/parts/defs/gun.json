@@ -15,6 +15,7 @@
     { "name": "sightId", "min": 0, "max": 1000000000, "default": 0 },
     { "name": "aim", "min": -3.141592653589793, "max": 3.141592653589793, "default": 0 }
   ],
+  "busy": ["fire"],
   "powerDraw": 0,
   "acts": "N",
   "gun": { "speed": 300, "damage": 5, "rate": 10, "life": 1, "recoil": 2, "range": 100, "spread": 1.5 },

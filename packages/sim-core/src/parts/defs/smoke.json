@@ -10,6 +10,7 @@
   "symmetry": 4,
   "inputs": [{ "name": "on", "min": 0, "max": 1, "default": 0 }],
   "outputs": [],
+  "busy": ["on"],
   "powerDraw": 0,
   "smoke": { "radius": 12, "seconds": 8 },
   "sprite": { "frame": "part.smoke" }

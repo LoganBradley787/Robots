@@ -31,10 +31,31 @@ interface PartDef {
   onDestroyed?: { explode?: { radius: number; impulse: number } };
   sprite: SpriteSpec;               // frame, mountFrame (joint parts: drawn on the parent body), animation, overlay (flame)
   sound?: { run?: string; hit?: string }; // M15: voice names for the app (`12`); the sim carries them, never hashed
+  busy?: string[];                  // channels (inputs or outputs, by name) that say the part is in use: it cannot be healed then (2026-11-22)
   defaultTags?: string[];
 }
 interface FootprintCell { x: number; y: number; faces: Face[] }   // faces that accept attachment
 ```
+
+**`busy` (Logan, 2026-11-22).** The channels that make a part busy: on a tick any of them is not 0 (an input as its behavior reads it, its default when nothing set it; an output as a script would read it), the part is in use, and `heal()` refuses it until 1 s after its last busy tick (`04`, Repair). A name that is not one of the part's own inputs or outputs is a load error, and a core may not have one (it is always healable). A part with no `busy` (armor, frames, batteries, cells, solar panels, the core) can be healed at any time, under fire included. The stock lists:
+
+| Part | Busy when not 0 |
+|---|---|
+| laser, gun, decoupler | `fire` |
+| cannon, lance | `fire`, `charged` (charging, holding a charge, or draining) |
+| thruster, swivelthruster, propeller, booster | `throttle` |
+| wheel | `speed` |
+| piston | `extend` |
+| rotator, heavyrotator | `turn` |
+| gyro, heavygyro | `spin`, `damp` (`damp` defaults to 1: a gyro is busy until both are set to 0) |
+| radar, radio, seeker, smoke | `on` (radar, radio and seeker default to on) |
+| jammer | `jamming` |
+| flare | `burning` |
+| fabbay | `progress` (building, or holding a finished copy: it reads 1 then) |
+| grapple | `fire`, `reel`, `hooked` |
+| fin | `deflect` |
+| charge, warhead, heavywarhead | `armed` |
+| reactor, smallreactor | `push` (pushed past their rating; their own rate is 0) |
 
 Behavior modules are tiny and generic: `init(instance)`, `tick(instance, ctx)`, `onDestroyed(instance, ctx)`. `ctx` exposes the chunk pool, physics force and motor calls, and the event bus. A behavior never knows about other part types.
 

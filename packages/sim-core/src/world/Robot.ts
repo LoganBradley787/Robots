@@ -66,6 +66,11 @@ export interface PartInstance {
    * at 1 it has no charge and no capacity (`stored` undefined) and stays on as structure. Hashed once set.
    */
   burnt?: number;
+  /**
+   * The last tick the part was in use (any of its def's `busy` channels not 0), for the rule that a part cannot be
+   * healed until 1 s after (`repair/repair.ts`). Undefined for a part never in use. Hashed with repair while it counts.
+   */
+  lastBusy?: number;
   /** M13: a gun's ticks until it may fire again (undefined is 0: ready). */
   cooldown?: number;
   /** M14: the share of its energy a laser was granted this tick (0 when it is not firing). Hashed for lasers. */

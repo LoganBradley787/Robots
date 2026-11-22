@@ -66,7 +66,7 @@ function join(path: string, key: string): string {
 
 const DEF_KEYS = [
   'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage',
-  'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'stretch', 'sprite', 'sound', 'defaultTags',
+  'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags',
 ] as const;
 
 /** `crash.hardness`: a positive finite number no sum of shares can overflow, with what the scale means in the error. */
@@ -377,6 +377,22 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
   if (o.build !== undefined) def.build = r.positive(o, 'build', '');
   // What the part is worth to repair (without it: its mass).
   if (o.juice !== undefined) def.juice = r.positive(o, 'juice', '');
+  // What says the part is in use, so it cannot be healed (Logan, 2026-11-22). Its own channels only, by name.
+  if (o.busy !== undefined) {
+    const names: string[] = [];
+    r.arr(o, 'busy', '').forEach((n, i) => {
+      if (typeof n !== 'string' || n === '') r.fail(`busy[${i}]`, 'must be a channel name');
+      if (!def.inputs.some((c) => c.name === n) && !def.outputs.some((c) => c.name === n)) {
+        const known = [...def.inputs, ...def.outputs].map((c) => c.name);
+        r.fail(`busy[${i}]`, `'${n}' is not one of this part's inputs or outputs (${known.join(', ') || 'it has none'})`);
+      }
+      if (names.includes(n)) r.fail(`busy[${i}]`, `repeats '${n}'`);
+      names.push(n);
+    });
+    if (names.length === 0) r.fail('busy', 'must list at least one channel (leave it out for a part that is never in use)');
+    if (def.role === 'core') r.fail('busy', 'a core can always be healed: leave it out');
+    def.busy = names;
+  }
   // M15: voice names for the app; the sim only carries them.
   if (o.sound !== undefined) {
     const so = r.obj(o.sound, 'sound', ['run', 'hit', 'fire']);

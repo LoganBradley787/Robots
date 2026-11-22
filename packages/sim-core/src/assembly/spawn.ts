@@ -41,6 +41,7 @@ export function newPart(def: PartDef, p: PlacedPart): PartInstance {
     load: undefined,
     cooked: undefined,
     burnt: undefined,
+    lastBusy: undefined,
     cooldown: undefined,
     beam: undefined,
     burning: undefined,

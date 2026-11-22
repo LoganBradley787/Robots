@@ -26,6 +26,7 @@
     { "name": "aim", "min": -3.141592653589793, "max": 3.141592653589793, "default": 0 },
     { "name": "charged", "min": 0, "max": 1, "default": 0 }
   ],
+  "busy": ["fire", "charged"],
   "powerDraw": 1000,
   "acts": "N",
   "behavior": "cannon",

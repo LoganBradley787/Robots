@@ -28,6 +28,8 @@ export interface PartLists {
   lasers: PartInstance[];
   cannons: PartInstance[];
   grapples: PartInstance[];
+  /** Parts whose def lists `busy` channels: what `markBusy` looks at. */
+  busy: PartInstance[];
   /** Its body groups, in the order its parts first name them. */
   groups: number[];
   /** A velocity change in one step at or under this sets off none of its fuzes (`checkImpacts`). Crash damage has its own gate (`contactCrash`). */
@@ -40,7 +42,7 @@ export function partLists(robot: Robot): PartLists {
   const had = kept.get(robot);
   if (had && had.version === robot.version && had.parts === robot.parts && had.size === robot.parts.size) return had;
   const sealed = sealedParts(robot);
-  const lists: PartLists = { version: robot.version, parts: robot.parts, size: robot.parts.size, all: [], sealed, arming: [], solar: [], reactors: [], fuses: [], charges: [], guns: [], lasers: [], cannons: [], grapples: [], groups: [], shrugsOff: Infinity };
+  const lists: PartLists = { version: robot.version, parts: robot.parts, size: robot.parts.size, all: [], sealed, arming: [], solar: [], reactors: [], fuses: [], charges: [], guns: [], lasers: [], cannons: [], grapples: [], busy: [], groups: [], shrugsOff: Infinity };
   const seen = new Set<number>();
   for (const part of robot.parts.values()) {
     const def = part.def;
@@ -55,6 +57,7 @@ export function partLists(robot: Robot): PartLists {
     if (def.laser !== undefined) lists.lasers.push(part);
     if (def.cannon !== undefined) lists.cannons.push(part);
     if (def.grapple !== undefined) lists.grapples.push(part);
+    if (def.busy !== undefined) lists.busy.push(part);
     if (!seen.has(part.group)) {
       seen.add(part.group);
       lists.groups.push(part.group);

@@ -19,6 +19,7 @@
     { "name": "sightId", "min": 0, "max": 1000000000, "default": 0 },
     { "name": "aim", "min": -3.141592653589793, "max": 3.141592653589793, "default": 0 }
   ],
+  "busy": ["fire"],
   "powerDraw": 2400,
   "acts": "N",
   "behavior": "laser",

@@ -26,6 +26,21 @@ export const SCRAP_TIME = 0.5;
  * waiting: a wing grew a plate at a time, and a sold brick vanished in one tick. Rebuilding every tick costs a titan
  * about 2 percent of its run (Anvil-rw against Anvil-r, 300 s).
  */
+/**
+ * Seconds after a part was last in use (any of its def's `busy` channels not 0) before it can be healed (Logan,
+ * 2026-11-22): a robot cannot keep its guns whole while they fire. A part with no `busy` list can always be healed.
+ */
+export const BUSY_SECONDS = 1;
+
+/**
+ * Ticks until a part can be healed on tick `tick`: 0 when it can. A part in use on tick B is healable again from tick
+ * B + 1 + `BUSY_SECONDS` in ticks, a full second after the end of its last busy tick.
+ */
+export function busyTicks(part: PartInstance, tick: number, dt: number): number {
+  if (part.lastBusy === undefined) return 0;
+  return Math.max(0, part.lastBusy + 1 + Math.round(BUSY_SECONDS / dt) - tick);
+}
+
 /** A created part's health, of its full health: a whole part that dies to anything. */
 export const START_HEALTH = 0.01;
 /** Seconds per kg for a part with no `build`: what a stock fabricator bay takes (`fabbay.json`). */

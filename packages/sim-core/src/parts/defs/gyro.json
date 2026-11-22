@@ -13,6 +13,7 @@
     { "name": "damp", "min": 0, "max": 1, "default": 1 }
   ],
   "outputs": [],
+  "busy": ["spin", "damp"],
   "powerDraw": 5,
   "behavior": "gyro",
   "behaviorConfig": { "maxTorque": 40, "dampTorque": 15, "dampTime": 0.3 },

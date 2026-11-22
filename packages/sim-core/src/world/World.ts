@@ -46,8 +46,8 @@ import { WIND_ACT } from '../behaviors/cannon';
 import type { Binding, Blueprint, CoreControls, PlacedPart, ScriptSpec } from '../blueprint/types';
 import { scopedView } from '../control/target';
 import { Grapples, type GrappleHost } from './grapple';
-import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
-import { jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
+import { hashRepairs, juiceOf, markBusy, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
+import { busyTicks, jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
 
 export interface SpawnRecord {
@@ -1377,6 +1377,7 @@ export class World {
   private damagePhase(): void {
     this.checkCharges();
     this.checkImpacts();
+    this.markBusy();
     runRepairs(this.rh());
     let budget = MAX_BLASTS_PER_TICK;
     for (;;) {
@@ -1387,6 +1388,24 @@ export class World {
       budget -= batch.length;
       for (const b of batch) this.applyBlast(b);
     }
+  }
+
+  /**
+   * Marks the parts in use this tick (`markBusy`): an input as the part's behavior reads it (its def's default when
+   * nothing set it), an output as a script would read it after this tick (0 when it has none).
+   */
+  private markBusy(): void {
+    let readsFor: Robot | undefined;
+    let reads: OutputReads | undefined;
+    markBusy(this.robots, this.tickCount, (robot, part, name) => {
+      const input = part.def.inputs.find((c) => c.name === name);
+      if (input) return this.channels.get(robot.id)?.get(part.id)?.get(name) ?? input.default;
+      if (readsFor !== robot) {
+        readsFor = robot;
+        reads = this.outputReads(robot);
+      }
+      return this.outputOf(part, name, () => this.lazyPool(robot, chunkIndex(robot, part.id))(), reads as OutputReads) ?? 0;
+    });
   }
 
   /**
@@ -2853,7 +2872,8 @@ export class World {
         const juice = worth(p.def, p.footprint);
         const health = p.health / p.def.health;
         // Its cell and turn in the robot's own grid, as make() and lost() count them.
-        return { ...e, cell: { x: p.x, y: p.y }, rot: p.rot, juice, gives: scrapGives(worthNow(p, this.dt), health), heal: healCost(juice, Math.max(0, 1 - health)), seconds: jobSeconds(p.def, p.footprint) };
+        // `busy`: seconds until it can be healed, 0 when it can (in use within the last second: `BUSY_SECONDS`).
+        return { ...e, cell: { x: p.x, y: p.y }, rot: p.rot, juice, gives: scrapGives(worthNow(p, this.dt), health), heal: healCost(juice, Math.max(0, 1 - health)), seconds: jobSeconds(p.def, p.footprint), busy: busyTicks(p, this.tickCount, this.dt) * this.dt };
       }),
     );
   }
@@ -4168,7 +4188,7 @@ export class World {
     // Grapple ropes (Batch). None adds nothing, so worlds without grapples hash as before.
     this.grapples.hashInto(h, this.gh());
     // Repair tanks and jobs. A robot that never got an order through adds nothing, so worlds without repair hash as before.
-    hashRepairs(h, this.robots);
+    hashRepairs(h, this.robots, this.tickCount, this.dt);
     // Held keys and toggles shape the future, so they are state too.
     for (const [id, c] of this.controllers) {
       const st = c.state();

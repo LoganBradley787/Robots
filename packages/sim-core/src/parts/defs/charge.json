@@ -14,6 +14,7 @@
     { "name": "arm", "min": 0, "max": 1, "default": 0 }
   ],
   "outputs": [{ "name": "armed", "min": 0, "max": 1, "default": 0 }],
+  "busy": ["armed"],
   "powerDraw": 0,
   "behavior": "charge",
   "onDestroyed": { "explode": { "radius": 4, "damage": 250, "pushRadius": 6, "push": 50, "lift": 1.5 } },

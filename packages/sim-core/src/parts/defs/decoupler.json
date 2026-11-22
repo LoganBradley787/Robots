@@ -10,6 +10,7 @@
   "symmetry": 4,
   "inputs": [{ "name": "fire", "min": 0, "max": 1, "default": 0 }],
   "outputs": [{ "name": "armed", "min": 0, "max": 1, "default": 1 }],
+  "busy": ["fire"],
   "powerDraw": 0,
   "acts": "N",
   "behavior": "decoupler",

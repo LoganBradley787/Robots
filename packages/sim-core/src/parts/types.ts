@@ -411,6 +411,13 @@ export interface PartDef {
   build?: number;
   /** What the part is worth to repair (`repair/numbers.ts`). Without it, its mass in kg. */
   juice?: number;
+  /**
+   * The channels (its inputs and outputs, by name) that say the part is in use (Logan, 2026-11-22): on a tick any of
+   * them is not 0, the part is busy, and it cannot be healed until 1 s after its last busy tick (`repair/repair.ts`,
+   * `BUSY_SECONDS`), so a gun cannot be kept whole while it fires. A part without it (armor, a frame, the core) can be
+   * healed at any time.
+   */
+  busy?: string[];
   sprite: SpriteSpec;
   /** M15: the part's sounds, for the app. */
   sound?: SoundSpec;
