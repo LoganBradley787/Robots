@@ -758,6 +758,9 @@ export const PRELUDE = String.raw`
     rows = next;
     nulls = text;
   }
+  var noKeys = { down: [], pressed: [], released: [] };
+  var lastExtras = '';
+  var lastE = null;
   function load(buf, extras, cbuf) {
     var f = new F64(buf);
     F = f;
@@ -822,7 +825,16 @@ export const PRELUDE = String.raw`
       }
     }
     globalThis.parts = list;
-    var e = extras === '' ? null : parse(extras);
+    // The same text as the last call's (keys and sight lists unchanged, no messages): what it gave then, with a new
+    // empty inbox. Only the inbox reaches the script; the keys and the sight lists are copied before it sees them.
+    var e;
+    if (extras === '') e = null;
+    else if (extras === lastExtras) e = lastE;
+    else {
+      e = parse(extras);
+      lastExtras = e[2].length === 0 ? extras : '';
+      lastE = e;
+    }
     contactNums = cbuf === undefined ? null : cbuf;
     contactBy = e === null ? null : e[1];
     contactMade = false;
@@ -830,11 +842,11 @@ export const PRELUDE = String.raw`
     var d = describe(globalThis, 'contacts');
     if (!d || d.get !== contactsNow) globalThis.contacts = makeContacts();
     if (e === null) {
-      keyState = { down: [], pressed: [], released: [] };
+      keyState = noKeys;
       globalThis.inbox = [];
     } else {
       keyState = e[0];
-      globalThis.inbox = e[2];
+      globalThis.inbox = e === lastE && lastExtras !== '' ? [] : e[2];
     }
     scans = 0;
     sends = 0;
