@@ -126,8 +126,22 @@ const inKeep = (c) => Math.abs(c.x - state.c.x) <= keepR && c.y - state.c.y >= -
 const regionOf = (x) => Math.floor((x - state.c.x) / region);
 const calm = (x) => time - (state.heat[regionOf(x)] ?? -1000) > quiet;
 const mine = (p) => state.base[p.id] === true;
-// Its own parts of a type, less those it is selling: a sale is a few ticks, and it looks again before it lands.
-const kept = (type) => parts.filter((p) => p.type === type && !state.sold[p.id]);
+// Its own parts of a type, less those it is selling: a sale is a few ticks, and it looks again before it lands. One walk
+// of `parts` a look for every type (a look asks for these ten times), walked again once it sells. Read only.
+let KEPT = null;
+const kept = (type) => {
+  if (KEPT === null || KEPT.parts !== parts) {
+    const by = new Map();
+    for (const p of parts) {
+      if (state.sold[p.id]) continue;
+      const list = by.get(p.type);
+      if (list === undefined) by.set(p.type, [p]);
+      else list.push(p);
+    }
+    KEPT = { parts, by };
+  }
+  return KEPT.by.get(type) ?? [];
+};
 const darts = () => kept('fabbay').filter((p) => mine(p) && p.tags.length > 0 && p.tags[0].startsWith('bay')).length;
 
 /**
@@ -487,6 +501,7 @@ function think() {
       // and could sell what held up a part it kept.
       if (!done.ok) break;
       state.sold[s.id] = true;
+      KEPT = null;
       state.due[s.id] = s.gives;
       got += s.gives;
       n++;
