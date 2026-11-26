@@ -2907,10 +2907,10 @@ export class World {
     const poseOf = this.poser(robot);
     const list: ScannedPart[] = [];
     const parts: PartInstance[] = [];
-    // Without `most` and `from` only the parts `of` and `has` let through matter: the rest are not listed at all.
+    // Without `most` and `from` only the parts `of`, `has` and `hurt` let through matter: the rest are not listed at all.
     const keep = read.most === undefined && read.from === undefined ? scanFilter(read) : undefined;
     for (const p of robot.parts.values()) {
-      if (keep && !keep(p.id, p.def.id, p)) continue;
+      if (keep && !keep(p.id, p.def.id, p, p.health, p.def.health)) continue;
       const pose = poseOf(p);
       list.push({ id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health });
       parts.push(p);

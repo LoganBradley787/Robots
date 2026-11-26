@@ -26,6 +26,12 @@ export interface ScanOptions {
    * Tells a lifter from a thruster that pushes sideways or down, and which way a fixed gun points.
    */
   acts?: boolean;
+  /**
+   * Only parts below their full health (`health < maxHealth`), as `of` and `has` are applied: before `most`. A
+   * repair script that heals only what is hurt asks for exactly what it reads (a titan's 300 plates came back every
+   * look, and parsing them was most of its look).
+   */
+  hurt?: boolean;
 }
 
 /** What a part must be to count as in front of another: this much nearer along the line (its neighbours at the same depth do not count). */
@@ -43,7 +49,7 @@ export const COVER_TESTS_MAX = 250_000;
 /** What `selectScanned` says when `cover` would be too much work: one line, so the script logs it once. */
 export const COVER_TOO_MUCH = `scan(): cover from there would test more than ${COVER_TESTS_MAX} pairs of parts; ask about fewer (most, of, has) or from further off`;
 const NAMES_MAX = 64;
-const KNOWN = ['near', 'most', 'of', 'has', 'from', 'wide', 'acts'];
+const KNOWN = ['near', 'most', 'of', 'has', 'from', 'wide', 'acts', 'hurt'];
 /** A face as radians counterclockwise from the x axis. */
 const FACE_RAD: Readonly<Record<Face, number>> = { E: 0, N: Math.PI / 2, W: Math.PI, S: (3 * Math.PI) / 2 };
 
@@ -83,12 +89,16 @@ export function readScanOptions(raw: unknown): ScanOptions | string {
     if (typeof o.acts !== 'boolean') return 'scan(): acts must be true or false';
     if (o.acts) out.acts = true;
   }
+  if (o.hurt !== undefined) {
+    if (typeof o.hurt !== 'boolean') return 'scan(): hurt must be true or false';
+    if (o.hurt) out.hurt = true;
+  }
   return out;
 }
 
 /** Whether `opts` asks for anything: `{}` is a plain scan. */
 export function scanAsks(opts: ScanOptions | undefined): opts is ScanOptions {
-  return opts !== undefined && (opts.most !== undefined || opts.of !== undefined || opts.has !== undefined || opts.from !== undefined || opts.acts === true);
+  return opts !== undefined && (opts.most !== undefined || opts.of !== undefined || opts.has !== undefined || opts.from !== undefined || opts.acts === true || opts.hurt === true);
 }
 
 /** What `of`, `has` and `acts` read of a scanned part, besides its id and type. */
@@ -113,8 +123,10 @@ export function selectScanned(parts: readonly ScannedPart[], info: (i: number) =
   // its inputs or outputs is one of `has` (the same parts as asking each name in turn).
   const of = opts.of ? new Set(opts.of) : undefined;
   const has = opts.has ? new Set(opts.has) : undefined;
+  const hurt = opts.hurt === true;
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i] as ScannedPart;
+    if (hurt && !(p.health < p.maxHealth)) continue;
     if (of || has) {
       const about = info(i);
       if (!about) continue;
@@ -152,15 +164,17 @@ export function selectScanned(parts: readonly ScannedPart[], info: (i: number) =
 }
 
 /**
- * The test `of` and `has` put a part to in `selectScanned`, for a caller that wants to leave parts out before it lists
- * them (undefined when the options have neither). Without `most` and `from`, the parts this lets through, listed and
+ * The test `of`, `has` and `hurt` put a part to in `selectScanned`, for a caller that wants to leave parts out before it lists
+ * them (undefined when the options have none of them). Without `most` and `from`, the parts this lets through, listed and
  * handed to `selectScanned` with the same options, come back exactly as the whole list would.
  */
-export function scanFilter(opts: ScanOptions): ((id: string, type: string, about: ScanPartInfo) => boolean) | undefined {
-  if (!opts.of && !opts.has) return undefined;
+export function scanFilter(opts: ScanOptions): ((id: string, type: string, about: ScanPartInfo, health: number, maxHealth: number) => boolean) | undefined {
+  if (!opts.of && !opts.has && opts.hurt !== true) return undefined;
   const of = opts.of ? new Set(opts.of) : undefined;
   const has = opts.has ? new Set(opts.has) : undefined;
-  return (id, type, about) => {
+  const hurt = opts.hurt === true;
+  return (id, type, about, health, maxHealth) => {
+    if (hurt && !(health < maxHealth)) return false;
     if (of && !of.has(id) && !of.has(type) && !anyIn(about.tags, of)) return false;
     if (has && !anyNamed(about.def.inputs, has) && !anyNamed(about.def.outputs, has)) return false;
     return true;
