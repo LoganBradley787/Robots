@@ -3205,13 +3205,30 @@ export class World {
     const whole = feed.map === robot.parts && feed.size === robot.parts.size;
     let ok = true;
     let k = HEADER + SELF;
+    // The body of the last part, read once for the run of parts on it (parts on one body mostly come together).
+    let group = -1;
+    let bx = 0;
+    let by = 0;
+    let ba = 0;
+    let bc = 0;
+    let bn = 0;
     for (const fp of feed.parts) {
       const part = fp.part;
       if (!whole && (robot.parts.get(fp.id) !== part || !robot.groups[part.group])) return false;
-      const { s, c, n: sn } = bodyOf(part.group);
-      ok = put(n, k++, s.x + c * part.localX - sn * part.localY) && ok;
-      ok = put(n, k++, s.y + sn * part.localX + c * part.localY) && ok;
-      ok = put(n, k++, s.angle) && ok;
+      if (part.group !== group) {
+        const b = bodyOf(part.group);
+        group = part.group;
+        bx = b.s.x;
+        by = b.s.y;
+        ba = b.s.angle;
+        bc = b.c;
+        bn = b.n;
+      }
+      const lx = part.localX;
+      const ly = part.localY;
+      ok = put(n, k++, bx + bc * lx - bn * ly) && ok;
+      ok = put(n, k++, by + bn * lx + bc * ly) && ok;
+      ok = put(n, k++, ba) && ok;
       // Only a part with inputs has values (a controller keeps none for the others).
       const values = part.def.inputs.length === 0 ? undefined : chans?.get(fp.id);
       if ((values?.size ?? 0) !== fp.in.length) return false;
