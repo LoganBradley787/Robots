@@ -124,6 +124,7 @@ function setup() {
     const q = cellOf(p.id);
     BP.set(p.id, { id: p.id, type: p.type, x: q.x, y: q.y, pod: isPod(p) });
     if (p.type === 'armorplate' || p.type === 'densebattery') PLATES.set(key(q.x, q.y), p.id);
+    idRecord(p.id);
   }
   // The tower: the columns that have a plate 13 rows over the core.
   let t0 = Infinity;
@@ -200,7 +201,7 @@ function say(text) {
  * or null: through lost plates and batteries to one the robot touches now (`rim`, from `lost`). A bay stands on the three
  * cells under it; a radar on any side; a reactor, 3 by 3 from its own cell, on the row under it or a column beside it.
  */
-function route(b, live, rim) {
+function route(b, rim) {
   if (rim.has(b.id)) return [b.id];
   let start;
   if (b.type === 'fabbay') start = [[b.x - 1, b.y - 1], [b.x, b.y - 1], [b.x + 1, b.y - 1]];
@@ -208,27 +209,48 @@ function route(b, live, rim) {
     start = [];
     for (let k = 0; k < 3; k++) start.push([b.x + k, b.y - 1], [b.x - 1, b.y + k], [b.x + 3, b.y + k]);
   } else start = SIDES.map(([dx, dy]) => [b.x + dx, b.y + dy]);
-  const from = new Map();
+  // On the records (`IDS`): standing is `on` this walk, in `rim` is `rim` this look, reached is `seen` this search,
+  // and `prev` the one it was reached from. A map, a closure and a cell's key a step, it was a third of a look.
+  const search = ++SEARCH;
   const queue = [];
-  const step = (x, y, prev) => {
+  for (const [x, y] of start) {
     const id = PLATES.get(key(x, y));
-    if (id === undefined || live.has(id) || from.has(id)) return;
-    from.set(id, prev);
-    queue.push(id);
-  };
-  for (const [x, y] of start) step(x, y, null);
+    if (id === undefined) continue;
+    const r = IDS.get(id);
+    if (r.on === WALK || r.seen === search) continue;
+    r.seen = search;
+    r.prev = null;
+    queue.push(r);
+  }
   for (let i = 0; i < queue.length && i < 300; i++) {
-    const id = queue[i];
-    if (rim.has(id)) {
+    const r = queue[i];
+    if (r.rim === RIM) {
       const path = [];
-      for (let q = id; q !== null; q = from.get(q)) path.push(q);
+      for (let q = r; q !== null; q = q.prev) path.push(q.id);
       path.push(b.id);
       return path;
     }
-    const q = BP.get(id);
-    for (const [dx, dy] of SIDES) step(q.x + dx, q.y + dy, id);
+    for (const n of besideOf(r)) {
+      if (n.on === WALK || n.seen === search) continue;
+      n.seen = search;
+      n.prev = r;
+      queue.push(n);
+    }
   }
   return null;
+}
+
+/** The records of the plates and batteries beside a plate or battery's cell (`PLATES`), in `SIDES` order. */
+function besideOf(r) {
+  if (r.beside === null) {
+    r.beside = [];
+    const q = BP.get(r.id);
+    for (const [dx, dy] of SIDES) {
+      const id = PLATES.get(key(q.x + dx, q.y + dy));
+      if (id !== undefined) r.beside.push(IDS.get(id));
+    }
+  }
+  return r.beside;
 }
 
 /** What the look wants made, most wanted first: `{ id, cost, why, hard }`. `rim`: the lost parts it touches, by id. */
@@ -252,12 +274,12 @@ function wants(rim, live, eyes, power, lasers) {
   // its core at 602 s. A standing bay is still healed and sold for (`think`): a bay kept is cheaper than one made.
   const kit = KIT.map((id) => BP.get(id)).filter((b) => !live.has(b.id) && !state.sold[b.id]);
   for (const b of kit.filter((q) => q.pod)) {
-    const path = route(b, live, rim);
+    const path = route(b, rim);
     if (path) add(path[0], path.length > 1 ? 'way to pods' : 'pods', true);
   }
   let ways = 0;
   for (const b of kit.filter((q) => q.type === 'fabbay' && !q.pod && calmFor(q.x, q.y, bayQuiet)).sort((a, b) => near(a) - near(b))) {
-    const path = route(b, live, rim);
+    const path = route(b, rim);
     if (!path) continue;
     if (path.length > 1) {
       if ((path.length - 1) * createOf('armorplate') > routeMax || ways > 0) continue;
@@ -270,7 +292,7 @@ function wants(rim, live, eyes, power, lasers) {
   // to no lasers, it spent 450 juice in two minutes on masts at its wing ends that the enemy's sweep kept knocking down,
   // and lost its core with nothing to fill its well.
   for (const b of kit.filter((q) => q.type === 'radar')) {
-    const path = route(b, live, rim);
+    const path = route(b, rim);
     if (!path || (path.length - 1) * createOf('armorplate') > routeMax) continue;
     add(path[0], path.length > 1 ? 'way to radar' : 'radar', eyes <= 1 && lasers > 0);
   }
@@ -278,7 +300,7 @@ function wants(rim, live, eyes, power, lasers) {
   // batteries round them by hand, all eight fell off with their bottom row, and it sat with 27 in the tank and nothing
   // to build darts, pods or beams with.
   for (const b of kit.filter((q) => q.type === 'reactor' && (power < minPower || calm(q.x, q.y))).sort((a, b) => near(a) - near(b))) {
-    const path = route(b, live, rim);
+    const path = route(b, rim);
     if (path) add(path[0], path.length > 1 ? 'way to reactor' : 'reactor', power < minPower);
   }
   // 6: the cover out to `coverR` in calm regions, then the rest. Not lasers (see the top).
@@ -365,23 +387,30 @@ function offers(short, hard, busy, live, at, most) {
 // What stands, kept from look to look instead of a set of ids and one of cells made each look (a walk over 2200 parts
 // that was a quarter of a look): a record per part id, found by the part's object (a part keeps its object while it is
 // unchanged), and one per cell, each with `on`, the walk it last stood at.
+// `route` searches on the same records: every part it had has one from setup.
 const OBJS = new Map(); // part object: its id's record
-const IDS = new Map(); // id: { id, on, cell }
+const IDS = new Map(); // id: { id, on, cell, rim, seen, prev, beside }
 const FILLED = new Map(); // cell: { on }, for the parts whose own cell it is
 let WALK = 0;
-function recordOf(p) {
-  let r = IDS.get(p.id);
+let RIM = 0; // looks, for `rim` on the records
+let SEARCH = 0; // `route` searches, for `seen`
+function idRecord(id) {
+  let r = IDS.get(id);
   if (r === undefined) {
-    const c = cellOf(p.id);
+    const c = cellOf(id);
     const k = key(c.x, c.y);
     let cell = FILLED.get(k);
     if (cell === undefined) {
       cell = { on: -1 };
       FILLED.set(k, cell);
     }
-    r = { id: p.id, on: -1, cell };
-    IDS.set(p.id, r);
+    r = { id, on: -1, cell, rim: -1, seen: -1, prev: null, beside: null };
+    IDS.set(id, r);
   }
+  return r;
+}
+function recordOf(p) {
+  const r = idRecord(p.id);
   OBJS.set(p, r);
   return r;
 }
@@ -441,7 +470,13 @@ function think() {
   state.walk = now;
   // Only the lost parts it touches: the whole list, a thousand parts deep in a long fight, was most of a look's time.
   const rim = new Map();
-  for (const p of lost({ touching: true }) ?? []) if (!state.sold[p.id]) rim.set(p.id, p);
+  RIM++;
+  for (const p of lost({ touching: true }) ?? []) {
+    if (state.sold[p.id]) continue;
+    rim.set(p.id, p);
+    const r = IDS.get(p.id);
+    if (r !== undefined) r.rim = RIM;
+  }
   const work = jobs();
   let money = tank();
   // A heal pays from the tank as it goes and stops when the tank is empty, so what the heals under way have still to pay
