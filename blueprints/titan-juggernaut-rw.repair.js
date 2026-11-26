@@ -584,8 +584,78 @@ function mend(cash, free, busy) {
   return { paid, healed };
 }
 
+// The parts it had at its last look (that look's `parts`), and what it read off them while they stay the same: the
+// answer of `lost()` and what lives (`liveNow`).
+let LOOK = null; // { parts, lost, live }
+
+/**
+ * Whether it has the same parts as at its last look, id for id; if not, they are its look's parts from now on. A part
+ * that is as it was is the same object as then, so most need no id read.
+ */
+function sameParts() {
+  const was = LOOK === null ? null : LOOK.parts;
+  if (was !== null && was.length === parts.length) {
+    let i = 0;
+    for (; i < parts.length; i++) {
+      const a = parts[i];
+      const b = was[i];
+      if (a !== b && a.id !== b.id) break;
+    }
+    if (i === parts.length) {
+      LOOK.parts = parts;
+      return true;
+    }
+  }
+  LOOK = { parts, lost: null, live: null };
+  return false;
+}
+
+/**
+ * `lost()`, or its last answer again while the robot has the same parts it had then (`same`): what it lists, and which
+ * of them touch, is its live parts and nothing else (it has no bays, decouplers or parts it made up), and reading
+ * thousands of them back was most of a look. A look still spends its scan on it (`lost({ of: [] })` lists nothing), so
+ * the scans after it give null on the same ticks as before.
+ */
+function lostNow(same) {
+  if (same && LOOK.lost !== null) return lost({ of: [] }) === null ? null : LOOK.lost;
+  const list = lost();
+  if (list !== null) LOOK.lost = list;
+  return list;
+}
+
+/**
+ * What lives now: cells, the core, the rotators, the push banks, and its turrets' parts. The cells, banks and turrets
+ * are kept while it has the same parts (`same`); the core and rotators are this tick's objects, by where they are in
+ * `parts`.
+ */
+function liveNow(same) {
+  let s = same ? LOOK.live : null;
+  if (s === null) {
+    s = { at: new Set(), core: -1, rotF: -1, rotB: -1, bank: { fwd: 0, rev: 0 }, turrets: [] };
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      const f = factsOf(p);
+      s.at.add(f.k);
+      if (p.id === state.coreId) s.core = i;
+      const t = f.turret;
+      if (t) {
+        s.turrets.push(p.id);
+        if (t === 'rotF') s.rotF = i;
+        else if (t === 'rotB') s.rotB = i;
+      }
+      if (f.bank) s.bank[f.bank]++;
+    }
+    LOOK.live = s;
+  }
+  const rot = {};
+  if (s.rotF >= 0) rot.rotF = parts[s.rotF];
+  if (s.rotB >= 0) rot.rotB = parts[s.rotB];
+  return { live: { at: s.at, core: s.core >= 0 ? parts[s.core] : null, rot, bank: s.bank }, turrets: s.turrets };
+}
+
 function think() {
-  const gone = (lost() ?? []).filter((p) => !state.sold[p.id]);
+  const same = sameParts();
+  const gone = (lostNow(same) ?? []).filter((p) => !state.sold[p.id]);
   const seen = {};
   for (const p of gone) {
     seen[p.id] = true;
@@ -605,19 +675,7 @@ function think() {
   // The orders it has left this tick (16 less the medic's), refused ones counted too.
   let free = work.free;
   // What lives now: cells, the core, the rotators, the push banks.
-  const live = { at: new Set(), core: null, rot: {}, bank: { fwd: 0, rev: 0 } };
-  const turrets = [];
-  for (const p of parts) {
-    const f = factsOf(p);
-    live.at.add(f.k);
-    if (p.id === state.coreId) live.core = p;
-    const t = f.turret;
-    if (t) {
-      turrets.push(p.id);
-      if (t === 'rotF' || t === 'rotB') live.rot[t] = p;
-    }
-    if (f.bank) live.bank[f.bank]++;
-  }
+  const { live, turrets } = liveNow(same);
   // Where it was hit last, in the world (a part's cell from the core's): the place to mend round.
   if (state.hit && live.core) {
     const h = state.hit;
