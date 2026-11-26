@@ -103,7 +103,7 @@ const RIDER = /^(d|u|f)\d+$/;
 const GRIP = /^(g|ug|fg)(\d+)$/;
 
 // Worked out once at setup, from the robot as it was built.
-let BP = new Map(); // every part it had: id to { id, type, x, y, tags }
+let BP = new Map(); // every part it had: id to { id, type, x, y, tags, rider } (`rider`: a tag of what leaves the base)
 let KEEP = null; // the keep's box: { x0, x1, y1 }
 let BAYS = []; // its bays
 let POWER = []; // small reactors, the furthest from the core first
@@ -145,7 +145,7 @@ function setup() {
   let y1 = -Infinity;
   for (const p of all) {
     const q = cellOf(p.id);
-    BP.set(p.id, { id: p.id, type: p.type, x: q.x, y: q.y, tags: p.tags });
+    BP.set(p.id, { id: p.id, type: p.type, x: q.x, y: q.y, tags: p.tags, rider: p.tags.some((t) => RIDER.test(t)) });
     if (p.tags.includes('keep')) {
       x0 = Math.min(x0, q.x);
       x1 = Math.max(x1, q.x);
@@ -438,9 +438,9 @@ function think() {
   const listed = new Set();
   let hurt = 0;
   for (const q of round) {
-    const c = cellOf(q.id);
     const b = BP.get(q.id);
-    if (b && b.tags.some((t) => RIDER.test(t))) continue;
+    if (b && b.rider) continue;
+    const c = b ?? cellOf(q.id); // its cell: a record's x and y are its cell's
     const keep = inKeep(c.x, c.y);
     if (!keep && !(inLink(c.x) && c.y <= state.c.y + 2)) continue;
     // Under a beam: a plate of the keep that has lost health look after look for `burnFor` s (a dart's blast takes some
