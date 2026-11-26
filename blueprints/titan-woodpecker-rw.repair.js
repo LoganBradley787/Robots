@@ -252,13 +252,15 @@ function wants(rim, live, energy) {
  */
 function offers(short, level, busy, live, energy, most) {
   const out = [];
+  const offered = new Set(); // the ids in `out`
   let got = 0;
   // Never a part with a job on it, nor one it made lately or has not healed yet: sold at 1 percent it gives back half of
   // what it cost, and the sale of what it just made for what it wants next is a loop.
   const ok = (id) =>
-    live.has(id) && !busy.has(id) && !state.sold[id] && !state.fresh[id] && !(time - (state.madeAt[id] ?? -1000) < newFor) && !(time - (state.held[id] ?? -1000) < heldFor) && !out.some((s) => s.id === id);
+    live.has(id) && !busy.has(id) && !state.sold[id] && !state.fresh[id] && !(time - (state.madeAt[id] ?? -1000) < newFor) && !(time - (state.held[id] ?? -1000) < heldFor) && !offered.has(id);
   const take = (id, gives) => {
     out.push({ id, gives });
+    offered.add(id);
     got += gives;
   };
   const enough = () => out.length >= most;
