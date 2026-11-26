@@ -343,6 +343,16 @@ interface ScriptFeed {
   /** `seen`: the map of input values last read for the part. A map keeps its keys, so its names need no second look. */
   parts: { id: string; part: PartInstance; in: readonly string[]; out: readonly string[]; seen?: ReadonlyMap<string, number> }[];
   numbers: Float64Array;
+  /**
+   * Each part's place in the numbers, body group and place on its body, read off the parts when the feed is made (a
+   * part's group and place change only in a rebuild, which makes a new feed), and the parts with values (inputs or
+   * outputs in their def), in part order: `fillFeed` writes every place in one tight loop, then the values.
+   */
+  at: Int32Array;
+  group: Int32Array;
+  lx: Float64Array;
+  ly: Float64Array;
+  valued: Int32Array;
 }
 
 /** Where a robot is for sensors, whoever looks (`World.reference`). */
@@ -3201,7 +3211,23 @@ export class World {
         : {}),
     };
     containers.sort(byPartId);
-    const feed: ScriptFeed = { version: robot.version, coreId, map: robot.parts, size: robot.parts.size, chunk, scope, mass, layout: handed, rows: layout, pool: containers, parts, numbers: new Float64Array(numberCount(layout)) };
+    const count = parts.length;
+    const places = new Int32Array(count);
+    const group = new Int32Array(count);
+    const lx = new Float64Array(count);
+    const ly = new Float64Array(count);
+    const valued: number[] = [];
+    let k = HEADER + SELF;
+    for (let i = 0; i < count; i++) {
+      const fp = parts[i] as ScriptFeed['parts'][number];
+      places[i] = k;
+      group[i] = fp.part.group;
+      lx[i] = fp.part.localX;
+      ly[i] = fp.part.localY;
+      k += 3 + fp.in.length + fp.out.length;
+      if (fp.part.def.inputs.length > 0 || fp.part.def.outputs.length > 0) valued.push(i);
+    }
+    const feed: ScriptFeed = { version: robot.version, coreId, map: robot.parts, size: robot.parts.size, chunk, scope, mass, layout: handed, rows: layout, pool: containers, parts, numbers: new Float64Array(numberCount(layout)), at: places, group, lx, ly, valued: Int32Array.from(valued) };
     this.feeds.set(robot, feed);
     return feed;
   }
@@ -3233,6 +3259,70 @@ export class World {
     const reads: OutputReads = { robot, spin: (group) => (robot.groups[group] ? bodyOf(group).s.w : 0) };
     const whole = feed.map === robot.parts && feed.size === robot.parts.size;
     let ok = true;
+    if (whole) {
+      // Every part is the one the feed was made with: its group and place are the feed's. The same numbers as the walk
+      // below, by the same operations; the checks there can only fail for a part with values, which the second loop
+      // makes in the same order.
+      const at = feed.at;
+      const groups = feed.group;
+      const lxs = feed.lx;
+      const lys = feed.ly;
+      let group = -1;
+      let bx = 0;
+      let by = 0;
+      let ba = 0;
+      let bc = 0;
+      let bn = 0;
+      for (let i = 0; i < at.length; i++) {
+        const g = groups[i] as number;
+        if (g !== group) {
+          const b = bodyOf(g);
+          group = g;
+          bx = b.s.x;
+          by = b.s.y;
+          ba = b.s.angle;
+          bc = b.c;
+          bn = b.n;
+        }
+        const k = at[i] as number;
+        const lx = lxs[i] as number;
+        const ly = lys[i] as number;
+        ok = put(n, k, bx + bc * lx - bn * ly) && ok;
+        ok = put(n, k + 1, by + bn * lx + bc * ly) && ok;
+        ok = put(n, k + 2, ba) && ok;
+      }
+      const valued = feed.valued;
+      for (let v = 0; v < valued.length; v++) {
+        const i = valued[v] as number;
+        const fp = feed.parts[i] as ScriptFeed['parts'][number];
+        const part = fp.part;
+        let k = (at[i] as number) + 3;
+        const values = part.def.inputs.length === 0 ? undefined : chans?.get(fp.id);
+        if ((values?.size ?? 0) !== fp.in.length) return false;
+        if (values) {
+          if (fp.seen === values) {
+            for (const name of fp.in) ok = put(n, k++, values.get(name) as number) && ok;
+          } else {
+            let j = 0;
+            for (const [name, x] of values) {
+              if (fp.in[j++] !== name) return false;
+              ok = put(n, k++, x) && ok;
+            }
+            fp.seen = values;
+          }
+        }
+        let j = 0;
+        for (const o of part.def.outputs) {
+          const x = this.outputOf(part, o.name, pool, reads);
+          if ((x !== undefined) !== (fp.out[j] === o.name)) return false;
+          if (x === undefined) continue;
+          j++;
+          ok = put(n, k++, x) && ok;
+        }
+        if (j !== fp.out.length) return false;
+      }
+      return this.fillHead(robot, feed, ok, bodyOf, pool);
+    }
     let k = HEADER + SELF;
     // The body of the last part, read once for the run of parts on it (parts on one body mostly come together).
     let group = -1;
@@ -3283,6 +3373,13 @@ export class World {
       }
       if (j !== fp.out.length) return false;
     }
+    return this.fillHead(robot, feed, ok, bodyOf, pool);
+  }
+
+  /** The header and `self` of a feed (`fillFeed`), after its parts: `ok`, whether every number so far was finite. */
+  private fillHead(robot: Robot, feed: ScriptFeed, ok: boolean, bodyOf: (group: number) => BodyPose, pool: () => { stored: number; capacity: number }): boolean {
+    const n = feed.numbers;
+    let k = HEADER;
     const coreId = robot.primaryCoreId ?? robot.rootId;
     const core = robot.parts.get(coreId);
     const { s, c, n: sn } = bodyOf(core?.group ?? 0);
@@ -3293,7 +3390,6 @@ export class World {
     ok = put(n, 1, this.tickCount) && ok;
     ok = put(n, 2, this.dt) && ok;
     ok = put(n, 3, this.tickCount * this.dt) && ok;
-    k = HEADER;
     ok = put(n, k++, s.x + c * lx - sn * ly) && ok;
     ok = put(n, k++, s.y + sn * lx + c * ly) && ok;
     ok = put(n, k++, s.vx) && ok;
