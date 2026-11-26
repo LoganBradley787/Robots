@@ -32,6 +32,12 @@
 //   is). There it sets down and waits on the ground, propellers off: its batteries do not last a match hovering.
 //   From a heavy main robot that moves (a ram) it takes off and runs: away, and near the edge, or with the ram
 //   close, it goes over or under it (whichever has room and is not a strip its fixed guns blast) and runs back.
+// - Finishing (2026-11-26, Logan): the keep and the guard panels look over every enemy in turn: its weapons, and
+//   whether it is pinned (still on the ground with too little lift pointing up to rise, and no wheels). A wreck with no
+//   weapons keeps no one home, and a pinned one only within `pinReach` m of the keep. With no armed enemy left that
+//   can move and no armed panel of its own left to do it, the keep stops standing off and sets down `pressGap` m from
+//   the main robot to finish it with its own guns. Two keeps that each waited 650 m off the other's drew 1800 s
+//   matches; a keep that closed in while its panels still fought flew into their stream and was shot apart.
 const role = param('role', 0, { min: 0, max: 1 });
 const slot = param('slot', 0, { min: 0, max: 100 });
 const count = param('count', 12, { min: 1, max: 100 });
@@ -69,6 +75,8 @@ const calm = param('calm', 10, { min: 1, max: 600 }); // s with no armed enemy s
 const threat = param('threat', 500, { min: 0, max: 100000 });
 const openTop = param('openTop', 215, { min: 30, max: 2000 }); // m over the ground the keep flies at most in the open
 const settle = param('settle', 20, { min: 2, max: 100 }); // m over the ground under which the keep may count itself set down
+const pinReach = param('pinReach', 330, { min: 0, max: 100000 }); // m: a pinned armed wreck nearer the keep than this holds the guards
+const pressGap = param('pressGap', 200, { min: 50, max: 1000 }); // m from a beaten main robot the keep sets down to finish it
 const guard0 = role < 0.5 && slot >= count - guards; // one of the last `guards` panels
 let guard = guard0; // and staying by the keep now (not out hunting)
 const HALF = Math.PI / 2;
@@ -86,6 +94,10 @@ const SHOOTERS = ['gun', 'laser', 'cannon', 'lance'];
 const HURTS = ['warhead', 'heavywarhead', 'charge', 'fabbay'];
 const WEAPONS = SHOOTERS.concat(HURTS, ['core']);
 const ARMS = SHOOTERS.concat(HURTS);
+// What moves a robot, and how hard each pushes (N): a robot whose pushers pointing up cannot lift it, with no wheels,
+// stays where it lies.
+const MOVERS = ['propeller', 'thruster', 'booster', 'swivelthruster', 'wheel'];
+const PUSH = { propeller: 120, thruster: 160, booster: 400, swivelthruster: 400 };
 
 function wrap(a) {
   while (a > Math.PI) a -= 2 * Math.PI;
@@ -216,6 +228,8 @@ function setup() {
   state.unarmedAt = -100; // when an enemy with none was last seen
   state.armIdx = 0; // which enemy the check looks at next
   state.hunt = false; // a guard panel out hunting: no armed enemy seen for `calm` s
+  state.foes = {}; // enemy id -> { arms, pinned, at }: what the last look at it found
+  state.pressUntil = -100; // the keep closes in on a beaten main robot until then
   index();
   if (state.facing === undefined) state.facing = self.pos.x < 0 ? 1 : -1;
 }
@@ -595,6 +609,36 @@ function safe(main, wx, wy, w) {
   return wx + state.shift;
 }
 
+/**
+ * Looks at one enemy (two scans at most): how many weapons it has and, if it has any and lies still on the ground,
+ * whether it can still get up: lift pointing up worth its weight, or wheels.
+ */
+function judge(c) {
+  const at = { x: c.pos.x, y: c.pos.y };
+  const s = scan(c.id, { of: ARMS, near: at, most: 60 });
+  if (!s) return;
+  const f = { arms: s.length, pinned: false, at: time };
+  if (c.side === 'enemy' && s.length > 0 && Math.hypot(c.vel.x, c.vel.y) < 2 && c.pos.y - GY < 40) {
+    const m = scan(c.id, { of: MOVERS, acts: true, near: at, most: 600 });
+    if (m) {
+      let up = 0;
+      let wheels = 0;
+      for (const p of m) {
+        if (p.type === 'wheel') wheels++;
+        else if (p.acts !== undefined) up += (PUSH[p.type] || 0) * Math.max(0, Math.sin(p.acts));
+      }
+      f.pinned = wheels === 0 && up < 1.05 * c.mass * G;
+    }
+  }
+  state.foes[c.id] = f;
+}
+
+/** What the last look found of an enemy, if it is recent. */
+function foe(c) {
+  const f = state.foes[c.id];
+  return f && time - f.at < 10 ? f : null;
+}
+
 /** The keep's flight. */
 function keepFlight(main) {
   const end = state.home.x !== 0 ? sign(state.home.x) : -state.facing;
@@ -615,9 +659,10 @@ function keepFlight(main) {
       wx = end * (EDGE - back);
       wy = CEIL - below;
     } else if (main || state.last) {
-      // The open: back from the main robot (or where it was last), behind the panels, high over it.
+      // The open: back from the main robot (or where it was last), behind the panels, high over it. A beaten one
+      // (nothing armed left that can move): `pressGap` m off it on this side, to finish it.
       const at = main ? main.pos : state.last;
-      wx = at.x - state.facing * standoff;
+      wx = main && time < state.pressUntil ? at.x + (self.pos.x >= at.x ? 1 : -1) * pressGap : at.x - state.facing * standoff;
       // Never higher than `openTop` over the ground (2026-11-10: two keeps, each the other's main robot and each
       // waiting `waitUp` over the other, climbed against each other with nothing to stop them).
       wy = Math.min(GY + openTop, Math.max(at.y + waitUp, state.home.y * 0.5));
@@ -804,7 +849,8 @@ function tick() {
     // batteries are for (titans v2, 2026-10: any heavy robot that moved counted, and Hive lived through the match).
     // A panel goes by the keep when it sees it (the heaviest friend, far heavier than a panel), else by itself.
     const keepSeen = mine && mine.mass > 1.5 * self.mass;
-    if (main.mass >= ram) {
+    const mf = foe(main);
+    if (main.mass >= ram && !(mf && mf.pinned)) {
       const k = role > 0.5 || !keepSeen ? { pos: self.pos, vel: self.vel } : mine;
       const rx = k.pos.x - main.pos.x;
       const ry = k.pos.y - main.pos.y;
@@ -829,21 +875,39 @@ function tick() {
   // many matches in a draw, with nothing left on the other side that could hurt anyone). With none seen on any enemy
   // for `calm` s within `threat` m of the keep, while some enemy is seen, it hunts as the other panels do; one armed
   // enemy seen near the keep brings it back.
-  if (guard0 && !scanned && state.ticks % 3 === 0) {
+  // The keep looks over every enemy the same way, for when to close in (2026-11-26). A wreck with no weapons holds no
+  // guard, and a pinned one only near the keep (it cannot come to it): an armed wreck lying 435 m off held both guards
+  // home all match.
+  // The keep also counts its own panels' weapons.
+  if ((guard0 || role > 0.5) && !scanned && state.ticks % 3 === 0) {
     const foes = [];
-    for (const c of contacts) if (c.side === 'enemy' && c.core) foes.push(c);
+    for (const c of contacts) if (c.core && (c.side === 'enemy' || (role > 0.5 && c.side === 'friend'))) foes.push(c);
     if (foes.length > 0) {
       const c = foes[state.armIdx++ % foes.length];
       const k = mine || self;
-      if (threat > 0 && Math.hypot(c.pos.x - k.pos.x, c.pos.y - k.pos.y) > threat) state.unarmedAt = time;
+      const d = Math.hypot(c.pos.x - k.pos.x, c.pos.y - k.pos.y);
+      if (c.side === 'friend') judge(c);
+      else if (role < 0.5 && threat > 0 && d > threat) state.unarmedAt = time;
       else {
-        const s = scan(c.id, { of: ARMS, near: { x: c.pos.x, y: c.pos.y }, most: 1 });
-        if (!s || s.length > 0) state.armedAt = time;
+        judge(c);
+        const f = foe(c);
+        if (!f || (f.arms > 0 && (!f.pinned || d < pinReach))) state.armedAt = time;
         else state.unarmedAt = time;
       }
     }
   }
   state.hunt = guard0 && time - state.armedAt > calm && time - state.unarmedAt < 3;
+  if (role > 0.5 && main) {
+    // Beaten: every enemy as heavy as a main robot was looked at lately, and none has weapons and can move. And left
+    // to the keep: no panel of its own with a weapon (one not looked at yet counts as armed).
+    let on = false;
+    for (const c of contacts) {
+      if (!c.core || c.mass < mainMass) continue;
+      const f = foe(c);
+      if (c.side === 'friend' ? !f || f.arms > 0 : c.side === 'enemy' && (!f || (f.arms > 0 && !f.pinned))) on = true;
+    }
+    if (!on) state.pressUntil = time + 3;
+  }
   guard = guard0 && !state.hunt;
   if (!main && fresh1 && time > 2) {
     // Darts and drones come from somewhere (titans v2, 2026-10): one just seen is near what let it go, a little back
@@ -914,5 +978,5 @@ function tick() {
   }
 
   for (const e of state.turrets) runTurret(e, main, list, spot);
-  if (debug > 0.5 && state.ticks % 120 === 0 && (role > 0.5 || slot === 3)) log(role > 0.5 ? 'keep' : 'panel', time.toFixed(0), 'at', self.pos.x.toFixed(0), self.pos.y.toFixed(0), 'main', main ? main.pos.x.toFixed(0) + ',' + main.pos.y.toFixed(0) : 'hidden', 'run', state.run, 'pass', state.pass, 'guns', state.guns.length, 'mov', state.movers.length, 'fixed', state.fixed.length, 'ext', state.ext ? [state.ext.hx, state.ext.top, state.ext.bot].map((v) => v.toFixed(0)).join('/') : '-', 'shift', state.shift, 'hunt', state.hunt, 'e', self.energy.stored.toFixed(0));
+  if (debug > 0.5 && state.ticks % 120 === 0 && (role > 0.5 || slot === 3)) log(role > 0.5 ? 'keep' : 'panel', time.toFixed(0), 'at', self.pos.x.toFixed(0), self.pos.y.toFixed(0), 'main', main ? main.pos.x.toFixed(0) + ',' + main.pos.y.toFixed(0) : 'hidden', 'run', state.run, 'pass', state.pass, 'guns', state.guns.length, 'mov', state.movers.length, 'fixed', state.fixed.length, 'ext', state.ext ? [state.ext.hx, state.ext.top, state.ext.bot].map((v) => v.toFixed(0)).join('/') : '-', 'shift', state.shift, 'hunt', state.hunt, 'press', time < state.pressUntil, 'e', self.energy.stored.toFixed(0));
 }
