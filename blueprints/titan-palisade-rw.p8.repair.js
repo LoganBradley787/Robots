@@ -99,16 +99,18 @@ const crashIn = param('crashIn', 1.5, { min: 0.1, max: 5 }); // s to the ground 
 // Resting (the busy rule, 2026-11-22: a part in use cannot be healed, nor for 1 s after). A hurt gun, propeller,
 // thruster, rotator or radar it can spare is switched off by id after the pilot's own writes (this script runs second,
 // so its `set()` wins), healed once it has been idle long enough, and let go. Param `rest` 0 turns it off.
-const rest = param('rest', 1, { min: 0, max: 1 });
+const restOn = param('rest', 1, { min: 0, max: 1 });
 const restAt = param('restAt', 0.85, { min: 0, max: 1 }); // share of full health under which a part in use is rested
 const restMax = param('restMax', 2.5, { min: 1.1, max: 10 }); // s a part is held off at most, healed or not
-const restProps = param('restProps', 4, { min: 0, max: 20 }); // propellers held off at once, at most half on a side
+const restProps = param('restProps', 2, { min: 0, max: 20 }); // propellers held off at once, at most half on a side
 const restLift = param('restLift', 1.5, { min: 1, max: 3 }); // its lift over its weight with them off must stay over this
 const restRadar = param('restRadar', 0.5, { min: 0, max: 1 }); // a radar only under this share: it is a panel's eyes
 // A gun or a rotator is rested only once nothing has hit it for `restQuiet` s: one under fire would die resting, and a
 // second of a gun not firing is 10 shells, twice its health in damage (v1 rested them under fire: its panels lost the
-// melee faster, rw against r seeds 4 to 9, right seat). 1.2 s: how long an enemy battery stays on one gun.
-const restQuiet = param('restQuiet', 1.2, { min: 0, max: 30 });
+// melee faster, rw against r seeds 4 to 9, right seat). At 1.2 s, with 4 propellers at once, it lost 5 of 24 where at
+// 2 and 2 it lost 2 (seeds 4 to 15, both seats, 600 s).
+const restQuiet = param('restQuiet', 2, { min: 0, max: 30 });
+const gunsHot = param('gunsHot', 1, { min: 0, max: 1 }); // 1: a panel makes its guns back under fire too (see wants)
 
 // Of the 16 orders a tick (`jobs().free`, refused ones counted), those a look keeps for selling: with all 16 on heals
 // the tank turned down it would never sell. And what a part sells for whole.
@@ -209,7 +211,7 @@ function pickRests(kit, live, busy, now, cash) {
     if (!r.healed && q) owed += q.heal;
     countRest(held, id);
   }
-  if (rest < 1 || cash < 0.05) return;
+  if (restOn < 1 || cash < 0.05) return;
   const want = kit.filter((q) => REST[q.type] && !state.rest[q.id] && !busy.has(q.id) && !state.sold[q.id] && q.busy > 0 && q.health / q.maxHealth < (q.type === 'radar' ? restRadar : restAt));
   want.sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
   const turrets = Object.keys(now.guns).filter((k) => now.rot[k] && now.guns[k] > 0).length;
@@ -377,13 +379,18 @@ function wants(gone, now) {
   // 4: the eyes: with no radar the pilot sees nothing to fly at or aim at.
   for (const p of all.filter((q) => q.type === 'radar')) add(wayTo(p, gone), 'eyes', now.radar === 0);
   // 5: the turrets: a rotator, then what carries its guns and the guns. A turret with no gun left gets one back under
-  //    fire too; the rest when calm.
+  //    fire too; the rest when calm. With `gunsHot` a panel makes every gun of a standing turret back under fire too,
+  //    bare turrets first: held off from the tick it lands until healed, a gun is back whole for 1 juice in a few
+  //    ticks, where one made at 1 percent and fired at once died to the next shell (the busy rule took the heals that
+  //    kept its guns whole while they fired).
   for (const p of all.filter((q) => q.type === 'rotator')) add(wayTo(p, gone), 'turret', !state.keep);
-  for (const p of all.filter((q) => q.type === 'gun')) {
-    const t = BP.get(p.id)?.turret;
-    if (t && !now.rot[t]) continue;
-    const bare = t ? !now.guns[t] : false;
-    if (bare || calm(p.x, p.y)) add(wayTo(p, gone), 'gun', bare && !state.keep);
+  const hot = gunsHot >= 1 && restOn >= 1 && !state.keep;
+  const guns = all.filter((q) => q.type === 'gun' && !(BP.get(q.id)?.turret && !now.rot[BP.get(q.id).turret]));
+  const bareOf = (q) => (BP.get(q.id)?.turret ? !now.guns[BP.get(q.id).turret] : false);
+  guns.sort((a, b) => (bareOf(a) ? 0 : 1) - (bareOf(b) ? 0 : 1));
+  for (const p of guns) {
+    const bare = bareOf(p);
+    if (bare || hot || calm(p.x, p.y)) add(wayTo(p, gone), 'gun', (bare || hot) && !state.keep);
   }
   // 6: the rest when calm: what closes a hole first. No propellers on a wreck (above), no reactor past the first.
   const around = (p) => SIDES.reduce((n, [dx, dy]) => n + (now.at.has(key(p.x + dx, p.y + dy)) ? 1 : 0), 0);
@@ -571,7 +578,7 @@ function think() {
         if (done.ok) {
           state.fresh[w.id] = w.why;
           // Made at 1 percent: held off from the tick it lands, so it is healable at once and not shot up in use.
-          if (rest >= 1 && REST[w.type]) state.rest[w.id] = { ch: REST[w.type], since: time, fresh: true, healed: false };
+          if (restOn >= 1 && REST[w.type]) state.rest[w.id] = { ch: REST[w.type], since: time, fresh: true, healed: false };
           state.spent[w.why] = (state.spent[w.why] ?? 0) + w.cost;
           money -= w.cost;
           cash -= w.cost;
