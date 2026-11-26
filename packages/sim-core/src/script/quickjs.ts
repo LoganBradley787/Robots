@@ -69,7 +69,7 @@ export async function createQuickJsHost(variant: QuickJSSyncVariant): Promise<Sc
         });
         c.setProp(c.global, '__repair', repair);
         repair.dispose();
-        const setup = `var __seed = ${JSON.stringify([...seed])}; var __params = ${JSON.stringify(opts.params ?? {})}; var __inspect = ${opts.inspect === true}; var __arena = ${opts.arena ? JSON.stringify({ x: opts.arena.x, y: opts.arena.y }) : 'null'}; var __ground = ${opts.ground ? JSON.stringify({ x: opts.ground.x, y: opts.ground.y }) : 'null'}; var __lazyPoses = true;\n${PRELUDE}`;
+        const setup = `var __seed = ${JSON.stringify([...seed])}; var __params = ${JSON.stringify(opts.params ?? {})}; var __inspect = ${opts.inspect === true}; var __arena = ${opts.arena ? JSON.stringify({ x: opts.arena.x, y: opts.arena.y }) : 'null'}; var __ground = ${opts.ground ? JSON.stringify({ x: opts.ground.x, y: opts.ground.y }) : 'null'}; var __lazyPoses = true; var __binWrites = true;\n${PRELUDE}`;
         meter.arm(limits.budgetPerTick * COMPILE_BUDGET_TICKS);
         meter.guard.arm();
         const pre = c.evalCode(setup, 'prelude.js');
@@ -85,7 +85,7 @@ export async function createQuickJsHost(variant: QuickJSSyncVariant): Promise<Sc
           handles.push(h);
           return h;
         };
-        const entries = { layout: fn('layout'), patch: fn('patch'), partSpecs: fn('partSpecs'), setup: fn('setup'), tick: fn('tick'), specs: fn('specs'), hasTick: fn('hasTick'), inspect: fn('inspect') };
+        const entries = { entry, layout: fn('layout'), patch: fn('patch'), partSpecs: fn('partSpecs'), setup: fn('setup'), tick: fn('tick'), specs: fn('specs'), hasTick: fn('hasTick'), inspect: fn('inspect') };
         meter.arm(limits.budgetPerTick * COMPILE_BUDGET_TICKS);
         const user = run(c, meter, () => c.evalCode(source, opts.name), true);
         if (!user.ok) return fail(user.error);
@@ -384,6 +384,8 @@ class QuickJsInstance implements ScriptInstance {
   private specsSeen: string | undefined;
   /** The most budget units one `setup` or `tick` call has used (reports only; never read by the sim). */
   private peak = 0;
+  /** Each target and channel pair the prelude has numbered, by its number (`__binWrites`). */
+  private readonly pairs: { target: string; channel: string }[] = [];
 
   constructor(
     runtime: QuickJSRuntime,
@@ -436,6 +438,65 @@ class QuickJsInstance implements ScriptInstance {
     if (!freed) safely(() => this.meter.guard.base.moved());
   }
 
+  /**
+   * A call's result as the prelude hands it with `__binWrites`: the count of its writes alone, or JSON with the count,
+   * the pairs it numbered in this call, and its logs, marks, keys and sleep. The writes themselves are read from the
+   * entry's `out` buffer. The same result `readResult` makes of the JSON a call used to hand back: a value -0 comes
+   * as 0, as it did through JSON, and the target and channel are cut to 100 characters.
+   */
+  private readOut(text: string): ScriptResult {
+    let n: number;
+    let rest: Extract<ScriptResult, { ok: true }> | undefined;
+    if (text.charCodeAt(0) === 123) {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        return badOutput();
+      }
+      const o = raw as { n?: unknown; pairs?: unknown; writes?: unknown } | null;
+      // The JSON result as it was before `__binWrites` (a script put a toJSON where JSON.stringify looks for one).
+      if (o && Array.isArray(o.writes)) return readOutput(raw);
+      if (!o || typeof o.n !== 'number' || !Array.isArray(o.pairs)) return badOutput();
+      for (const p of o.pairs) {
+        if (!Array.isArray(p) || typeof p[0] !== 'string' || typeof p[1] !== 'string') return badOutput();
+        this.pairs.push({ target: p[0].slice(0, 100), channel: p[1].slice(0, 100) });
+      }
+      n = o.n;
+      const read = readOutput({ ...(raw as object), writes: [] });
+      if (!read.ok) return read;
+      rest = read;
+    } else {
+      n = Number(text);
+    }
+    if (!Number.isInteger(n) || n < 0 || n > MAX_WRITES) return badOutput();
+    const writes: ScriptWrite[] = [];
+    if (n > 0) {
+      const ctx = this.ctx;
+      const handle = ctx.getProp(this.entries.entry, 'out');
+      try {
+        const bytes = ctx.getArrayBuffer(handle);
+        try {
+          const v = bytes.value;
+          if (v.byteLength < n * 16) return badOutput();
+          const nums = new Float64Array(v.buffer.slice(v.byteOffset, v.byteOffset + n * 16));
+          for (let i = 0; i < n; i++) {
+            const pair = this.pairs[nums[2 * i] as number];
+            const value = nums[2 * i + 1] as number;
+            if (pair === undefined) return badOutput();
+            if (Number.isFinite(value)) writes.push({ target: pair.target, channel: pair.channel, value: value === 0 ? 0 : value });
+          }
+        } finally {
+          bytes.dispose();
+        }
+      } finally {
+        handle.dispose();
+      }
+    }
+    if (rest === undefined) return { ok: true, writes, logs: [], marks: [] };
+    return { ...rest, writes };
+  }
+
   private call(entry: QuickJSHandle, frame: ScriptFrame, services?: ScriptServices): ScriptResult {
     if (this.disposed) return { ok: false, error: { kind: 'throw', message: 'script was stopped' } };
     const ctx = this.ctx;
@@ -472,7 +533,7 @@ class QuickJsInstance implements ScriptInstance {
       buf.dispose();
       extras.dispose();
       contacts?.dispose();
-      return r.ok ? readResult(r.text) : r;
+      return r.ok ? this.readOut(r.text) : r;
     } catch (e) {
       // An engine-level error outside `run` (copying the inputs in) moves the wasm stack pointer the same way.
       safely(() => this.meter.guard.base.moved());
@@ -481,7 +542,11 @@ class QuickJsInstance implements ScriptInstance {
   }
 }
 
+const badOutput = (): ScriptResult => ({ ok: false, error: { kind: 'throw', message: 'the script broke its own output (did it replace JSON or a built-in?)' } });
+
 interface Entries {
+  /** The prelude's entry object: its `out` is the buffer of the last call's writes (`__binWrites`). */
+  entry: QuickJSHandle;
   layout: QuickJSHandle;
   patch: QuickJSHandle;
   partSpecs: QuickJSHandle;
@@ -498,13 +563,18 @@ const MAX_MARKS = 4;
 
 /** Checks the shape of a tick's output. Anything malformed is the script's error, never the host's. */
 export function readResult(text: string): ScriptResult {
-  const bad: ScriptResult = { ok: false, error: { kind: 'throw', message: 'the script broke its own output (did it replace JSON or a built-in?)' } };
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch {
-    return bad;
+    return badOutput();
   }
+  return readOutput(raw);
+}
+
+/** `readResult` of the parsed JSON. */
+function readOutput(raw: unknown): ScriptResult {
+  const bad = badOutput();
   const o = raw as { writes?: unknown; logs?: unknown; marks?: unknown; keys?: unknown; sleep?: unknown } | null;
   if (!o || !Array.isArray(o.writes) || !Array.isArray(o.logs) || !Array.isArray(o.marks)) return bad;
   const writes: ScriptWrite[] = [];

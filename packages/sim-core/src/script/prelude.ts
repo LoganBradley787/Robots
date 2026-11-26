@@ -7,9 +7,11 @@
  * `__seed`, `__params`, `__inspect`, `__arena`, and `__ground` are defined by the host just before this runs and are read once here.
  * `__lazyPoses` (QuickJS): parts' places and angles, and their in and out values, are read when a script reads them, not
  * copied into every part each call.
+ * `__binWrites` (QuickJS): `set()` calls go back as numbers (`out` on the entry object) and each target and channel as
+ * text once, not as JSON text every call (see `result`).
  */
 export const PRELUDE = String.raw`
-(function (seed, given, hostScan, hostSend, inspecting, arena, hostRepair, ground, lazyPoses) {
+(function (seed, given, hostScan, hostSend, inspecting, arena, hostRepair, ground, lazyPoses, binWrites) {
   delete globalThis.__scan;
   delete globalThis.__send;
   delete globalThis.__repair;
@@ -18,6 +20,20 @@ export const PRELUDE = String.raw`
   var newFunction = Function;
   var hasOwn = Object.prototype.hasOwnProperty;
   var writes = [];
+  // With binWrites: each target and channel pair set() was called with gets a number the first time (pairs), sent to the
+  // host once (newPairs); a call's writes are that number and the value, in order, in wbuf (wcount of them).
+  var pairs = Object.create(null);
+  var pairList = [];
+  var pairCount = 0;
+  // What JSON.stringify looks up a toJSON on: a script that puts one there gets the JSON result it always got (below).
+  var probeO = {};
+  var probeA = [];
+  var newPairs = [];
+  var wcount = 0;
+  var ABuf = ArrayBuffer;
+  var wout = binWrites ? new ABuf(64 * 8) : null;
+  var wbuf = binWrites ? new Float64Array(wout) : null;
+  var entry = null;
   var logs = [];
   var specs = {};
   var keyState = { down: [], pressed: [], released: [] };
@@ -167,7 +183,37 @@ export const PRELUDE = String.raw`
       nanWarned = true;
       return;
     }
-    if (writes.length < 1000) writes[writes.length] = [String(target), String(channel), value];
+    if (!binWrites) {
+      if (writes.length < 1000) writes[writes.length] = [String(target), String(channel), value];
+      return;
+    }
+    if (wcount >= 1000) return;
+    var t = String(target);
+    var c = String(channel);
+    var byT = pairs[t];
+    if (byT === undefined) {
+      byT = create(null);
+      pairs[t] = byT;
+    }
+    var at = byT[c];
+    if (at === undefined) {
+      at = pairCount++;
+      byT[c] = at;
+      newPairs[newPairs.length] = [t, c];
+      pairList[at] = [t, c];
+    }
+    if (2 * wcount + 2 > wbuf.length) {
+      var size = 2 * wbuf.length;
+      var bigger = new ABuf(size * 8);
+      var more = new F64(bigger);
+      for (var j = 0; j < 2 * wcount; j++) more[j] = wbuf[j];
+      wbuf = more;
+      wout = bigger;
+      entry.out = bigger;
+    }
+    wbuf[2 * wcount] = at;
+    wbuf[2 * wcount + 1] = value;
+    wcount++;
   };
   // The first part, in parts order, of that type or with that tag that has the value: looked up in the parts kept per
   // type and tag (below), not by walking every part. A part's in and out cannot be replaced, so reading them off the
@@ -798,15 +844,32 @@ export const PRELUDE = String.raw`
     sleepFor = 0;
     marks = [];
     writes = [];
+    wcount = 0;
     logs = [];
     asked = [];
     // Tests only (the parity test compiles with inspect on): what the script sees, before it runs.
     if (inspecting) seen = stringify({ frame: globalThis.frame, dt: globalThis.dt, time: globalThis.time, self: globalThis.self, parts: globalThis.parts, keys: keyState, contacts: globalThis.contacts, inbox: globalThis.inbox });
   }
   function result() {
-    return stringify({ writes: writes, logs: logs, marks: marks, keys: asked, sleep: sleepFor });
+    if (!binWrites) return stringify({ writes: writes, logs: logs, marks: marks, keys: asked, sleep: sleepFor });
+    // A toJSON a script put on objects or arrays changes the JSON result (and so breaks it, as it always did): that
+    // result, as it was, with the writes made from the numbers. The pairs not sent yet go with the next result.
+    if ('toJSON' in probeO || 'toJSON' in probeA) {
+      writes = [];
+      for (var i = 0; i < wcount; i++) {
+        var pr = pairList[wbuf[2 * i]];
+        writes[i] = [pr[0], pr[1], wbuf[2 * i + 1]];
+      }
+      return stringify({ writes: writes, logs: logs, marks: marks, keys: asked, sleep: sleepFor });
+    }
+    // The usual call, only writes on pairs the host has: just their count. Anything else: JSON with the count.
+    if (newPairs.length === 0 && logs.length === 0 && marks.length === 0 && asked.length === 0 && sleepFor === 0) return '' + wcount;
+    var text = stringify({ n: wcount, pairs: newPairs, logs: logs, marks: marks, keys: asked, sleep: sleepFor });
+    newPairs = [];
+    return text;
   }
-  return {
+  entry = {
+    out: wout,
     layout: function (json) { setLayout(json); return ''; },
     // Parts made from here on take their spec from this table; parts already made keep the one they have.
     partSpecs: function (json) { specTable = parse(json); specReady = create(null); return ''; },
@@ -828,5 +891,6 @@ export const PRELUDE = String.raw`
     inspect: function () { return seen; },
     hasTick: function () { return typeof globalThis.tick === 'function' ? 'true' : 'false'; }
   };
-})(__seed, __params, typeof __scan === 'function' ? __scan : null, typeof __send === 'function' ? __send : null, __inspect === true, typeof __arena === 'object' ? __arena : null, typeof __repair === 'function' ? __repair : null, typeof __ground === 'object' ? __ground : null, typeof __lazyPoses === 'boolean' && __lazyPoses)
+  return entry;
+})(__seed, __params, typeof __scan === 'function' ? __scan : null, typeof __send === 'function' ? __send : null, __inspect === true, typeof __arena === 'object' ? __arena : null, typeof __repair === 'function' ? __repair : null, typeof __ground === 'object' ? __ground : null, typeof __lazyPoses === 'boolean' && __lazyPoses, typeof __binWrites === 'boolean' && __binWrites)
 `;
