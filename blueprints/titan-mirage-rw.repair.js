@@ -91,6 +91,7 @@ const restMax = param('restMax', 6, { min: 0, max: 64 }); // parts at rest at on
 const restStrip = param('restStrip', 2, { min: 1, max: 64 }); // of them in one lift strip
 const restPeers = param('restPeers', 2, { min: 1, max: 64 }); // others of its group that must still work
 const restFor = param('restFor', 3, { min: 1.2, max: 30 }); // s at rest before it gives up on a part
+const restSide = param('restSide', 0, { min: 0, max: 1 }); // 1: side boosters too (0: they idle on their own whenever the helm is not pushing that way, and are mended then)
 
 const bayWeight = param('bayWeight', 10, { min: 0, max: 600 }); // s under its own weight before its bays are sold for weight too
 
@@ -639,6 +640,8 @@ function rested(mine, h, money, free, need, room) {
       const ch = p.spec.in.throttle !== undefined ? 'throttle' : p.spec.in.on !== undefined ? 'on' : null;
       if (ch === null) continue;
       const g = groupOf(p);
+      // A throttle that is not lift pushes it along: it rests on its own whenever the helm does not push that way.
+      if (ch === 'throttle' && !lifter(p) && restSide <= 0) continue;
       if (lifter(p)) {
         if ((strip[g] ?? 0) >= restStrip) continue;
         const without = new Set([...atRest, q.id]);
