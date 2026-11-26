@@ -109,8 +109,19 @@ const cellOf = (id) => {
   return c;
 };
 const key = (x, y) => x * 4096 + y;
+// What a first tag says, read once a tag (the same few tags, on every part, every look): a lift strip's (`l0` to `l7`),
+// or a held ghost's (`ga0` and on).
+const TAGS = new Map();
+const tagOf = (t) => {
+  let r = TAGS.get(t);
+  if (r === undefined) {
+    r = { strip: /^l\d$/.test(t), ghost: /^g.\d/.test(t) };
+    TAGS.set(t, r);
+  }
+  return r;
+};
 /** One of the lift strips (`l0` to `l7`): not a copy a bay holds. */
-const lifter = (p) => (p.type === 'propeller' || p.type === 'booster') && p.tags.length > 0 && /^l\d$/.test(p.tags[0]);
+const lifter = (p) => (p.type === 'propeller' || p.type === 'booster') && p.tags.length > 0 && tagOf(p.tags[0]).strip;
 
 function setup() {
   const core = parts.find((p) => p.type === 'core');
@@ -231,7 +242,7 @@ function hull() {
   const dense = [];
   let end = 0;
   for (const p of parts) {
-    if (p.tags.length > 0 && /^g.\d/.test(p.tags[0])) continue;
+    if (p.tags.length > 0 && tagOf(p.tags[0]).ghost) continue;
     const c = cellOf(p.id);
     const x = colOf(p.type, c.x);
     at.add(key(x, c.y));
@@ -392,7 +403,7 @@ const dead = (c) => Math.abs(c.x - state.c.x) > 3 && Math.abs(c.y - state.c.y) >
 function lighten(l, bays, going) {
   const ranked = [];
   for (const p of parts) {
-    if (state.sold[p.id] || (p.tags.length > 0 && /^g.\d/.test(p.tags[0]))) continue;
+    if (state.sold[p.id] || (p.tags.length > 0 && tagOf(p.tags[0]).ghost)) continue;
     if (!(p.type === 'armorplate' && dead(cellOf(p.id))) && !(bays && p.type === 'fabbay')) continue;
     const gain = liftNow(going, p.id).times - l.times;
     if (gain > 0.002) ranked.push({ p, gain });
@@ -424,7 +435,7 @@ function trim(need, h, hard) {
   const gone = new Set();
   let got = 0;
   const colFore = (p) => fore(colOf(p.type, cellOf(p.id).x));
-  const hullParts = parts.filter((p) => !(p.tags.length > 0 && /^g.\d/.test(p.tags[0])) && colFore(p) > trimMin);
+  const hullParts = parts.filter((p) => !(p.tags.length > 0 && tagOf(p.tags[0]).ghost) && colFore(p) > trimMin);
   if (hullParts.some((p) => state.sold[p.id] && state.trimmed[p.id])) return out;
   for (let column = h.end; column > trimMin && got < need; column--) {
     const here = hullParts.filter((p) => colFore(p) === column && !state.sold[p.id]);
@@ -589,7 +600,7 @@ function mend(free, spare, h, bays0, mine) {
 }
 
 /** A held ghost's part (tags `ga0` and on): not the hull's. */
-const ghostPart = (p) => p.tags !== undefined && p.tags.length > 0 && /^g.\d/.test(p.tags[0]);
+const ghostPart = (p) => p.tags !== undefined && p.tags.length > 0 && tagOf(p.tags[0]).ghost;
 
 /**
  * Mends what is hurt and not in use, all over the hull: the core, reactors (one at 3 health goes off at the first
