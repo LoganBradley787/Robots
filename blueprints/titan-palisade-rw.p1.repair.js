@@ -92,6 +92,10 @@ const restMax = param('restMax', 2.5, { min: 1.1, max: 10 }); // s a part is hel
 const restProps = param('restProps', 2, { min: 0, max: 20 }); // propellers held off at once, at most half on a side
 const restLift = param('restLift', 1.5, { min: 1, max: 3 }); // its lift over its weight with them off must stay over this
 const restRadar = param('restRadar', 0.5, { min: 0, max: 1 }); // a radar only under this share: it is a panel's eyes
+// A gun or a rotator is rested only once nothing has hit it for `restQuiet` s: one under fire would die resting, and a
+// second of a gun not firing is 10 shells, twice its health in damage (v1 rested them under fire: its panels lost the
+// melee faster, rw against r seeds 4 to 9, right seat).
+const restQuiet = param('restQuiet', 2, { min: 0, max: 30 });
 
 // Of the 16 orders a tick (`jobs().free`, refused ones counted), those a look keeps for selling: with all 16 on heals
 // the tank turned down it would never sell. And what a part sells for whole.
@@ -148,6 +152,7 @@ function setup() {
   state.toldAt = -100;
   state.mendAt = -100;
   state.next = -1; // tick of its next look
+  state.hp = {}; // part id: { h, at } its health at the last look and when it last fell
   state.rest = {}; // part id: { ch, since, fresh, healed } while it is held off to be healed
   state.restWake = -1; // tick at which a part held off is next due to be healable
 }
@@ -167,6 +172,17 @@ function pickRests(kit, live, busy, now, cash) {
   const t = Math.round(time * 60);
   const held = { gun: {}, rotator: 0, pa: 0, pb: 0, props: 0, ta: 0, tb: 0, radar: 0 };
   const byId = new Map(kit.map((q) => [q.id, q]));
+  // When each part it may rest last lost health (`own()` lists them all at each look).
+  for (const q of kit) {
+    if (!REST[q.type]) continue;
+    const h = state.hp[q.id];
+    if (!h) state.hp[q.id] = { h: q.health, at: -100 };
+    else {
+      if (q.health < h.h - 0.01) h.at = time;
+      h.h = q.health;
+    }
+  }
+  let owed = 0; // what the heals of the parts it holds off still cost
   for (const id of Object.keys(state.rest)) {
     const r = state.rest[id];
     const q = byId.get(id);
@@ -177,6 +193,7 @@ function pickRests(kit, live, busy, now, cash) {
       continue;
     }
     if (r.fresh) continue;
+    if (!r.healed && q) owed += q.heal;
     countRest(held, id);
   }
   if (rest < 1 || cash < 0.05) return;
@@ -186,6 +203,9 @@ function pickRests(kit, live, busy, now, cash) {
   for (const q of want) {
     const b = BP.get(q.id);
     if (!b) continue;
+    // Only what the tank can pay at least half the heal of now: held off and not healed, it is downtime for nothing.
+    if (cash - owed < 0.5 * q.heal) continue;
+    if ((q.type === 'gun' || q.type === 'rotator') && time - (state.hp[q.id]?.at ?? -100) < restQuiet) continue;
     if (q.type === 'gun') {
       if (!b.turret || (held.gun[b.turret] ?? 0) > 0 || (now.guns[b.turret] ?? 0) < 2) continue;
     } else if (q.type === 'rotator') {
@@ -201,6 +221,7 @@ function pickRests(kit, live, busy, now, cash) {
       if (held.radar > 0) continue;
     }
     state.rest[q.id] = { ch: REST[q.type], since: time, fresh: false, healed: false };
+    owed += q.heal;
     countRest(held, q.id);
     state.tally['rested ' + q.type] = (state.tally['rested ' + q.type] ?? 0) + 1;
     const wake = t + Math.ceil(q.busy * 60) + 1;
