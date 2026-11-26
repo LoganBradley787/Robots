@@ -41,6 +41,19 @@
 // Every part it keeps that is hurt is mended once every `mendEvery` s from what is over its reserve (it healed only what
 // it made, its cover, guns, rotators, radar and propellers).
 //
+// The busy rule (2026-11-22): a part in use (a gun firing, a propeller or thruster pushing, a rotator turning, a radar
+// on) cannot be healed, nor for 1 s after. Plates, frames, batteries, reactors and the core heal any time, as before.
+// For the rest it rests what it can spare: it writes the part's channel to 0 by id after the pilot's writes (this
+// script runs second on every core, so its `set()` wins), heals it once it has been idle 1 s, and lets go once it is
+// full, its heal ended, or after `restMax` s. What it may spare, the most hurt first, only while the tank can pay at
+// least half the heal: propellers while their lift left over its weight stays over `restLift`, at most `restProps` and
+// half of them a side; one thruster a side; one gun a turret while another of its guns shoots, and one rotator while
+// another turret has guns, each only once nothing has hit it for `restQuiet` s; the radar only under `restRadar`. A
+// part it makes (at 1 percent) is held off from the tick it lands until it is healed: in use at once, it could never be
+// healed and died to the next shell (a keep on the ground made its radar back 11 times in 45 s, and sold itself into a
+// wreck for it, rw against r seed 1).
+// The pilot is not told: it flies and aims on what is left, as it does when a part is shot away.
+//
 // For the any-number-of-jobs engine and the welder (2026-11-18): it counts every order against the 16 a tick, refused
 // ones too, keeping 4 for sales, pays builds and heals from what the tank holds now (it built on sales not yet landed),
 // stops each sale loop at the first refusal (the rest of a `spare()` list holds together only sold whole and in order),
