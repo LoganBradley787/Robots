@@ -46,7 +46,7 @@ const region = param('region', 12, { min: 1, max: 60 }); // cells along the hull
 const bayQuiet = param('bayQuiet', 8, { min: 0, max: 60 }); // s a bay's region must be calm: a volley comes about every 11 s (a bay takes about 1 s to make, 30 before 2026-11-02)
 const bayDense = param('bayDense', 70, { min: 0, max: 300 }); // dense batteries it keeps against the keep: bays do not get these
 const spar = param('spar', 20, { min: 0, max: 170 }); // cells from the core where the spar is kept longest
-const bayMend = param('bayMend', 0.8, { min: 0, max: 1 }); // share of health under which a standing bay is healed: bays are what fires, and what stops ghosts short of the keep
+const bayMend = param('bayMend', 0, { min: 0, max: 1 }); // share of health under which a standing bay is healed: bays are what fires, and what stops ghosts short of the keep
 const plateAt = param('plateAt', 0.75, { min: 0, max: 1 }); // share of health under which a plate of the keep is healed: a whole plate stops many blasts, one at 1 percent stops one
 const routeMax = param('routeMax', 12, { min: 0, max: 200 }); // juice it pays on a route to reach a bay
 const minDense = param('minDense', 40, { min: 0, max: 300 }); // dense batteries it keeps
@@ -68,6 +68,24 @@ const linkTip = param('linkTip', 20, { min: 0, max: 170 }); // columns that hang
 // block it had just made for the next ones there, and a part it sold is never wanted back; a keep breach ended with 9 of
 // its 22 parts gone for good
 const keepMade = param('keepMade', 20, { min: 0, max: 600 });
+const remake = param('remake', 1, { min: 0, max: 1 }); // 0: it never makes a lost bay again
+// A part in use cannot be healed, or for a second after (the busy rule, 2026-11-22). A bay is always in use: it is
+// making a ghost or holding one, so it is never healed again. What it can still mend it mends all over the hull
+// (`care`), and what is in use but has others doing its job it switches off for a little over a second, heals and
+// switches back on (`rest`): a lift propeller while the rest hold it up with `restLift` to spare, a side booster or a
+// radar while `restPeers` others of its group still work.
+const care = param('care', 1, { min: 0, max: 1 }); // 1: it mends what is hurt all over the hull, and sells for it
+const careEvery = param('careEvery', 30, { min: 1, max: 600 }); // ticks between looks over the whole hull for what to mend
+const careAt = param('careAt', 0.8, { min: 0, max: 1 }); // share of health under which a part is mended
+const careSell = param('careSell', 12, { min: 0, max: 300 }); // juice a minute it may sell for mending
+const rest = param('rest', 1, { min: 0, max: 1 }); // 1: a hurt part in use with others to do its job is switched off and healed
+const restAt = param('restAt', 0.6, { min: 0, max: 1 }); // share of health under which a part in use is rested to be healed
+const restLift = param('restLift', 1.25, { min: 1, max: 3 }); // times its weight held level it keeps with propellers at rest
+const restMax = param('restMax', 6, { min: 0, max: 64 }); // parts at rest at once
+const restStrip = param('restStrip', 2, { min: 1, max: 64 }); // of them in one lift strip
+const restPeers = param('restPeers', 2, { min: 1, max: 64 }); // others of its group that must still work
+const restFor = param('restFor', 3, { min: 1.2, max: 30 }); // s at rest before it gives up on a part
+
 const bayWeight = param('bayWeight', 10, { min: 0, max: 600 }); // s under its own weight before its bays are sold for weight too
 
 const cellOf = (id) => {
@@ -99,6 +117,10 @@ function setup() {
   state.lookAt = -1000; // frame of the last look
   state.n = parts.length; // parts it had then
   state.busy = false; // it had jobs under way or gave orders at the last look
+  state.rest = {}; // part at rest: { at, ch, healed } (when it was switched off, the input, when the heal went in)
+  state.restNo = {}; // part: when it last gave up resting it
+  state.careAt = -1000; // frame of the last look over the whole hull
+  state.spent = []; // what it sold for mending: [time, juice]
 }
 
 /** Cells from the core toward the bow. */
@@ -475,7 +497,7 @@ function wants(gone, h, l) {
   const bays = gone.filter((p) => p.type === 'fabbay' && time - (state.heat[regionOf(colOf(p.type, p.x))] ?? -1000) > bayQuiet).sort((a, b) => fore(a.x) - fore(b.x));
   // Once it has sold a bay, the only money for one is the next bay: it sold 80s to pay 50s, six in a row, and walked its
   // bays down the hull.
-  for (const p of h.dense.length > bayDense && !state.baySold ? bays : []) {
+  for (const p of remake > 0 && h.dense.length > bayDense && !state.baySold ? bays : []) {
     // A bay being made is on its way: the next one is wanted (one at a time with the old one job, 2026-11-18).
     if (h.busy.has(p.id)) continue;
     const path = route(p, gone);
@@ -504,9 +526,9 @@ function wants(gone, h, l) {
  * Never a part in use (`busy`: a bay making, a propeller pushing, within the last second): heal() refuses it, and the
  * next look lists it again.
  */
-function mend(free, spare, h, bays0) {
+function mend(free, spare, h, bays0, mine) {
   let left = free;
-  const list = own({ near: self.pos, most: 80 }) ?? [];
+  const list = mine ?? own({ near: self.pos, most: 80 }) ?? [];
   const hurt = list.filter((p) => p.health < 0.95 * p.maxHealth && !h.busy.has(p.id) && !(p.busy > 0)).sort((a, b) => b.maxHealth / Math.max(1, b.juice) - a.maxHealth / Math.max(1, a.juice));
   let money = spare;
   for (const p of hurt) {
@@ -520,12 +542,144 @@ function mend(free, spare, h, bays0) {
     }
   }
   if (left > 0 && money > 2) {
-    const bays = bays0 ?? own({ of: 'fabbay' }) ?? [];
+    const bays = bays0 ?? (mine ? mine.filter((q) => q.type === 'fabbay') : own({ of: 'fabbay' })) ?? [];
     for (const p of bays.filter((q) => q.health < bayHeal * q.maxHealth && calm(colOf(q.type, cellOf(q.id).x)) && !h.busy.has(q.id) && !(q.busy > 0))) {
       if (left <= 0) break;
       if (heal(p.id, bayHeal).ok) left--;
     }
   }
+}
+
+/** A held ghost's part (tags `ga0` and on): not the hull's. */
+const ghostPart = (p) => p.tags !== undefined && p.tags.length > 0 && /^g.\d/.test(p.tags[0]);
+
+/**
+ * Mends what is hurt and not in use, all over the hull: the core, reactors (one at 3 health goes off at the first
+ * blast), the keep, what lifts and moves it and its eyes, then the rest, most hurt first. Plates are `plates` and bays
+ * are never healable. Frames and batteries cost almost nothing to heal (half a juice a frame from nothing) and every
+ * part in a blast's way halves it: a frame kept whole is one that is still there for the next one. What the tank
+ * cannot pay it sells for, up to `careSell` juice a minute. Returns what is left and what it wants sold.
+ */
+function tend(mine, h, l, going, money, free, need, room) {
+  const byId = new Map(parts.map((p) => [p.id, p]));
+  const rank = (q) => {
+    if (q.type === 'core') return 0;
+    if (q.type === 'reactor') return 1;
+    const c = cellOf(q.id);
+    if (Math.max(Math.abs(c.x - state.c.x), Math.abs(c.y - state.c.y)) <= keepR) return 2;
+    if (q.type === 'propeller' || q.type === 'booster' || q.type === 'radar' || q.type === 'radio') return 3;
+    return 4;
+  };
+  const hurt = mine.filter((q) => {
+    if (q.health <= 0 || q.health >= careAt * q.maxHealth || q.busy > 0 || q.type === 'armorplate' || q.type === 'fabbay') return false;
+    if (h.busy.has(q.id) || going.has(q.id) || state.sold[q.id] || state.rest[q.id]) return false;
+    const p = byId.get(q.id);
+    return p !== undefined && !ghostPart(p);
+  });
+  hurt.sort((a, b) => rank(a) - rank(b) || a.health / a.maxHealth - b.health / b.maxHealth);
+  let want = 0;
+  for (const q of hurt) {
+    if (free <= 0) break;
+    if (money < Math.max(0.05, q.heal)) {
+      // Sold for only while nothing else is wanted: what it makes comes first.
+      if (need > 0) break;
+      if (room.left < q.heal) break;
+      room.left -= q.heal;
+      want += q.heal;
+      continue;
+    }
+    // A refused order counts against the tick's 16 too.
+    free--;
+    if (heal(q.id, 1).ok) money -= q.heal;
+  }
+  return { money, free, need: want };
+}
+
+/**
+ * Parts at rest: kept switched off (`set` to 0 on every look; a sleeping script's orders hold), healed once the
+ * engine says they can be (`busy` 0), and let go when whole, a moment after the heal went in, or after `restFor` s.
+ * On a look over the whole hull (`mine`) it picks more: hurt under `restAt`, in use, with an input that switches it
+ * off (`throttle`, `on`), and others to do its job: a lift strip's propeller while it still holds `restLift` times its
+ * weight level, at most `restStrip` of a strip, else while `restPeers` others of its group (its first tag, or its
+ * type) still work. Never while it would fall. Returns the orders left.
+ */
+function rested(mine, h, money, free, need, room) {
+  let want = 0;
+  if (rest <= 0) return { free, money, need: want };
+  let ids = Object.keys(state.rest);
+  if (mine) {
+    const byId = new Map(parts.map((p) => [p.id, p]));
+    const atRest = new Set(ids);
+    const groupOf = (p) => (p.tags.length > 0 ? p.tags[0] : p.type);
+    const work = {};
+    for (const p of parts) {
+      if (ghostPart(p) || atRest.has(p.id)) continue;
+      const g = groupOf(p);
+      work[g] = (work[g] ?? 0) + 1;
+    }
+    const strip = {};
+    for (const id of ids) {
+      const p = byId.get(id);
+      if (p && lifter(p)) strip[p.tags[0]] = (strip[p.tags[0]] ?? 0) + 1;
+    }
+    // Only as many as the tank, and what it may sell for mending, can heal once they may be.
+    let left = money + (need > 0 ? 0 : room.left);
+    const hurt = mine.filter((q) => q.busy > 0 && q.health > 0 && q.health < restAt * q.maxHealth && !atRest.has(q.id) && !h.busy.has(q.id) && !(time - (state.restNo[q.id] ?? -1000) < 10));
+    hurt.sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
+    for (const q of hurt) {
+      if (atRest.size >= restMax || left < q.heal) break;
+      const p = byId.get(q.id);
+      if (!p || ghostPart(p) || !p.spec || !p.spec.in) continue;
+      const ch = p.spec.in.throttle !== undefined ? 'throttle' : p.spec.in.on !== undefined ? 'on' : null;
+      if (ch === null) continue;
+      const g = groupOf(p);
+      if (lifter(p)) {
+        if ((strip[g] ?? 0) >= restStrip) continue;
+        const without = new Set([...atRest, q.id]);
+        if (liftNow(without).times < restLift) continue;
+        strip[g] = (strip[g] ?? 0) + 1;
+      } else if ((work[g] ?? 0) - 1 < restPeers) continue;
+      work[g] = (work[g] ?? 0) - 1;
+      atRest.add(q.id);
+      state.rest[q.id] = { at: time, ch, healed: -1 };
+      left -= q.heal;
+    }
+    ids = [...atRest];
+  }
+  if (ids.length === 0) return { free, money, need: want };
+  const info = new Map((mine ? mine.filter((q) => state.rest[q.id]) : own({ of: ids }) ?? []).map((q) => [q.id, q]));
+  for (const id of ids) {
+    const r = state.rest[id];
+    const q = info.get(id);
+    if (!q || q.health <= 0) {
+      delete state.rest[id];
+      continue;
+    }
+    const whole = q.health >= 0.98 * q.maxHealth;
+    if (whole || (r.healed >= 0 && time - r.healed > 0.3) || time - r.at > restFor) {
+      if (!whole) state.restNo[id] = time;
+      delete state.rest[id];
+      continue;
+    }
+    set(id, r.ch, 0);
+    // Paid from what the tank holds now: an order it cannot pay is refused, and counts against the tick's 16.
+    if (r.healed < 0 && !(q.busy > 0) && free > 0) {
+      if (money < q.heal) {
+        // Sold for, as `tend` sells, while nothing else is wanted.
+        if (need === 0 && room.left >= q.heal) {
+          room.left -= q.heal;
+          want += q.heal;
+        }
+        continue;
+      }
+      free--;
+      if (heal(id, 1).ok) {
+        r.healed = time;
+        money -= q.heal;
+      }
+    }
+  }
+  return { free, money, need: want };
 }
 
 function think() {
@@ -555,9 +709,12 @@ function think() {
   const heavy = (id) => (id.startsWith('armorplate') && dead(cellOf(id))) || id.startsWith('reactor');
   const wish = wants(gone, h, l).filter((w) => !h.busy.has(w.id) && !(time - (state.blocked[w.id] ?? -1000) < blockWait) && !(l.times < safe && heavy(w.id)));
   // The plates of the keep, once what is lost there is back.
+  // The whole hull as `own` reads it, every `careEvery` ticks: what to mend and what to rest (one read for all).
+  const mine = care > 0 || rest > 0 ? (frame - state.careAt >= careEvery ? own({}) : null) : null;
+  if (mine) state.careAt = frame;
   const plates = [];
   if (!wish.some((w) => w.why === 'keep')) {
-    for (const p of own({ of: 'armorplate' }) ?? []) {
+    for (const p of mine ? mine.filter((q) => q.type === 'armorplate') : own({ of: 'armorplate' }) ?? []) {
       if (p.health <= 0) holes.push(cellOf(p.id));
       else if (p.health < plateAt * p.maxHealth && !h.busy.has(p.id) && !(p.busy > 0)) plates.push(p);
     }
@@ -568,7 +725,7 @@ function think() {
   const mend2 = [];
   let bayList = null;
   if (bayMend > 0 && !wish.some((w) => w.why === 'keep') && h.dense.length > bayDense) {
-    bayList = own({ of: 'fabbay' }) ?? [];
+    bayList = (mine ? mine.filter((q) => q.type === 'fabbay') : own({ of: 'fabbay' })) ?? [];
     for (const p of bayList) if (p.health < bayMend * p.maxHealth && !h.busy.has(p.id) && !(p.busy > 0)) mend2.push(p);
     mend2.sort((a, b) => fore(cellOf(a.id).x) - fore(cellOf(b.id).x));
   }
@@ -645,6 +802,22 @@ function think() {
       h.busy.add(p.id);
     }
   }
+  // What else is hurt and can be healed now, and what is in use and can be spared a second to be healed.
+  // What it may still sell for mending this minute (`careSell`), shared by both.
+  state.spent = state.spent.filter((s) => time - s[0] < 60);
+  const room = { left: careSell - state.spent.reduce((n, s) => n + s[1], 0) };
+  const cared = mine && care > 0 ? tend(mine, h, l, going, money, free, need, room) : { money, free, need: 0 };
+  money = cared.money;
+  free = cared.free;
+  const after = rested(mine, h, money, free, need, room);
+  free = after.free;
+  money = after.money;
+  const mending = cared.need + after.need;
+  if (mending > 0) {
+    state.spent.push([time, mending]);
+    need += mending;
+    if (why === '') why = 'mending';
+  }
   const short = need + float - money;
   // Under its own weight: what lifts it most, sold whatever the tank holds (`lighten`).
   if (l.times < 1) state.under ??= time;
@@ -674,7 +847,7 @@ function think() {
     }
     if (n > 0) log(`sell ${n} for ${light.length > 0 ? 'weight' : why || 'the float'}: lift ${l.times.toFixed(2)}, need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
   } else if (need === 0 && free > 0 && money > float) {
-    mend(free, money - float, h, bayList);
+    mend(free, money - float, h, bayList, mine);
   }
   state.busy = work.jobs.length > 0 || free < work.free;
   const list = Object.keys(made).map((k) => `${k} ${made[k]}`).join(', ');
@@ -687,10 +860,12 @@ function tick() {
     return;
   }
   // Quiet, a wake costs a look only if it lost a part (or `every` ticks have gone, for heals).
-  if (state.busy || parts.length !== state.n || frame - state.lookAt >= every) {
+  // Parts at rest are switched off again on every look: a wake that did not look would let them go.
+  const resting = Object.keys(state.rest).length > 0;
+  if (state.busy || resting || parts.length !== state.n || frame - state.lookAt >= every) {
     state.lookAt = frame;
     think();
     state.n = parts.length;
   }
-  sleep((state.busy ? fast : idle) - 1);
+  sleep((state.busy || Object.keys(state.rest).length > 0 ? fast : idle) - 1);
 }
