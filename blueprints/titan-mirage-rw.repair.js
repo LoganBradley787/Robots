@@ -15,10 +15,13 @@
 // 3. The link: the columns of the hull with the fewest rows still joined. Cut near the keep, it loses all it would pay with.
 // 4. Reactors, the cells round them first, in a calm region: a made part comes at 1 percent, and a reactor at 3 health
 //    goes off at the first blast, in the keep.
-// 5. Bays: heals those standing, nearest the core first, and makes lost ones, with a route of parts to reach one that
-//    hangs in the air, if that route is worth it. Bays are what fires, and ghosts stop at them short of the keep.
+// 5. Bays: none made again (`remake` 0, 2026-11-26), and none healed: a bay is always in use (making a ghost or
+//    holding one), and a part in use cannot be healed (the busy rule, 2026-11-22). With `remake` 1 it makes lost ones,
+//    with a route of parts to reach one that hangs in the air, if that route is worth it.
 // 6. More lift, when it could do better.
 // 7. The eyes and the side boosters, and what the helm needs to hold its place.
+// Then mending (`care`, `rest`): what is hurt all over the hull and can be healed now, sold for within `careSell` juice a
+// minute, and hurt parts in use that others can stand in for, switched off a little over a second to be healed.
 // What it cannot pay for it sells for, from `sell()`, and only for a want (a `float` ahead of need is off): for a want, the
 // batteries in the stern block first, then batteries that hold nothing up, then bottom row propellers while it has lift
 // to spare, then plates and bays far from the core for a want it cannot do without, then the hull's far end a column
@@ -68,7 +71,10 @@ const linkTip = param('linkTip', 20, { min: 0, max: 170 }); // columns that hang
 // block it had just made for the next ones there, and a part it sold is never wanted back; a keep breach ended with 9 of
 // its 22 parts gone for good
 const keepMade = param('keepMade', 20, { min: 0, max: 600 });
-const remake = param('remake', 1, { min: 0, max: 1 }); // 0: it never makes a lost bay again
+// A lost bay is not made again (2026-11-26): made at 1 percent and never healable (a bay is always in use), it went at
+// the next volley. Against its twin from the right seat it sold 150 parts for 8 bays at 103 s, lost them all, and its
+// keep was breached at 148 s; with none made it wins there.
+const remake = param('remake', 0, { min: 0, max: 1 }); // 1: it makes lost bays again, with a route of parts to one out of reach
 // A part in use cannot be healed, or for a second after (the busy rule, 2026-11-22). A bay is always in use: it is
 // making a ghost or holding one, so it is never healed again. What it can still mend it mends all over the hull
 // (`care`), and what is in use but has others doing its job it switches off for a little over a second, heals and
