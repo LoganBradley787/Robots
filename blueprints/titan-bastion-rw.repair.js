@@ -103,7 +103,7 @@ function setup() {
   state.sold = {}; // what it gave up: not fire
   state.due = {}; // what a scrap under way will bring
   state.heat = {}; // region: when it last lost a part there
-  state.live = null; // the ids standing at the last look
+  state.walk = null; // what stood at the last look (`standing`)
   state.blocked = {}; // part: when it last could not be made there
   state.held = {}; // part: when `spare` last turned it down (it holds something else on)
   state.bayJuice = []; // { t, juice }: what went to dart bays, for `bayBudget`
@@ -360,33 +360,83 @@ function offers(short, hard, busy, live, at, most) {
   return out;
 }
 
-function think() {
-  // What stands now, and what went since the last look that it did not sell: fire, by region.
-  const live = new Set();
-  const at = new Set();
+// What stands, kept from look to look instead of a set of ids and one of cells made each look (a walk over 2200 parts
+// that was a quarter of a look): a record per part id, found by the part's object (a part keeps its object while it is
+// unchanged), and one per cell, each with `on`, the walk it last stood at.
+const OBJS = new Map(); // part object: its id's record
+const IDS = new Map(); // id: { id, on, cell }
+const FILLED = new Map(); // cell: { on }, for the parts whose own cell it is
+let WALK = 0;
+function recordOf(p) {
+  let r = IDS.get(p.id);
+  if (r === undefined) {
+    const c = cellOf(p.id);
+    const k = key(c.x, c.y);
+    let cell = FILLED.get(k);
+    if (cell === undefined) {
+      cell = { on: -1 };
+      FILLED.set(k, cell);
+    }
+    r = { id: p.id, on: -1, cell };
+    IDS.set(p.id, r);
+  }
+  OBJS.set(p, r);
+  return r;
+}
+
+/**
+ * What stands now: `{ parts, recs, eyes, power, lasers, corePart, pods }`, the records in parts order. Walked again only
+ * when parts is not the very list of the last walk, part for part: a look with nothing lost or landed reads the last.
+ */
+function standing() {
+  const last = state.walk;
+  if (last) {
+    let same = last.parts.length === parts.length;
+    for (let i = 0; same && i < parts.length; i++) if (parts[i] !== last.parts[i]) same = false;
+    if (same) return last;
+  }
+  WALK++;
+  const recs = [];
   let eyes = 0;
   let power = 0;
   let lasers = 0;
   let corePart = null;
   const pods = new Set();
   for (const p of parts) {
-    live.add(p.id);
-    const c = cellOf(p.id);
-    at.add(key(c.x, c.y));
+    let r = OBJS.get(p);
+    if (r === undefined) r = recordOf(p);
+    r.on = WALK;
+    r.cell.on = WALK;
+    recs.push(r);
     if (p.type === 'radar') eyes++;
     else if (p.type === 'reactor') power++;
     else if (p.type === 'laser') lasers++;
     else if (p.type === 'core' && p.id === state.core) corePart = p;
     else if (isPod(p)) pods.add(p.id);
   }
-  if (state.live) {
-    for (const id of state.live) {
-      if (live.has(id) || state.sold[id]) continue;
-      const b = BP.get(id);
+  return { parts, recs, eyes, power, lasers, corePart, pods };
+}
+
+function think() {
+  // What stands now, and what went since the last look that it did not sell: fire, by region.
+  const last = state.walk;
+  const now = standing();
+  const { eyes, power, lasers, corePart, pods } = now;
+  // The ids standing (`live.has`) and the cells they fill (`at`), less what a sale this look takes out of `at`.
+  const live = { has: (id) => IDS.get(id)?.on === WALK };
+  const cut = new Set();
+  const at = {
+    has: (k) => FILLED.get(k)?.on === WALK && !cut.has(k),
+    delete: (k) => cut.add(k),
+  };
+  if (last && now !== last) {
+    for (const r of last.recs) {
+      if (r.on === WALK || state.sold[r.id]) continue;
+      const b = BP.get(r.id);
       if (b) state.heat[regionOf(b.x, b.y)] = time;
     }
   }
-  state.live = live;
+  state.walk = now;
   // Only the lost parts it touches: the whole list, a thousand parts deep in a long fight, was most of a look's time.
   const rim = new Map();
   for (const p of lost({ touching: true }) ?? []) if (!state.sold[p.id]) rim.set(p.id, p);
