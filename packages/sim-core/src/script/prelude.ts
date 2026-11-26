@@ -320,10 +320,10 @@ export const PRELUDE = String.raw`
     widths = nw;
     for (var g = G - 1; g >= 0; g--) {
       copyWithin(objs, gaps[g][0], gaps[g][1]);
-      copyWithin(poses, gaps[g][0], gaps[g][1]);
+      if (poses !== null) copyWithin(poses, gaps[g][0], gaps[g][1]);
     }
     objs.length = oldN - gone;
-    poses.length = oldN - gone;
+    if (poses !== null) poses.length = oldN - gone;
     for (var c = 0; c < shapes.length; c++) {
       var sh = shapes[c];
       var srows = sh.rows;
@@ -345,8 +345,25 @@ export const PRELUDE = String.raw`
   function refillLists() {
     var n = rows.length;
     objs = parse(nulls);
-    poses = parse(nulls);
     widths = new Int32Array(n);
+    plainObjs = false;
+    if (lazyPoses) {
+      // Places and values are read when asked (readX, readV), so there are no pos list and no shapes to fill: only the
+      // part objects in order and where each row's numbers start.
+      shapes = [];
+      var at = BASE;
+      for (var i = 0; i < n; i++) {
+        var r = rows[i];
+        objs[i] = r.o;
+        r.at = at;
+        r.gen = gen;
+        var w = r.w;
+        widths[i] = w;
+        at += w;
+      }
+      return;
+    }
+    poses = parse(nulls);
     // Each shape in the rows gets its place in the list and its count.
     mark++;
     var kinds = 0;
@@ -368,7 +385,7 @@ export const PRELUDE = String.raw`
       poses[i] = r.pos;
       r.at = BASE + at;
       r.gen = gen;
-      var w = 3 + r.inN.length + r.outN.length;
+      var w = r.w;
       widths[i] = w;
       var s = r.shape;
       if (s !== null) {
@@ -384,7 +401,6 @@ export const PRELUDE = String.raw`
       }
       at += w;
     }
-    plainObjs = false;
   }
   // One shape per different list of names: its rows while the layout stands, and the refill of their values, made once
   // for each shape: the names are written into the code, so QuickJS sets each value by its name directly instead of
@@ -603,9 +619,10 @@ export const PRELUDE = String.raw`
     for (var j = from; j < to; j++) drop(rows[j]);
   }
   /** After parts only went (a patch that closes up in place): each row's numbers start where the shorter list puts them. */
-  function placeRows() {
-    var at = 0;
-    for (var i = 0; i < rows.length; i++) {
+  function placeRows(from) {
+    // Rows before the first gap are where they were (the lists were current, so every row was placed).
+    var at = from > 0 ? rows[from - 1].at - BASE + widths[from - 1] : 0;
+    for (var i = from; i < rows.length; i++) {
       var r = rows[i];
       r.at = BASE + at;
       r.gen = gen;
@@ -616,7 +633,7 @@ export const PRELUDE = String.raw`
   function makeRow(l) {
     var inO = parse(zeros(l[4]));
     var outO = parse(zeros(l[5]));
-    var r = { pos: null, type: l[1], tags: freeze(l[2]), inN: l[4], inO: inO, outN: l[5], outO: outO, o: null, shape: lazyPoses ? null : shapeOf(l[4], l[5]), at: 0, gen: -1, sx: 0, sy: 0, sa: 0, ox: 0, oxAt: -1, oy: 0, oyAt: -1, oa: 0, oaAt: -1, sv: null, ov: null, ovAt: null };
+    var r = { pos: null, type: l[1], tags: freeze(l[2]), inN: l[4], inO: inO, outN: l[5], outO: outO, o: null, shape: lazyPoses ? null : shapeOf(l[4], l[5]), at: 0, w: 3 + l[4].length + l[5].length, gen: -1, sx: 0, sy: 0, sa: 0, ox: 0, oxAt: -1, oy: 0, oyAt: -1, oa: 0, oaAt: -1, sv: null, ov: null, ovAt: null };
     if (lazyPoses) {
       if (l[4].length > 0) lazyValues(r, inO, l[4], 0);
       if (l[5].length > 0) lazyValues(r, outO, l[5], l[4].length);
@@ -724,8 +741,11 @@ export const PRELUDE = String.raw`
       nulls = nullsFor(n);
       // Kept rows stay current (gen unchanged), at the places the shorter list gives them; without the lists they wait
       // for the refill, as every row does after the other kinds of change.
-      if (objs !== null) placeRows();
-      else gen++;
+      if (objs !== null) {
+        var first = rows.length;
+        for (var i = 0; i < ops.length; i++) if (ops[i][0] < first) first = ops[i][0];
+        placeRows(first);
+      } else gen++;
       return;
     }
     objs = null;
