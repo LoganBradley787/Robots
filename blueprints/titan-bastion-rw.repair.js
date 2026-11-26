@@ -293,10 +293,12 @@ function wants(rim, live, eyes, power, lasers) {
  */
 function offers(short, hard, busy, live, at, most) {
   const out = [];
+  const offered = new Set(); // the ids in `out`
   let got = 0;
   const ok = (id) => live.has(id) && !busy.has(id) && !state.sold[id] && !(time - (state.held[id] ?? -1000) < heldFor);
   const take = (id, gives) => {
     out.push({ id, gives });
+    offered.add(id);
     got += gives;
   };
   for (const id of LOOSE) {
@@ -339,7 +341,7 @@ function offers(short, hard, busy, live, at, most) {
       if (out.length >= most) break;
       const b = BP.get(id);
       if (b.type !== 'armorplate' || fromCore(b.x, b.y) <= coverR) break;
-      if (ok(id) && !out.some((s) => s.id === id)) take(id, 5);
+      if (ok(id) && !offered.has(id)) take(id, 5);
     }
     return out;
   }
@@ -349,13 +351,13 @@ function offers(short, hard, busy, live, at, most) {
   // the furthest from the core first. Its core with nothing over it is a core lost to the next dart.
   for (const id of CHEST) {
     if (out.length >= most || reactors <= minReactors) break;
-    if (!ok(id) || out.some((s) => s.id === id)) continue;
+    if (!ok(id) || offered.has(id)) continue;
     take(id, 150);
     reactors--;
   }
   for (const id of LAST) {
     if (out.length >= most) break;
-    if (ok(id) && !out.some((s) => s.id === id)) take(id, worth(BP.get(id).type) * 0.5);
+    if (ok(id) && !offered.has(id)) take(id, worth(BP.get(id).type) * 0.5);
   }
   return out;
 }
