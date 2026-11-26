@@ -631,8 +631,10 @@ export const PRELUDE = String.raw`
   }
   /** One part from its layout entry: [id, type, tags, mass, in names, out names], then (M16) rot and on when it has them, and its center [x, y] when it is not 0, 0. */
   function makeRow(l) {
-    var inO = parse(zeros(l[4]));
-    var outO = parse(zeros(l[5]));
+    // Without lazyPoses, parse makes each with its keys in order, ready to be filled; with it, each key is a getter put
+    // on an empty object in that order (lazyValues), the same keys with the same attributes.
+    var inO = lazyPoses ? {} : parse(zeros(l[4]));
+    var outO = lazyPoses ? {} : parse(zeros(l[5]));
     var r = { pos: null, type: l[1], tags: freeze(l[2]), inN: l[4], inO: inO, outN: l[5], outO: outO, o: null, shape: lazyPoses ? null : shapeOf(l[4], l[5]), at: 0, w: 3 + l[4].length + l[5].length, gen: -1, sx: 0, sy: 0, sa: 0, ox: 0, oxAt: -1, oy: 0, oyAt: -1, oa: 0, oaAt: -1, sv: null, ov: null, ovAt: null };
     if (lazyPoses) {
       if (l[4].length > 0) lazyValues(r, inO, l[4], 0);
@@ -661,20 +663,27 @@ export const PRELUDE = String.raw`
       o = sp === undefined
         ? { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, rot: l[6], on: l[7], center: mid }
         : { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, rot: l[6], on: l[7], center: mid, spec: sp };
-      defineProperty(o, 'rot', lock);
-      defineProperty(o, 'on', lock);
-      defineProperty(o, 'center', lock);
+      if (!lazyPoses) {
+        defineProperty(o, 'rot', lock);
+        defineProperty(o, 'on', lock);
+        defineProperty(o, 'center', lock);
+      }
     } else {
       o = sp === undefined
         ? { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO }
         : { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, spec: sp };
     }
     if (angle !== null) defineProperty(o, 'angle', angle);
-    if (sp !== undefined) defineProperty(o, 'spec', lock);
     // Only the numbers change from tick to tick: nothing can be replaced, added, or deleted, so the refill always
-    // reaches what the script sees and a script's own writes last one tick at most.
-    for (var j = 0; j < fixed.length; j++) defineProperty(o, fixed[j], lock);
-    seal(o);
+    // reaches what the script sees and a script's own writes last one tick at most. With lazyPoses every field is
+    // locked (angle is a getter there), which is what freeze does in one call: each data field read-only and every
+    // field fixed, the object closed. Without, angle stays writable for the refill.
+    if (lazyPoses) freeze(o);
+    else {
+      if (sp !== undefined) defineProperty(o, 'spec', lock);
+      for (var j = 0; j < fixed.length; j++) defineProperty(o, fixed[j], lock);
+      seal(o);
+    }
     seal(pos);
     seal(inO);
     seal(outO);
