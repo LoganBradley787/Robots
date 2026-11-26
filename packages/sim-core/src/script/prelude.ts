@@ -480,6 +480,13 @@ export const PRELUDE = String.raw`
     var list = parse(nullsFor(n));
     var k = 2;
     var v;
+    if (ok) {
+      // Every number finite (the usual case): straight into the literals, in the same order.
+      for (var i = 0; i < n; i++, k += 13) {
+        list[i] = { id: f[k], side: SIDES[f[k + 1]], core: f[k + 2] === 1, pos: { x: f[k + 3], y: f[k + 4] }, vel: { x: f[k + 5], y: f[k + 6] }, center: { x: f[k + 7], y: f[k + 8] }, mass: f[k + 9], parts: f[k + 10], distance: f[k + 11], by: copyOf(contactBy[f[k + 12]]) };
+      }
+      return list;
+    }
     for (var i = 0; i < n; i++) {
       v = f[k++]; var id = ok || v - v === 0 ? v : null;
       var side = SIDES[f[k++]];
