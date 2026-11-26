@@ -96,9 +96,17 @@ const restSide = param('restSide', 0, { min: 0, max: 1 }); // 1: side boosters t
 
 const bayWeight = param('bayWeight', 10, { min: 0, max: 600 }); // s under its own weight before its bays are sold for weight too
 
+// A part's cell from its id, read once an id: a look asks it of most of its parts, often more than once. The same
+// object every time: never written to.
+const CELLS = new Map();
 const cellOf = (id) => {
-  const m = id.match(/@(-?\d+),(-?\d+)/);
-  return { x: Number(m[1]), y: Number(m[2]) };
+  let c = CELLS.get(id);
+  if (c === undefined) {
+    const m = id.match(/@(-?\d+),(-?\d+)/);
+    c = { x: Number(m[1]), y: Number(m[2]) };
+    CELLS.set(id, c);
+  }
+  return c;
 };
 const key = (x, y) => x * 4096 + y;
 /** One of the lift strips (`l0` to `l7`): not a copy a bay holds. */
@@ -203,10 +211,10 @@ function hull() {
   for (const p of parts) {
     if (p.tags.length > 0 && /^g.\d/.test(p.tags[0])) continue;
     const c = cellOf(p.id);
-    c.x = colOf(p.type, c.x);
-    at.add(key(c.x, c.y));
-    if (fore(c.x) > end) end = fore(c.x);
-    if (p.type === 'propeller') props.add(key(c.x, c.y));
+    const x = colOf(p.type, c.x);
+    at.add(key(x, c.y));
+    if (fore(x) > end) end = fore(x);
+    if (p.type === 'propeller') props.add(key(x, c.y));
     if (p.type === 'densebattery') dense.push(p);
   }
   let worst = Infinity;
