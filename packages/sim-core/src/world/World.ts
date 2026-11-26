@@ -470,6 +470,8 @@ export class World {
    * (headless, or a piece that broke off) keeps its values frozen here: that is latching (`04`).
    */
   private readonly channels = new Map<number, Map<string, Map<string, number>>>();
+  /** Each robot's `ScriptServices` (`servicesFor`), kept while the robot object lives. Derived, never hashed. */
+  private readonly scriptServices = new WeakMap<Robot, ScriptServices>();
   private pendingClearDebris = false;
   /** M16: robots to remove at the start of the next tick, by id. */
   private readonly pendingRemove = new Set<number>();
@@ -2584,6 +2586,9 @@ export class World {
    */
   private flyShells(bodies: Map<BodyId, Robot>, old: Set<Shell>): void {
     const flying: Shell[] = [];
+    // One skip test for every shell (the shell it asks about is `cur`), not a closure made for each shell each tick.
+    let cur: Shell | undefined;
+    const skip = (b: BodyId, owner: string | undefined): boolean => owner === cur?.gun && bodies.get(b)?.id === cur?.robot;
     for (const sh of this.shells) {
       sh.px = sh.x;
       sh.py = sh.y;
@@ -2595,13 +2600,20 @@ export class World {
       const dx = mx / len;
       const dy = my / len;
       const back = old.has(sh) ? SHELL_SWEEP * this.dt : 0;
-      const skip = (b: BodyId, owner: string | undefined): boolean => owner === sh.gun && bodies.get(b)?.id === sh.robot;
+      cur = sh;
       const hits = this.physics.rayHits(sh.x - dx * back, sh.y - dy * back, dx, dy, len + back, skip);
-      const hit = hits.find((h) => {
-        if (h.distance >= back) return true;
+      let hit: (typeof hits)[number] | undefined;
+      for (const h of hits) {
+        if (h.distance >= back) {
+          hit = h;
+          break;
+        }
         const v = this.bodyState(h.body);
-        return -(v.vx * dx + v.vy * dy) * this.dt >= back - h.distance;
-      });
+        if (-(v.vx * dx + v.vy * dy) * this.dt >= back - h.distance) {
+          hit = h;
+          break;
+        }
+      }
       if (hit) {
         sh.x += dx * (hit.distance - back);
         sh.y += dy * (hit.distance - back);
@@ -2949,15 +2961,18 @@ export class World {
         this.applyScriptOutput(robotId, controller, runner.repeat());
         continue;
       }
-      const services: ScriptServices = { scan: (id, opts) => this.scan(robot, id, opts), scanJson: (id, opts) => this.scanJson(robot, id, opts), send: (to, json) => this.send(robot, to, json), repair: (op, text) => repairCall(this.rh(), robot, op, text) };
+      const services = this.servicesFor(robot);
       if (this.scriptProbe) this.scriptProbe(robotId, () => this.scriptInput(robot, controller.keyState()));
       let ran: ScriptTickOutput | undefined;
-      const run = (): void => {
-        ran ??= runner.tick(() => this.scriptFrame(robot, controller.keyState()), services);
-      };
-      // The host may time the call (`watchScripts`); it runs exactly once either way.
-      this.scriptWatch?.(robotId, run);
-      run();
+      const frame = (): ScriptFrame => this.scriptFrame(robot, controller.keyState());
+      if (this.scriptWatch) {
+        const run = (): void => {
+          ran ??= runner.tick(frame, services);
+        };
+        // The host may time the call (`watchScripts`); it runs exactly once either way.
+        this.scriptWatch(robotId, run);
+        run();
+      } else ran = runner.tick(frame, services);
       const out = ran as unknown as ScriptTickOutput;
       if (out.ran) {
         // Its scripts have seen the messages sent before this tick; this tick's own sends stay for next tick.
@@ -2975,6 +2990,16 @@ export class World {
       }
       this.applyScriptOutput(robotId, controller, out);
     }
+  }
+
+  /** What a robot's scripts may ask of the world, made once per robot (its closures only hold the robot). */
+  private servicesFor(robot: Robot): ScriptServices {
+    let services = this.scriptServices.get(robot);
+    if (!services) {
+      services = { scan: (id, opts) => this.scan(robot, id, opts), scanJson: (id, opts) => this.scanJson(robot, id, opts), send: (to, json) => this.send(robot, to, json), repair: (op, text) => repairCall(this.rh(), robot, op, text) };
+      this.scriptServices.set(robot, services);
+    }
+    return services;
   }
 
   /** A robot's script writes for this tick, in order, then its crashes and logs. */

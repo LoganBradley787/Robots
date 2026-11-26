@@ -1,5 +1,5 @@
 import { faceDir, rotateFace } from '../parts/faces';
-import type { Behavior, BehaviorContext } from './registry';
+import type { Behavior, BehaviorContext, PlannedAction } from './registry';
 import type { Face } from '../parts/types';
 import { cos, sin } from '../math/fdlibm';
 
@@ -19,9 +19,26 @@ export const thrust: Behavior = {
     const t = ctx.value('throttle');
     const acts = ctx.part.def.acts;
     if (t === 0 || acts === undefined) return undefined;
-    return { load: t, run: (grant) => push(ctx, acts, t * grant, swivelAngle(ctx)) };
+    return new Push(ctx, acts, t);
   },
 };
+
+/** A planned push: an object of a class, not a closure, as it is made for every thruster every tick. */
+class Push implements PlannedAction {
+  readonly load: number;
+  private readonly ctx: BehaviorContext;
+  private readonly acts: Face;
+
+  constructor(ctx: BehaviorContext, acts: Face, t: number) {
+    this.ctx = ctx;
+    this.acts = acts;
+    this.load = t;
+  }
+
+  run(grant: number): void {
+    push(this.ctx, this.acts, this.load * grant, swivelAngle(this.ctx));
+  }
+}
 
 /** Batch: how far the push is tilted this tick, in radians counterclockwise (0 for a part with no `swivel` config). */
 function swivelAngle(ctx: BehaviorContext): number {

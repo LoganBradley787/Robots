@@ -987,19 +987,29 @@ export class PhysicsWorld {
    * `only`: `skip` can be true only for colliders of this owner, and never for a whole box, so no other collider needs
    * looking at (a gun's sight is asked a thousand times a tick, and every collider its ray meets was asked after).
    */
+  /** What the cast running now skips (`castRay`): its filter is made once and reads it from here. */
+  private readonly cast: { skip: ((body: BodyId, owner: string | undefined) => boolean) | undefined; only: string | undefined; walked: Set<number> | undefined } = { skip: undefined, only: undefined, walked: undefined };
+  private castFilter: ((handle: number) => boolean | undefined) | undefined;
+
   castRay(x: number, y: number, dx: number, dy: number, length: number, skip?: (body: BodyId, owner: string | undefined) => boolean, only?: string): { body: BodyId; owner: string | undefined; distance: number } | undefined {
     const colliders = this.world.colliders;
     /** Boxes already walked: what the ray could meet in them is in `best`. */
     let walked: Set<number> | undefined;
-    const filter = (handle: number): boolean | undefined => {
+    // The filter is made once per world (`castFilter`) and reads this cast's skip, only and walked boxes from here.
+    const cast = this.cast;
+    cast.skip = skip;
+    cast.only = only;
+    cast.walked = undefined;
+    const filter = (this.castFilter ??= (handle: number): boolean | undefined => {
+      const c = this.cast;
       const box = this.boxes.get(handle);
-      if (box) return walked?.has(handle) !== true && (only !== undefined || skip?.(box.body, undefined) !== true);
-      if (!skip) return undefined;
+      if (box) return c.walked?.has(handle) !== true && (c.only !== undefined || c.skip?.(box.body, undefined) !== true);
+      if (!c.skip) return undefined;
       const owner = this.owners.get(handle);
-      if (only !== undefined && owner !== only) return true;
+      if (c.only !== undefined && owner !== c.only) return true;
       const body = this.bodyOf(handle);
-      return body === undefined || !skip(body, owner);
-    };
+      return body === undefined || !c.skip(body, owner);
+    });
     let reach = length;
     let best: { body: BodyId; owner: string | undefined; distance: number } | undefined;
     for (;;) {
@@ -1017,7 +1027,7 @@ export class PhysicsWorld {
       }
       // The first cell of the box that counts. When it is deeper than the box's face, something else may come first.
       const cell = this.firstCell(box, x, y, dx, dy, reach, skip);
-      (walked ??= new Set()).add(handle);
+      (walked ??= cast.walked = new Set()).add(handle);
       if (!cell) continue;
       best = { body: box.body, owner: cell.owner, distance: cell.distance };
       if (cell.distance <= distance + CELL_SLACK) return best;
