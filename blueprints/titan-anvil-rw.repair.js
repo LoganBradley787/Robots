@@ -412,7 +412,10 @@ function offers(short, hard, peace) {
   const side = { pa: 0, pb: 0 };
   for (const p of parts) {
     if (state.sold[p.id]) continue;
-    for (const c0 of cellsOfPart(p)) at.add(key(c0.x, c0.y));
+    // Its cells, as `cellsOfPart` lists them, with no list made for each part.
+    const c0 = cellOf(p.id);
+    if (p.type !== 'reactor') at.add(key(c0.x, c0.y));
+    else for (let dx = 0; dx < 3; dx++) for (let dy = 0; dy < 3; dy++) at.add(key(c0.x + dx, c0.y + dy));
     if (p.type === 'jammer') {
       // Never a lit one: since 2026-11-10 a lit pod gives back only the burn it has left (a pod sold as it burned out
       // gave its whole worth), so counted at 2 it came short of what it sold for, and its bubble went early. Selling
@@ -434,14 +437,15 @@ function offers(short, hard, peace) {
   // its faces, and Anvil-r broke it to 60 parts).
   // A battery goes only with three sides or more filled, and only if each of its neighbors keeps two sides or more: the
   // holes spread out like a sieve and never join into a cut.
-  const sides = (x, y) => SIDES.reduce((n, [dx, dy]) => n + (at.has(key(x + dx, y + dy)) ? 1 : 0), 0);
+  const sides = (x, y) => (at.has(key(x + 1, y)) ? 1 : 0) + (at.has(key(x - 1, y)) ? 1 : 0) + (at.has(key(x, y + 1)) ? 1 : 0) + (at.has(key(x, y - 1)) ? 1 : 0);
+  const thin = (x, y) => at.has(key(x, y)) && sides(x, y) - 1 < 2; // a neighbor left with under two sides
   let sold = 0;
   for (const id of SELL) {
     if (dense <= 0 || out.length >= most) break;
     if (!live.has(id)) continue;
     const c = cellOf(id);
     if (sides(c.x, c.y) < 3) continue;
-    if (SIDES.some(([dx, dy]) => at.has(key(c.x + dx, c.y + dy)) && sides(c.x + dx, c.y + dy) - 1 < 2)) continue;
+    if (thin(c.x + 1, c.y) || thin(c.x - 1, c.y) || thin(c.x, c.y + 1) || thin(c.x, c.y - 1)) continue;
     out.push({ id, gives: 3 });
     at.delete(key(c.x, c.y));
     dense--;
