@@ -76,6 +76,7 @@ const threat = param('threat', 500, { min: 0, max: 100000 });
 const openTop = param('openTop', 215, { min: 30, max: 2000 }); // m over the ground the keep flies at most in the open
 const settle = param('settle', 20, { min: 2, max: 100 }); // m over the ground under which the keep may count itself set down
 const pinReach = param('pinReach', 330, { min: 0, max: 100000 }); // m: a pinned armed wreck nearer the keep than this holds the guards
+const space = param('space', 22, { min: 0, max: 200 }); // m a panel keeps from any friend (0: none; the ring's own gap is 24)
 const pressGap = param('pressGap', 200, { min: 50, max: 1000 }); // m from a beaten main robot the keep sets down to finish it
 const guard0 = role < 0.5 && slot >= count - guards; // one of the last `guards` panels
 let guard = guard0; // and staying by the keep now (not out hunting)
@@ -971,10 +972,23 @@ function tick() {
       // In place with nothing seen: the wait before a search runs.
       if (!main && Math.abs(wx - self.pos.x) + Math.abs(wy - self.pos.y) < 40) state.stale += dt;
     }
+    // Room (2026-11-26): no nearer than `space` m to a friend. Panels that touched rolled each other over: a guard
+    // following its keep down onto a limping panel, neighbours on the ring bunched to 12 m.
+    let px = 0;
+    let py = 0;
+    for (const c of contacts) {
+      if (c.distance > space) break;
+      if (c.side !== 'friend') continue;
+      const dx = self.pos.x - c.pos.x;
+      const dy = self.pos.y - c.pos.y;
+      const d = Math.max(1, Math.hypot(dx, dy));
+      px += (dx / d) * (space - d);
+      py += (dy / d) * (space - d);
+    }
     if (guard && mine && !state.ram) {
       // The last `guards` panels stay by the keep, one over the other on the enemy's side of it.
-      fly(mine.pos.x + state.facing * 45, mine.pos.y + 20 + 34 * (count - 1 - slot), 45, false, 0.3);
-    } else fly(wx, wy, top, top > vmax, 0.5, main ? main.vel.x : 0);
+      fly(mine.pos.x + state.facing * 45 + px, mine.pos.y + 20 + 34 * (count - 1 - slot) + py, 45, false, 0.3);
+    } else fly(wx + px, wy + py, top, top > vmax, 0.5, main ? main.vel.x : 0);
   }
 
   for (const e of state.turrets) runTurret(e, main, list, spot);
