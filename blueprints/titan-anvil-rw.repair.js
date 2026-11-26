@@ -94,6 +94,8 @@ const tiesCore = param('tiesCore', 8, { min: 1, max: 30 }); // paths sharing no 
 const tiesLaser = param('tiesLaser', 3, { min: 1, max: 10 }); // and from each laser's mount
 
 const GROUPS = ['la', 'lb', 'pa', 'pb', 'ra', 'rb'];
+const LASER_KIT = ['laser', 'piston', 'rotator', 'decoupler']; // a laser and what brings it out
+const FACES = ['armorplate', 'frame', 'densebattery'];
 
 // A part's cell, read off its id once: a look reads it for thousands of parts.
 const CELLS = new Map();
@@ -294,7 +296,7 @@ function cells() {
 }
 
 /** What the look wants, most wanted first: `{ id, cost, why, hard }`. */
-function wants(gone, g, at, front, lean, grounded, liftShort) {
+function wants(gone, g, front, lean, grounded, liftShort) {
   const list = [];
   const open = new Set();
   // `to`: the booster group what it makes is for (a booster's own, or the group a bridge leads to).
@@ -365,19 +367,30 @@ function wants(gone, g, at, front, lean, grounded, liftShort) {
   for (const k of GROUPS.filter((k) => !order.includes(k)).sort((a, b) => share(a) - share(b))) bridge(k);
   for (const k of later) for (const p of reach.filter((q) => q.type === 'booster' && q.tags[0] === k && calm(q.x, q.y))) add(p, 'boosters', false);
   // 3: the lasers and what brings them out.
-  for (const p of reach.filter((q) => ['laser', 'piston', 'rotator', 'decoupler'].includes(q.type) && calm(q.x, q.y))) add(p, 'lasers', false);
+  for (const p of reach.filter((q) => LASER_KIT.includes(q.type) && calm(q.x, q.y))) add(p, 'lasers', false);
   // Its guns, those pointing at the front first; lean, only those that point its way, and ahead of the faces.
   const guns = reach.filter((q) => q.type === 'gun' && calm(q.x, q.y) && !(lean && front && aims(q.rot, front) < backAt));
   if (front) guns.sort((a, b) => aims(b.rot, front) - aims(a.rot, front));
   if (lean) for (const p of guns) add(p, 'gun', false);
   // 4: the faces: what closes a hole first, and a plate facing the front ahead of one that does not; lean, no plate
   // facing away from it.
-  const around = (p) => [[1, 0], [-1, 0], [0, 1], [0, -1]].reduce((n, [dx, dy]) => n + (at.has(key(p.x + dx, p.y + dy)) ? 1 : 0), 0);
-  const faces = reach.filter((q) => ['armorplate', 'frame', 'densebattery'].includes(q.type) && calm(q.x, q.y));
-  const plate = (p) => (front && p.type === 'armorplate' ? facing(p.x, p.y, front) : 0);
-  const score = (p) => around(p) + 2 * plate(p);
-  faces.sort((a, b) => score(b) - score(a));
-  for (const p of faces) if (!(lean && front && p.type === 'armorplate' && plate(p) < backAt)) add(p, 'face', false);
+  // The cells filled now (`cells`) only when there is a face to score: a walk over every part.
+  let at = null;
+  const around = (p) => {
+    if (at === null) at = cells();
+    let n = 0;
+    for (const [dx, dy] of SIDES) if (at.has(key(p.x + dx, p.y + dy))) n++;
+    return n;
+  };
+  const faces = [];
+  for (const q of reach) {
+    if (!FACES.includes(q.type) || !calm(q.x, q.y)) continue;
+    const plate = front && q.type === 'armorplate' ? facing(q.x, q.y, front) : 0;
+    faces.push({ p: q, plate, score: around(q) + 2 * plate });
+  }
+  // Each face scored once, not twice a comparison.
+  faces.sort((a, b) => b.score - a.score);
+  for (const { p, plate } of faces) if (!(lean && front && p.type === 'armorplate' && plate < backAt)) add(p, 'face', false);
   // 5: the rest.
   // Not jammers: they are the first thing it sells.
   for (const p of guns) add(p, 'gun', false);
@@ -848,7 +861,7 @@ function think() {
   // Can't steer (a push side under `steerAt`, in the air): it sells the keep's plates for its push sides, so it makes
   // none of them past `keepRing` (it sold one and made another with it, a look at a time).
   const cantSteer = !grounded && push < steerAt;
-  const wish = wants(gone, g, cells(), front, lean, grounded, lift < Math.max(liftEnough, margin) * self.mass)
+  const wish = wants(gone, g, front, lean, grounded, lift < Math.max(liftEnough, margin) * self.mass)
     .filter((w) => !busy.has(w.id) && (!grounded || w.lift || (w.why === 'keep' && !w.shed) || w.why === 'bridge'))
     .filter((w) => !(cantSteer && w.why === 'keep' && w.type === 'armorplate' && w.far > (front ? armorRing : keepRing)));
   const made = {};
