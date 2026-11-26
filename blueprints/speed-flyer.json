@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "name": "speed-flyer",
+  "kind": "yours",
+  "grid": [
+    "e e rc e e",
+    "e e rc e e",
+    ". . C . .",
+    "e e rc e e",
+    "e e rc e e"
+  ],
+  "legend": {
+    "e": { "part": "booster", "rot": 0, "tags": ["main"], "auto": false }
+  },
+  "scripts": [
+    { "id": "pilot", "params": {}, "source": { "file": "speed-flyer.pilot.js" } }
+  ]
+}
