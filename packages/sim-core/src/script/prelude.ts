@@ -5,7 +5,8 @@
  * handle to, so reassigning globals (`__tick = 5`, `JSON.stringify = ...`) can only break the script itself.
  * `Math.random` becomes a seeded sfc32 and cannot be redefined; `Date` is not created (no Date intrinsic).
  * `__seed`, `__params`, `__inspect`, `__arena`, and `__ground` are defined by the host just before this runs and are read once here.
- * `__lazyPoses` (QuickJS): parts' places and angles are read when a script reads them, not copied into every part each call.
+ * `__lazyPoses` (QuickJS): parts' places and angles, and their in and out values, are read when a script reads them, not
+ * copied into every part each call.
  */
 export const PRELUDE = String.raw`
 (function (seed, given, hostScan, hostSend, inspecting, arena, hostRepair, ground, lazyPoses) {
@@ -496,12 +497,53 @@ export const PRELUDE = String.raw`
   function readX(r) { return r.oxAt === calls ? r.ox : r.gen !== gen ? r.sx : num(F[r.at]); }
   function readY(r) { return r.oyAt === calls ? r.oy : r.gen !== gen ? r.sy : num(F[r.at + 1]); }
   function readA(r) { return r.oaAt === calls ? r.oa : r.gen !== gen ? r.sa : num(F[r.at + 2]); }
+  // With lazyPoses a part's in and out values are read the same way (value j: its in values, then its out values, as in
+  // the numbers), with what a script wrote to one lasting until the next call (ov, ovAt), and a dropped row keeping what
+  // it read (sv). Copying them into every part each call was most of a QuickJS call on a big robot (a titan of 2950
+  // parts: 540 of 700 microseconds with nothing in tick()), and a script reads only a few of them.
+  function readV(r, j) {
+    var at = r.ovAt;
+    if (at !== null && at[j] === calls) return r.ov[j];
+    if (r.gen !== gen) return r.sv === null ? 0 : r.sv[j];
+    return num(F[r.at + 3 + j]);
+  }
+  function writeV(r, j, v) {
+    if (r.gen !== gen) {
+      if (r.sv === null) r.sv = parse(zerosFor(r.inN.length + r.outN.length));
+      r.sv[j] = v;
+      return;
+    }
+    if (r.ovAt === null) {
+      var n = r.inN.length + r.outN.length;
+      r.ov = parse(zerosFor(n));
+      r.ovAt = parse(nullsFor(n));
+    }
+    r.ov[j] = v;
+    r.ovAt[j] = calls;
+  }
+  /** '[0,0,...]' with n zeros. */
+  function zerosFor(n) {
+    return n === 0 ? '[]' : '[' + repeat('0,', n - 1) + '0]';
+  }
+  /** Turns each value of a part's in or out object into a getter and setter on its row, in place (the keys keep their order). */
+  function lazyValues(r, o, names, off) {
+    for (var j = 0; j < names.length; j++) defineProperty(o, names[j], valueProp(r, off + j));
+  }
+  function valueProp(r, j) {
+    return { get: function () { return readV(r, j); }, set: function (v) { writeV(r, j, v); }, enumerable: true, configurable: true };
+  }
   /** A row the layout drops keeps what it read on the last call it was current in. */
   function drop(r) {
     if (!lazyPoses || r.gen !== gen) return;
     r.sx = readX(r);
     r.sy = readY(r);
     r.sa = readA(r);
+    var n = r.inN.length + r.outN.length;
+    if (n > 0) {
+      var sv = parse(zerosFor(n));
+      for (var j = 0; j < n; j++) sv[j] = readV(r, j);
+      r.sv = sv;
+    }
     r.gen = -1;
   }
   function dropRows(from, to) {
@@ -521,7 +563,11 @@ export const PRELUDE = String.raw`
   function makeRow(l) {
     var inO = parse(zeros(l[4]));
     var outO = parse(zeros(l[5]));
-    var r = { pos: null, type: l[1], tags: freeze(l[2]), inN: l[4], inO: inO, outN: l[5], outO: outO, o: null, shape: shapeOf(l[4], l[5]), at: 0, gen: -1, sx: 0, sy: 0, sa: 0, ox: 0, oxAt: -1, oy: 0, oyAt: -1, oa: 0, oaAt: -1 };
+    var r = { pos: null, type: l[1], tags: freeze(l[2]), inN: l[4], inO: inO, outN: l[5], outO: outO, o: null, shape: lazyPoses ? null : shapeOf(l[4], l[5]), at: 0, gen: -1, sx: 0, sy: 0, sa: 0, ox: 0, oxAt: -1, oy: 0, oyAt: -1, oa: 0, oaAt: -1, sv: null, ov: null, ovAt: null };
+    if (lazyPoses) {
+      if (l[4].length > 0) lazyValues(r, inO, l[4], 0);
+      if (l[5].length > 0) lazyValues(r, outO, l[5], l[4].length);
+    }
     var pos = !lazyPoses ? { x: 0, y: 0 } : {
       get x() { return readX(r); },
       set x(v) { if (r.gen !== gen) r.sx = v; else { r.ox = v; r.oxAt = calls; } },
@@ -708,20 +754,19 @@ export const PRELUDE = String.raw`
           k += W[i];
         }
       }
+      // Every part's values, a shape at a time (with lazyPoses there are no shapes: they are read when a script reads them, readV).
       for (var g = 0; g < shapes.length; g++) {
         var s = shapes[g];
         s.fill(s.rows, s.at, s.n, f, base);
       }
-    } else {
+    } else if (!lazyPoses) {
+      // With lazyPoses there is nothing to write: a part's numbers are read when the script reads them, as null when not finite.
       for (var i = 0; i < rows.length; i++) {
         var r = rows[i];
-        if (lazyPoses) k += 3;
-        else {
-          var pos = r.pos;
-          v = f[k++]; pos.x = v - v === 0 ? v : null;
-          v = f[k++]; pos.y = v - v === 0 ? v : null;
-          v = f[k++]; r.o.angle = v - v === 0 ? v : null;
-        }
+        var pos = r.pos;
+        v = f[k++]; pos.x = v - v === 0 ? v : null;
+        v = f[k++]; pos.y = v - v === 0 ? v : null;
+        v = f[k++]; r.o.angle = v - v === 0 ? v : null;
         var names = r.inN;
         var target = r.inO;
         for (var j = 0; j < names.length; j++) { v = f[k++]; target[names[j]] = v - v === 0 ? v : null; }
