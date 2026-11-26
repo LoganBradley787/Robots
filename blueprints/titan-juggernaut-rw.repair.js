@@ -158,7 +158,13 @@ function setup() {
   // What each push bank had to start with (and what it had lost before this script ran: swapped in mid fight).
   state.had = { fwd: 0, rev: 0 };
   for (const p of parts) if (bankOf(p)) state.had[bankOf(p)]++;
-  for (const p of lost() ?? []) if (p.type === 'booster' && BANKS.includes(p.tags[0])) state.had[p.tags[0]]++;
+  const had = lost();
+  for (const p of had ?? []) if (p.type === 'booster' && BANKS.includes(p.tags[0])) state.had[p.tags[0]]++;
+  // With nothing lost, `parts` is the whole blueprint in its order (`lostNow`).
+  if (had !== null && had.length === 0) {
+    ORDER = new Map();
+    for (let i = 0; i < parts.length; i++) ORDER.set(parts[i].id, i);
+  }
   // The perches: cells within 2 of a beam turret's rotator. Never sold: they hold the turret to the hull.
   state.perch = new Set();
   for (const p of parts) {
@@ -587,8 +593,17 @@ function mend(cash, free, busy) {
 }
 
 // The parts it had at its last look (that look's `parts`), and what it read off them while they stay the same: the
-// answer of `lost()` and what lives (`liveNow`).
-let LOOK = null; // { parts, lost, live }
+// answer of `lost()` (and its entries by cell) and what lives (`liveNow`). `PREV`: the look before, once they changed.
+let LOOK = null; // { parts, lost, byCell, live }
+let PREV = null;
+// Where each part is in the blueprint, from `parts` at setup when it had lost nothing: `lost()` lists in that order,
+// and `parts` keeps it. Null when it had lost parts at setup: then a look with parts changed asks `lost()` for all.
+let ORDER = null;
+// Cells from a part's own cell within which a part made or lost may change whether a lost part touches: a footprint
+// reaches 2 cells from a part's cell (a reactor, turned), so two parts whose cells are 5 apart can meet face to face.
+const TOUCH = 5;
+// Parts changed since the last look past which it asks `lost()` for all.
+const CHANGED = 40;
 
 /**
  * Whether it has the same parts as at its last look, id for id; if not, they are its look's parts from now on. A part
@@ -608,7 +623,8 @@ function sameParts() {
       return true;
     }
   }
-  LOOK = { parts, lost: null, live: null };
+  PREV = LOOK;
+  LOOK = { parts, lost: null, byCell: null, live: null };
   return false;
 }
 
@@ -620,9 +636,80 @@ function sameParts() {
  */
 function lostNow(same) {
   if (same && LOOK.lost !== null) return lost({ of: [] }) === null ? null : LOOK.lost;
-  const list = lost();
+  const was = !same && PREV !== null && PREV.lost !== null && ORDER !== null ? PREV : null;
+  PREV = null;
+  const list = was !== null ? lostSince(was) : lost();
   if (list !== null) LOOK.lost = list;
   return list;
+}
+
+/**
+ * `lost()` worked out from the last look's answer (`was`) and what changed since: the parts it lost and made since
+ * (`parts` then and now, walked in blueprint order), and the lost parts within `TOUCH` cells of one of them (whether
+ * they touch may have changed), asked again with one `lost({ of })`; the rest of the last answer stands as it was. The
+ * same one scan as `lost()`. All of it asked again past `CHANGED` changed parts, or with a part not in `ORDER`.
+ */
+function lostSince(was) {
+  const old = was.parts;
+  const changed = []; // the cells of the parts lost and made since
+  const ask = []; // ids to ask again
+  let i = 0;
+  let j = 0;
+  while (i < old.length || j < parts.length) {
+    const a = i < old.length ? old[i] : null;
+    const b = j < parts.length ? parts[j] : null;
+    if (a !== null && b !== null && (a === b || a.id === b.id)) {
+      i++;
+      j++;
+      continue;
+    }
+    const ia = a === null ? Infinity : ORDER.get(a.id);
+    const ib = b === null ? Infinity : ORDER.get(b.id);
+    if (ia === undefined || ib === undefined || changed.length >= CHANGED) return lost();
+    if (ia < ib) {
+      ask.push(a.id);
+      changed.push(cellOf(a.id));
+      i++;
+    } else {
+      changed.push(cellOf(b.id));
+      j++;
+    }
+  }
+  let byCell = was.byCell;
+  if (byCell === null) {
+    byCell = new Map();
+    for (const e of was.lost) byCell.set(key(e.x, e.y), e);
+  }
+  const asked = new Set(ask);
+  for (const c of changed) {
+    for (let dx = -TOUCH; dx <= TOUCH; dx++) {
+      for (let dy = -TOUCH; dy <= TOUCH; dy++) {
+        const e = byCell.get(key(c.x + dx, c.y + dy));
+        if (e !== undefined && !asked.has(e.id)) {
+          asked.add(e.id);
+          ask.push(e.id);
+        }
+      }
+    }
+  }
+  const got = lost({ of: ask });
+  if (got === null) return null;
+  // The last answer less what was asked again, and what came back, both in blueprint order.
+  const out = [];
+  let k = 0;
+  for (const e of was.lost) {
+    if (asked.has(e.id)) {
+      byCell.delete(key(e.x, e.y));
+      continue;
+    }
+    const at = ORDER.get(e.id);
+    while (k < got.length && ORDER.get(got[k].id) < at) out.push(got[k++]);
+    out.push(e);
+  }
+  while (k < got.length) out.push(got[k++]);
+  for (const e of got) byCell.set(key(e.x, e.y), e);
+  LOOK.byCell = byCell;
+  return out;
 }
 
 /**
