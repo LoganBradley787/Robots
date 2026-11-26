@@ -35,9 +35,10 @@
 // - Finishing (2026-11-26, Logan): the keep and the guard panels look over every enemy in turn: its weapons, and
 //   whether it is pinned (still on the ground with too little lift pointing up to rise, and no wheels). A wreck with no
 //   weapons keeps no one home, and a pinned one only within `pinReach` m of the keep. With no armed enemy left that
-//   can move and no armed panel of its own left to do it, the keep stops standing off and sets down `pressGap` m from
-//   the main robot to finish it with its own guns. Two keeps that each waited 650 m off the other's drew 1800 s
-//   matches; a keep that closed in while its panels still fought flew into their stream and was shot apart.
+//   can move and no armed panel of its own left that can (a panel on its side on the ground cannot), the keep stops
+//   standing off and sets down `pressGap` m from the main robot to finish it with its own guns, on whichever side of
+//   it fewer guns of pinned wrecks reach. Two keeps that each waited 650 m off the other's drew 1800 s matches; a keep
+//   that closed in while its panels still fought flew into their stream and was shot apart.
 const role = param('role', 0, { min: 0, max: 1 });
 const slot = param('slot', 0, { min: 0, max: 100 });
 const count = param('count', 12, { min: 1, max: 100 });
@@ -230,6 +231,8 @@ function setup() {
   state.hunt = false; // a guard panel out hunting: no armed enemy seen for `calm` s
   state.foes = {}; // enemy id -> { arms, pinned, at }: what the last look at it found
   state.pressUntil = -100; // the keep closes in on a beaten main robot until then
+  state.side = 0; // which side of it (1 or -1), looked at again every 2 s
+  state.sideAt = -100;
   index();
   if (state.facing === undefined) state.facing = self.pos.x < 0 ? 1 : -1;
 }
@@ -610,22 +613,24 @@ function safe(main, wx, wy, w) {
 }
 
 /**
- * Looks at one enemy (two scans at most): how many weapons it has and, if it has any and lies still on the ground,
- * whether it can still get up: lift pointing up worth its weight, or wheels.
+ * Looks at one robot, an enemy or its own panel (two scans at most): how many weapons it has and, if it has any and
+ * lies still on the ground, whether it can still get up: lift pointing near straight up worth its weight, or wheels.
  */
 function judge(c) {
   const at = { x: c.pos.x, y: c.pos.y };
   const s = scan(c.id, { of: ARMS, near: at, most: 60 });
   if (!s) return;
-  const f = { arms: s.length, pinned: false, at: time };
-  if (c.side === 'enemy' && s.length > 0 && Math.hypot(c.vel.x, c.vel.y) < 2 && c.pos.y - GY < 40) {
+  const f = { arms: s.length, pinned: false, at: time, x: at.x, y: at.y, enemy: c.side === 'enemy' };
+  if (s.length > 0 && Math.hypot(c.vel.x, c.vel.y) < 2 && c.pos.y - GY < 40) {
     const m = scan(c.id, { of: MOVERS, acts: true, near: at, most: 600 });
     if (m) {
       let up = 0;
       let wheels = 0;
       for (const p of m) {
         if (p.type === 'wheel') wheels++;
-        else if (p.acts !== undefined) up += (PUSH[p.type] || 0) * Math.max(0, Math.sin(p.acts));
+        // Only what points within 30 degrees of up: a panel lying at 42 degrees counted its lift enough on paper and
+        // never got up.
+        else if (p.acts !== undefined && Math.sin(p.acts) > 0.87) up += (PUSH[p.type] || 0) * Math.sin(p.acts);
       }
       f.pinned = wheels === 0 && up < 1.05 * c.mass * G;
     }
@@ -633,10 +638,33 @@ function judge(c) {
   state.foes[c.id] = f;
 }
 
-/** What the last look found of an enemy, if it is recent. */
+/** What the last look found of a robot, if it is recent. */
 function foe(c) {
   const f = state.foes[c.id];
   return f && time - f.at < 10 ? f : null;
+}
+
+/** Guns of pinned enemy wrecks that reach (x, y). */
+function exposure(x, y) {
+  let n = 0;
+  for (const k in state.foes) {
+    const f = state.foes[k];
+    if (f.enemy && f.pinned && f.arms > 0 && time - f.at < 10 && Math.hypot(f.x - x, f.y - y) < pinReach) n += f.arms;
+  }
+  return n;
+}
+
+/** Which side of a beaten main robot at `at` the keep closes in from: the one fewer wrecks' guns reach, else its own. */
+function pressSide(at) {
+  if (time - state.sideAt > 2 || state.side === 0) {
+    state.sideAt = time;
+    const own = self.pos.x >= at.x ? 1 : -1;
+    const cur = state.side || own;
+    const here = exposure(at.x + cur * pressGap, at.y);
+    const there = exposure(at.x - cur * pressGap, at.y);
+    state.side = there < here ? -cur : cur;
+  }
+  return state.side;
 }
 
 /** The keep's flight. */
@@ -662,7 +690,7 @@ function keepFlight(main) {
       // The open: back from the main robot (or where it was last), behind the panels, high over it. A beaten one
       // (nothing armed left that can move): `pressGap` m off it on this side, to finish it.
       const at = main ? main.pos : state.last;
-      wx = main && time < state.pressUntil ? at.x + (self.pos.x >= at.x ? 1 : -1) * pressGap : at.x - state.facing * standoff;
+      wx = main && time < state.pressUntil ? at.x + pressSide(at) * pressGap : at.x - state.facing * standoff;
       // Never higher than `openTop` over the ground (2026-11-10: two keeps, each the other's main robot and each
       // waiting `waitUp` over the other, climbed against each other with nothing to stop them).
       wy = Math.min(GY + openTop, Math.max(at.y + waitUp, state.home.y * 0.5));
@@ -899,14 +927,15 @@ function tick() {
   state.hunt = guard0 && time - state.armedAt > calm && time - state.unarmedAt < 3;
   if (role > 0.5 && main) {
     // Beaten: every enemy as heavy as a main robot was looked at lately, and none has weapons and can move. And left
-    // to the keep: no panel of its own with a weapon (one not looked at yet counts as armed).
+    // to the keep: no panel of its own with a weapon that can move (one not looked at yet counts as armed).
     let on = false;
     for (const c of contacts) {
       if (!c.core || c.mass < mainMass) continue;
       const f = foe(c);
-      if (c.side === 'friend' ? !f || f.arms > 0 : c.side === 'enemy' && (!f || (f.arms > 0 && !f.pinned))) on = true;
+      if ((c.side === 'friend' || c.side === 'enemy') && (!f || (f.arms > 0 && !f.pinned))) on = true;
     }
     if (!on) state.pressUntil = time + 3;
+    else if (time >= state.pressUntil) state.side = 0;
   }
   guard = guard0 && !state.hunt;
   if (!main && fresh1 && time > 2) {
