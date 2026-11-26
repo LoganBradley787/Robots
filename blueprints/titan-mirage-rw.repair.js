@@ -634,7 +634,11 @@ function rested(mine, h, money, free, need, room) {
     }
     // Only as many as the tank, and what it may sell for mending, can heal once they may be.
     let left = money + (need > 0 ? 0 : room.left);
-    const hurt = mine.filter((q) => q.busy > 0 && q.health > 0 && q.health < restAt * q.maxHealth && !atRest.has(q.id) && !h.busy.has(q.id) && !(time - (state.restNo[q.id] ?? -1000) < 10));
+    // Hurt bays stay on the list whether making or holding: rest is a luxury, and it stops at the first hurt part it
+    // cannot pay for, so once a bay is badly hurt and dear, nothing rests. Tuned when a bay was always in use (it was
+    // on this list by accident); with bays left off once one holding a ghost could be healed (2026-11-26), it rested
+    // all fight and lost its twin duel from the right seat (303 s win, then 339 s loss).
+    const hurt = mine.filter((q) => (q.busy > 0 || q.type === 'fabbay') && q.health > 0 && q.health < restAt * q.maxHealth && !atRest.has(q.id) && !h.busy.has(q.id) && !(time - (state.restNo[q.id] ?? -1000) < 10));
     hurt.sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
     for (const q of hurt) {
       if (atRest.size >= restMax || left < q.heal) break;

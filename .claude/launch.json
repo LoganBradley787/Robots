@@ -22,6 +22,48 @@
         "--strictPort"
       ],
       "port": 5181
+    },
+    {
+      "name": "big-batch",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "/Users/loganbradley/Documents/Robots-big-batch/packages/app",
+        "exec",
+        "vite",
+        "--port",
+        "5180",
+        "--strictPort"
+      ],
+      "port": 5180
+    },
+    {
+      "name": "fixes-verify",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "/Users/loganbradley/Documents/Robots/.claude/worktrees/wf_3ac8b542-ee5-25/packages/app",
+        "exec",
+        "vite",
+        "--port",
+        "5183",
+        "--strictPort"
+      ],
+      "port": 5183
+    },
+    {
+      "name": "titans-round1",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--dir",
+        "/Users/loganbradley/Documents/Robots/.claude/worktrees/titans-round1/packages/app",
+        "exec",
+        "vite",
+        "--port",
+        "5184",
+        "--strictPort"
+      ],
+      "port": 5184
     }
   ]
 }
