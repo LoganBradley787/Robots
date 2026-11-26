@@ -87,7 +87,7 @@ export async function createQuickJsHost(variant: QuickJSSyncVariant): Promise<Sc
         };
         const entries = { entry, layout: fn('layout'), patch: fn('patch'), partSpecs: fn('partSpecs'), setup: fn('setup'), tick: fn('tick'), specs: fn('specs'), hasTick: fn('hasTick'), inspect: fn('inspect') };
         meter.arm(limits.budgetPerTick * COMPILE_BUDGET_TICKS);
-        const user = run(c, meter, () => c.evalCode(source, opts.name), true);
+        const user = run(c, meter, () => c.evalCode(source, opts.name), 'user');
         if (!user.ok) return fail(user.error);
         meter.arm(limits.budgetPerTick);
         const hasTick = run(c, meter, () => c.callFunction(entries.hasTick, c.undefined));
@@ -232,6 +232,8 @@ class Meter {
 const GUARD_BYTES = 8 * 1024;
 const BELOW_BYTES = 4 * 1024;
 const CANARY = 0x5ca1ab1e;
+/** Two canary words read as one double (the same bytes on a little- or big-endian host): about 1.6e138. */
+const CANARY_PAIR = new Float64Array(new Uint32Array([CANARY, CANARY]).buffer)[0] as number;
 /** How far into QuickJS's runtime struct to look for its stack fields. */
 const STRUCT_WORDS = 256;
 /** How much wasm stack host stack overflows may use up before scripts stop running (see `StackBase`). */
@@ -333,6 +335,7 @@ class StackGuard {
   private readonly runtime: QuickJSRuntime;
   private readonly cap: number;
   private view: Uint32Array | undefined;
+  private pairs: Float64Array | undefined;
   private lo = 0;
   private hi = 0;
 
@@ -352,11 +355,22 @@ class StackGuard {
     m[at + 2] = limit;
     this.lo = (limit - BELOW_BYTES) >>> 2;
     this.hi = (limit + GUARD_BYTES) >>> 2;
-    m.fill(CANARY, this.lo, this.hi);
+    if ((this.lo & 1) === 0 && (this.hi & 1) === 0) this.doubles().fill(CANARY_PAIR, this.lo >>> 1, this.hi >>> 1);
+    else m.fill(CANARY, this.lo, this.hi);
   }
 
-  /** Whether the script's stack has reached the guard since `arm()`. */
+  /**
+   * Whether the script's stack has reached the guard since `arm()`. Read two words at a time when the guard is 8-byte
+   * aligned (it always is, the stack being 16-byte aligned): a pair of words equals two canaries exactly when the
+   * double they make equals CANARY_PAIR, a finite number that is not 0, so no other bits compare equal to it.
+   */
   touched(): boolean {
+    if ((this.lo & 1) === 0 && (this.hi & 1) === 0) {
+      const d = this.doubles();
+      const hi = this.hi >>> 1;
+      for (let i = this.lo >>> 1; i < hi; i++) if (d[i] !== CANARY_PAIR) return true;
+      return false;
+    }
     const m = this.words();
     for (let i = this.lo; i < this.hi; i++) if (m[i] !== CANARY) return true;
     return false;
@@ -365,6 +379,12 @@ class StackGuard {
   private words(): Uint32Array {
     this.view = wordsOf(this.runtime, this.view);
     return this.view;
+  }
+
+  private doubles(): Float64Array {
+    const buffer = internals(this.runtime).module.HEAPU8.buffer;
+    if (this.pairs?.buffer !== buffer) this.pairs = new Float64Array(buffer);
+    return this.pairs;
   }
 }
 
@@ -384,6 +404,8 @@ class QuickJsInstance implements ScriptInstance {
   private specsSeen: string | undefined;
   /** The most budget units one `setup` or `tick` call has used (reports only; never read by the sim). */
   private peak = 0;
+  /** The extras text the prelude was handed last, after a call that went through; undefined to send it again. */
+  private sentExtras: string | undefined;
   /** Each target and channel pair the prelude has numbered, by its number (`__binWrites`). */
   private readonly pairs: { target: string; channel: string }[] = [];
 
@@ -444,10 +466,14 @@ class QuickJsInstance implements ScriptInstance {
    * entry's `out` buffer. The same result `readResult` makes of the JSON a call used to hand back: a value -0 comes
    * as 0, as it did through JSON, and the target and channel are cut to 100 characters.
    */
-  private readOut(text: string): ScriptResult {
-    let n: number;
+  private readOut(code: number): ScriptResult {
+    let n = code;
     let rest: Extract<ScriptResult, { ok: true }> | undefined;
-    if (text.charCodeAt(0) === 123) {
+    if (code === -1) {
+      const handle = this.ctx.getProp(this.entries.entry, 'text');
+      const text = this.ctx.getString(handle);
+      handle.dispose();
+      if (text.charCodeAt(0) !== 123) return badOutput();
       let raw: unknown;
       try {
         raw = JSON.parse(text);
@@ -466,8 +492,6 @@ class QuickJsInstance implements ScriptInstance {
       const read = readOutput({ ...(raw as object), writes: [] });
       if (!read.ok) return read;
       rest = read;
-    } else {
-      n = Number(text);
     }
     if (!Number.isInteger(n) || n < 0 || n > MAX_WRITES) return badOutput();
     const writes: ScriptWrite[] = [];
@@ -525,15 +549,19 @@ class QuickJsInstance implements ScriptInstance {
       const n = frame.numbers;
       // Copied into the sandbox's own memory: exactly the numbers' bytes, even when they are a view of a bigger buffer.
       const buf = ctx.newArrayBuffer(n.byteOffset === 0 && n.byteLength === n.buffer.byteLength ? n.buffer : n.slice().buffer);
-      const extras = ctx.newString(frame.extras);
+      // The extras text this script was sent last call, again: none is sent (the prelude keeps the last).
+      const extras = frame.extras === this.sentExtras ? undefined : ctx.newString(frame.extras);
+      this.sentExtras = undefined;
       const c = frame.contacts;
       const contacts = c === undefined ? undefined : ctx.newArrayBuffer(c.byteOffset === 0 && c.byteLength === c.buffer.byteLength ? c.buffer : c.slice().buffer);
-      const r = run(ctx, this.meter, () => ctx.callFunction(entry, ctx.undefined, buf, extras, contacts ?? ctx.undefined));
+      const r = run(ctx, this.meter, () => ctx.callFunction(entry, ctx.undefined, buf, extras ?? ctx.undefined, contacts ?? ctx.undefined), 'number');
       if (this.meter.used > this.peak) this.peak = this.meter.used;
       buf.dispose();
-      extras.dispose();
+      extras?.dispose();
       contacts?.dispose();
-      return r.ok ? this.readOut(r.text) : r;
+      if (!r.ok) return r;
+      this.sentExtras = frame.extras;
+      return this.readOut(r.code);
     } catch (e) {
       // An engine-level error outside `run` (copying the inputs in) moves the wasm stack pointer the same way.
       safely(() => this.meter.guard.base.moved());
@@ -600,12 +628,14 @@ function readOutput(raw: unknown): ScriptResult {
   return { ok: true, writes, logs, marks, ...(keys.length > 0 ? { keys } : {}), ...(sleep > 0 ? { sleep } : {}) };
 }
 
-type RunResult = { ok: true; text: string } | { ok: false; error: ScriptError };
+type RunResult = { ok: true; text: string; code: number } | { ok: false; error: ScriptError };
 
 const stackError = (): ScriptError => ({ kind: 'stack', message: 'recursed too deep (stack overflow)' });
 
 /** Runs an eval or call, turning QuickJS results into plain data and every failure into a ScriptError. */
-function run(ctx: QuickJSContext, meter: Meter, go: () => ReturnType<QuickJSContext['evalCode']>, isUserCode = false): RunResult {
+/** `read`: what the call hands back, 'text' (a prelude entry's), 'number' (setup and tick, `__binWrites`), or 'user' (nothing is read). */
+function run(ctx: QuickJSContext, meter: Meter, go: () => ReturnType<QuickJSContext['evalCode']>, read: 'text' | 'number' | 'user' = 'text'): RunResult {
+  const isUserCode = read === 'user';
   const guard = meter.guard;
   if (guard.base.usedUp) return { ok: false, error: { kind: 'stack', message: 'too many scripts ran the stack out in this session: reload to run scripts again' } };
   guard.arm();
@@ -631,9 +661,13 @@ function run(ctx: QuickJSContext, meter: Meter, go: () => ReturnType<QuickJSCont
     return { ok: false, error: classify(err, meter, isUserCode) };
   }
   const value = result.value;
-  const text = ctx.typeof(value) === 'string' ? ctx.getString(value) : '';
+  // The user's own top level is run only to see that it runs: what its last statement made is never read. An entry of
+  // the prelude always hands back text (a JSON.stringify a script broke hands back undefined, read as 'undefined',
+  // which fails every reader as '' did), so it is read without asking its type, which costs a C string decoded.
+  const text = read === 'text' ? ctx.getString(value) : '';
+  const code = read === 'number' ? ctx.getNumber(value) : 0;
   value.dispose();
-  return { ok: true, text };
+  return { ok: true, text, code };
 }
 
 function dumpError(ctx: QuickJSContext, handle: QuickJSHandle): { name: string; message: string; stack: string } {

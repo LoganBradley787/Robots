@@ -761,6 +761,8 @@ export const PRELUDE = String.raw`
   var noKeys = { down: [], pressed: [], released: [] };
   var lastExtras = '';
   var lastE = null;
+  // The extras text of the last call: with binWrites the host sends none (undefined) when it is the same again.
+  var lastText = '';
   function load(buf, extras, cbuf) {
     var f = new F64(buf);
     F = f;
@@ -827,6 +829,8 @@ export const PRELUDE = String.raw`
     globalThis.parts = list;
     // The same text as the last call's (keys and sight lists unchanged, no messages): what it gave then, with a new
     // empty inbox. Only the inbox reaches the script; the keys and the sight lists are copied before it sees them.
+    if (extras === undefined) extras = lastText;
+    else lastText = extras;
     var e;
     if (extras === '') e = null;
     else if (extras === lastExtras) e = lastE;
@@ -863,25 +867,31 @@ export const PRELUDE = String.raw`
     if (inspecting) seen = stringify({ frame: globalThis.frame, dt: globalThis.dt, time: globalThis.time, self: globalThis.self, parts: globalThis.parts, keys: keyState, contacts: globalThis.contacts, inbox: globalThis.inbox });
   }
   function result() {
-    if (!binWrites) return stringify({ writes: writes, logs: logs, marks: marks, keys: asked, sleep: sleepFor });
+    return stringify({ writes: writes, logs: logs, marks: marks, keys: asked, sleep: sleepFor });
+  }
+  // With binWrites a call hands back a number, so the host reads no text the usual time: the count of its writes when
+  // they are all on pairs the host has and there is nothing else to say, else -1 with JSON in the entry's text: the
+  // count, the pairs numbered since the last JSON, logs, marks, keys and sleep.
+  function resultCode() {
     // A toJSON a script put on objects or arrays changes the JSON result (and so breaks it, as it always did): that
-    // result, as it was, with the writes made from the numbers. The pairs not sent yet go with the next result.
+    // result, as it was, with the writes made from the numbers. The pairs not sent yet go with a later result.
     if ('toJSON' in probeO || 'toJSON' in probeA) {
       writes = [];
       for (var i = 0; i < wcount; i++) {
         var pr = pairList[wbuf[2 * i]];
         writes[i] = [pr[0], pr[1], wbuf[2 * i + 1]];
       }
-      return stringify({ writes: writes, logs: logs, marks: marks, keys: asked, sleep: sleepFor });
+      entry.text = result();
+      return -1;
     }
-    // The usual call, only writes on pairs the host has: just their count. Anything else: JSON with the count.
-    if (newPairs.length === 0 && logs.length === 0 && marks.length === 0 && asked.length === 0 && sleepFor === 0) return '' + wcount;
-    var text = stringify({ n: wcount, pairs: newPairs, logs: logs, marks: marks, keys: asked, sleep: sleepFor });
+    if (newPairs.length === 0 && logs.length === 0 && marks.length === 0 && asked.length === 0 && sleepFor === 0) return wcount;
+    entry.text = stringify({ n: wcount, pairs: newPairs, logs: logs, marks: marks, keys: asked, sleep: sleepFor });
     newPairs = [];
-    return text;
+    return -1;
   }
   entry = {
     out: wout,
+    text: '',
     layout: function (json) { setLayout(json); return ''; },
     // Parts made from here on take their spec from this table; parts already made keep the one they have.
     partSpecs: function (json) { specTable = parse(json); specReady = create(null); return ''; },
@@ -890,12 +900,12 @@ export const PRELUDE = String.raw`
       load(buf, extras, cbuf);
       globalThis.state = {};
       if (typeof globalThis.setup === 'function') globalThis.setup();
-      return result();
+      return binWrites ? resultCode() : result();
     },
     tick: function (buf, extras, cbuf) {
       load(buf, extras, cbuf);
       if (typeof globalThis.tick === 'function') globalThis.tick();
-      return result();
+      return binWrites ? resultCode() : result();
     },
     specs: function () { return stringify(specs); },
     // Host only (the parity test): what the script saw on its last call, taken before it ran, as one JSON text in
