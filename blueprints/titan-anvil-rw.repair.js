@@ -220,11 +220,23 @@ function frontNow() {
 
 /** How square a cell faces the front, -1 to 1: where it is in the brick, as a share of its half sizes, toward it. */
 function facing(x, y, f) {
-  const m = state.mid;
-  const ux = (x - m.x) / m.hw;
-  const uy = (y - m.y) / m.hh;
-  const n = Math.hypot(ux, uy);
-  return n < 1e-6 ? 0 : (ux * f.x + uy * f.y) / n;
+  const u = placeOf(x, y);
+  return u.n < 1e-6 ? 0 : (u.x * f.x + u.y * f.y) / u.n;
+}
+
+// Where each cell is in the brick, worked out once: the middle and half sizes are fixed at setup.
+const PLACES = new Map();
+function placeOf(x, y) {
+  const k = key(x, y);
+  let u = PLACES.get(k);
+  if (u === undefined) {
+    const m = state.mid;
+    const ux = (x - m.x) / m.hw;
+    const uy = (y - m.y) / m.hh;
+    u = { x: ux, y: uy, n: Math.hypot(ux, uy) };
+    PLACES.set(k, u);
+  }
+  return u;
 }
 
 /** How square a gun built at `rot` points at the front: its barrel is north unturned (gun.json, `acts`). */
@@ -887,11 +899,14 @@ function think() {
   // Only for a ram or under fire: finishing a gutted Mirage 44 m off for 40 s, it healed whatever face pointed at it,
   // sold its batteries and jammers for that, and had nothing left to rebuild with (Logan, 2026-11-05).
   if (front && front.d < ramR && (front.closing > ramClose || underFire) && !grounded && need <= 60) {
-    const face = plates()
-      .filter((q) => q.health < q.maxHealth && !busy.has(q.id) && !(q.busy > 0))
-      .map((q) => ({ q, f: facing(cellOf(q.id).x, cellOf(q.id).y, front) }))
-      .filter((h) => h.f >= frontAt)
-      .sort((a, b) => b.f - a.f || a.q.health - b.q.health);
+    const face = [];
+    for (const q of plates()) {
+      if (!(q.health < q.maxHealth) || busy.has(q.id) || q.busy > 0) continue;
+      const c = cellOf(q.id);
+      const f = facing(c.x, c.y, front);
+      if (f >= frontAt) face.push({ q, f });
+    }
+    face.sort((a, b) => b.f - a.f || a.q.health - b.q.health);
     let n = 0;
     for (const { q } of face) {
       if (need > 60) break;
@@ -996,9 +1011,19 @@ function think() {
   } else if (need === 0 && free > 0 && money > float) {
     // Plates worn thin, the most worn first, with what is over the float.
     let spareMoney = money - float;
-    const worn = plates().filter((q) => q.health < plateAt * q.maxHealth && !busy.has(q.id) && !(q.busy > 0));
-    const toward = (q) => (front ? facing(cellOf(q.id).x, cellOf(q.id).y, front) : 0);
-    for (const p of worn.filter((q) => !(lean && front && toward(q) < backAt)).sort((a, b) => toward(b) - toward(a) || a.health - b.health)) {
+    // Each plate's facing worked out once, not twice a comparison in the sort.
+    const worn = [];
+    for (const q of plates()) {
+      if (!(q.health < plateAt * q.maxHealth) || busy.has(q.id) || q.busy > 0) continue;
+      let f = 0;
+      if (front) {
+        const c = cellOf(q.id);
+        f = facing(c.x, c.y, front);
+      }
+      if (!(lean && front && f < backAt)) worn.push({ q, f });
+    }
+    worn.sort((a, b) => b.f - a.f || a.q.health - b.q.health);
+    for (const { q: p } of worn) {
       if (free <= 0 || spareMoney < 0.05) break;
       const pay = Math.min(p.heal, spareMoney);
       const share = p.health / p.maxHealth;
