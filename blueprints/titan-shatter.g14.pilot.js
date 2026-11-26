@@ -221,7 +221,7 @@ function lookAround() {
   let king = null;
   for (const c of contacts) {
     if (c.side === 'friend') {
-      if (c.distance < 320) friends.push({ x: c.pos.x, y: c.pos.y });
+      if (c.distance < 320) friends.push(c.pos); // this tick's contacts are made new and never changed: no copy needed
       // The king: the heaviest friend with a core (a gunship weighs about 58 kg, the king near three times that).
       if (c.core && c.mass >= kingMass && (!king || c.mass > king.mass)) king = c;
       continue;
@@ -469,10 +469,23 @@ function tick() {
   // The match's ceiling (the bounds hold only the main core, but a gunship over it is no use either).
   if (arena) py = Math.min(py, arena.y - 10);
   py = Math.max(py, 30);
-  // Keep clear of friends: its place is pushed away from any within 'room'.
-  for (const fr of state.friends) {
-    const dx = self.pos.x - fr.x;
-    const dy = self.pos.y - fr.y;
+  // Keep clear of friends: its place is pushed away from any within 'room'. The same pass finds the friend over it (see
+  // below: the last one in the list wins). Both run every tick over up to 30 friends, so the loop is kept lean: one
+  // farther than `room` for sure (its squared distance past room squared plus 1) skips the square root.
+  const sx = self.pos.x;
+  const sy = self.pos.y;
+  const friends = state.friends;
+  const far2 = room * room + 1;
+  let over = null;
+  for (let i = 0; i < friends.length; i++) {
+    const fr = friends[i];
+    const fx = fr.x;
+    const fy = fr.y;
+    const up = fy - sy;
+    if (up > 2.5 && up < overH && Math.abs(fx - sx) < overW) over = fr;
+    const dx = sx - fx;
+    const dy = sy - fy;
+    if (dx * dx + dy * dy > far2) continue;
     const d = Math.hypot(dx, dy);
     if (d >= room) continue;
     const push = (2 * (room - d)) / Math.max(d, 0.5);
@@ -483,7 +496,7 @@ function tick() {
   if (!state.body || state.body.n !== parts.length) measure();
   const spare = (state.body.m * G * 1.04) / Math.max(1, (state.body.na + state.body.nb) * LIFT);
   // Low, or far under where it should be, height comes first: barely leaning, it climbs on all it has.
-  const climb = self.pos.y < 25 || (py - self.pos.y > 40 && spare > 0.8); // round 5: with lift to spare it leans while it climbs
+  const climb = sy < 25 || (py - sy > 40 && spare > 0.8); // round 5: with lift to spare it leans while it climbs
   // Never up into a friend (2026-11-10): the comb wakes as columns of gunships each resting on the one under it, and a
   // column that climbs all at once climbs as one stack, pressed together, and the touching rolls some of them over onto
   // the rest (r against rw, seed 4: 13 of 60 past 0.6 rad of lean in the first 12 s, 16 left in a heap). With a friend
@@ -493,8 +506,7 @@ function tick() {
   // into it rolled over. Shatter-rw against Shatter-r, 10 duels: whole gunships still on the ground at 150 s, 28
   // before, 0 now. The cost: the last of the comb is off at about 35 s (before: 6 s), half of it by 25 s.
   // Held `overWait` s, what is over it is not leaving (a heap of fallen friends): it slides out from under at its height.
-  let over = null;
-  for (const fr of state.friends) if (Math.abs(fr.x - self.pos.x) < overW && fr.y - self.pos.y > 2.5 && fr.y - self.pos.y < overH) over = fr;
+  // (`over` is found in the loop above.)
   if (!over) state.underSince = undefined;
   else if (state.underSince === undefined) state.underSince = time;
   if (over && time - state.underSince < overWait) fly(self.pos.x, self.pos.y, speed, 0.12, 0, 0, true);
