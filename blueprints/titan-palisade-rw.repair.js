@@ -102,13 +102,13 @@ const crashIn = param('crashIn', 1.5, { min: 0.1, max: 5 }); // s to the ground 
 const rest = param('rest', 1, { min: 0, max: 1 });
 const restAt = param('restAt', 0.85, { min: 0, max: 1 }); // share of full health under which a part in use is rested
 const restMax = param('restMax', 2.5, { min: 1.1, max: 10 }); // s a part is held off at most, healed or not
-const restProps = param('restProps', 2, { min: 0, max: 20 }); // propellers held off at once, at most half on a side
+const restProps = param('restProps', 4, { min: 0, max: 20 }); // propellers held off at once, at most half on a side
 const restLift = param('restLift', 1.5, { min: 1, max: 3 }); // its lift over its weight with them off must stay over this
 const restRadar = param('restRadar', 0.5, { min: 0, max: 1 }); // a radar only under this share: it is a panel's eyes
 // A gun or a rotator is rested only once nothing has hit it for `restQuiet` s: one under fire would die resting, and a
 // second of a gun not firing is 10 shells, twice its health in damage (v1 rested them under fire: its panels lost the
-// melee faster, rw against r seeds 4 to 9, right seat).
-const restQuiet = param('restQuiet', 2, { min: 0, max: 30 });
+// melee faster, rw against r seeds 4 to 9, right seat). 1.2 s: how long an enemy battery stays on one gun.
+const restQuiet = param('restQuiet', 1.2, { min: 0, max: 30 });
 
 // Of the 16 orders a tick (`jobs().free`, refused ones counted), those a look keeps for selling: with all 16 on heals
 // the tank turned down it would never sell. And what a part sells for whole.
