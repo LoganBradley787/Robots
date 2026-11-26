@@ -1399,14 +1399,30 @@ export class World {
   private markBusy(): void {
     let readsFor: Robot | undefined;
     let reads: OutputReads | undefined;
+    // The robot's channels, looked up once per robot; the part an output's pool is for, read by one closure.
+    let chansFor: Robot | undefined;
+    let chans: Map<string, Map<string, number>> | undefined;
+    let poolRobot: Robot | undefined;
+    let poolPart: PartInstance | undefined;
+    const pool = (): { stored: number; capacity: number } => this.lazyPool(poolRobot as Robot, chunkIndex(poolRobot as Robot, (poolPart as PartInstance).id))();
     markBusy(this.robots, this.tickCount, (robot, part, name) => {
-      const input = part.def.inputs.find((c) => c.name === name);
-      if (input) return this.channels.get(robot.id)?.get(part.id)?.get(name) ?? input.default;
+      const inputs = part.def.inputs;
+      for (let i = 0; i < inputs.length; i++) {
+        const input = inputs[i] as (typeof inputs)[number];
+        if (input.name !== name) continue;
+        if (chansFor !== robot) {
+          chansFor = robot;
+          chans = this.channels.get(robot.id);
+        }
+        return chans?.get(part.id)?.get(name) ?? input.default;
+      }
       if (readsFor !== robot) {
         readsFor = robot;
         reads = this.outputReads(robot);
       }
-      return this.outputOf(part, name, () => this.lazyPool(robot, chunkIndex(robot, part.id))(), reads as OutputReads) ?? 0;
+      poolRobot = robot;
+      poolPart = part;
+      return this.outputOf(part, name, pool, reads as OutputReads) ?? 0;
     });
   }
 
@@ -1420,6 +1436,36 @@ export class World {
    * S3: a body that touches nothing feels its robot's velocity change instead of its own, so a fast-spinning robot does
    * not set off its own wheels' fuzes. Every part takes crash damage from what it touched (`contactCrash`).
    */
+  /** A body's velocity change this step, gravity aside (`checkImpacts`): undefined for no such body, or one just kicked. */
+  private ownHit(robot: Robot, index: number): { dv: number; ux: number; uy: number } | undefined {
+    const group = robot.groups[index];
+    if (!group || this.unsettled.has(group.bodyId)) return undefined;
+    const s = this.physics.state(group.bodyId);
+    const p = this.physics.prevState(group.bodyId);
+    return crashHit(s.vx - p.vx, s.vy - p.vy - this.gravityY * this.dt);
+  }
+
+  /**
+   * Review S3: the robot's velocity change, its bodies' weighted by mass, gravity aside. What its joints do between
+   * its own bodies cancels out of it, so a wheel or a turret swung round by a spinning robot (`w * w * r * dt` a
+   * step, with nothing touching it) feels only what the whole robot does. Undefined while any body is unsettled.
+   */
+  private wholeHit(robot: Robot): { dv: number; ux: number; uy: number } | undefined {
+    let mass = 0;
+    let mx = 0;
+    let my = 0;
+    for (const g of robot.groups) {
+      if (this.unsettled.has(g.bodyId)) return undefined;
+      const m = this.physics.massProperties(g.bodyId).mass;
+      const s = this.physics.state(g.bodyId);
+      const p = this.physics.prevState(g.bodyId);
+      mass += m;
+      mx += m * (s.vx - p.vx);
+      my += m * (s.vy - p.vy - this.gravityY * this.dt);
+    }
+    return mass > 0 ? crashHit(mx / mass, my / mass) : undefined;
+  }
+
   private checkImpacts(): void {
     for (const [body, until] of this.unsettled) if (until < this.tickCount) this.unsettled.delete(body);
     for (const [body, until] of this.kicked) if (until < this.tickCount) this.kicked.delete(body);
@@ -1428,33 +1474,8 @@ export class World {
       const lists = partLists(robot);
       // Each body's velocity change this step (gravity aside), read once: undefined for a body that was just kicked.
       const hits: ({ dv: number; ux: number; uy: number } | undefined)[] = [];
-      const ownHit = (index: number): { dv: number; ux: number; uy: number } | undefined => {
-        const group = robot.groups[index];
-        if (!group || this.unsettled.has(group.bodyId)) return undefined;
-        const s = this.physics.state(group.bodyId);
-        const p = this.physics.prevState(group.bodyId);
-        return crashHit(s.vx - p.vx, s.vy - p.vy - this.gravityY * this.dt);
-      };
-      // Review S3: the robot's velocity change, its bodies' weighted by mass, gravity aside. What its joints do between
-      // its own bodies cancels out of it, so a wheel or a turret swung round by a spinning robot (`w * w * r * dt` a
-      // step, with nothing touching it) feels only what the whole robot does. Undefined while any body is unsettled.
+      // The robot's own (`wholeHit`), worked out when first needed: null until then.
       let whole: { dv: number; ux: number; uy: number } | undefined | null = null;
-      const wholeHit = (): { dv: number; ux: number; uy: number } | undefined => {
-        if (whole !== null) return whole;
-        let mass = 0;
-        let mx = 0;
-        let my = 0;
-        for (const g of robot.groups) {
-          if (this.unsettled.has(g.bodyId)) return (whole = undefined);
-          const m = this.physics.massProperties(g.bodyId).mass;
-          const s = this.physics.state(g.bodyId);
-          const p = this.physics.prevState(g.bodyId);
-          mass += m;
-          mx += m * (s.vx - p.vx);
-          my += m * (s.vy - p.vy - this.gravityY * this.dt);
-        }
-        return (whole = mass > 0 ? crashHit(mx / mass, my / mass) : undefined);
-      };
       // The hit a body's parts feel: its own when it touches something (terrain, another robot, debris, its own
       // robot's other bodies), so a wheel landing or driven into a wall still takes its crash; else the robot's. A
       // single body is its robot, and a step that jolted nothing past `CRASH_FLOOR` either way breaks nothing.
@@ -1462,12 +1483,13 @@ export class World {
       // Whether a hit could set off a fuze of this robot: the usual tick it cannot, and no part is looked at.
       let felt = false;
       for (const index of lists.groups) {
-        const own = ownHit(index);
+        const own = this.ownHit(robot, index);
         hits[index] = own;
         let hit = own;
         const group = robot.groups[index];
         if (own && group && robot.groups.length > 1) {
-          const all = wholeHit();
+          if (whole === null) whole = this.wholeHit(robot);
+          const all = whole;
           if (Math.max(own.dv, all?.dv ?? Infinity) > CRASH_FLOOR && this.physics.contactPoints(group.bodyId).length === 0) hit = all;
         }
         chosen[index] = hit;
