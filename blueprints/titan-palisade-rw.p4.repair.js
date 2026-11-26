@@ -83,6 +83,15 @@ const wayMax = param('wayMax', 8, { min: 0, max: 40 }); // cells it builds throu
 const burnFor = param('burnFor', 4, { min: 0, max: 60 }); // s it does not make again what it made and lost before it was healed
 const crashV = param('crashV', 15, { min: 5, max: 100 }); // m/s down: a hit this hard takes most of a keep
 const crashIn = param('crashIn', 1.5, { min: 0.1, max: 5 }); // s to the ground at which it sells what the hit would take
+// Resting (the busy rule, 2026-11-22: a part in use cannot be healed, nor for 1 s after). A hurt gun, propeller,
+// thruster, rotator or radar it can spare is switched off by id after the pilot's own writes (this script runs second,
+// so its `set()` wins), healed once it has been idle long enough, and let go. Param `rest` 0 turns it off.
+const rest = param('rest', 1, { min: 0, max: 1 });
+const restAt = param('restAt', 0.85, { min: 0, max: 1 }); // share of full health under which a part in use is rested
+const restMax = param('restMax', 2.5, { min: 1.1, max: 10 }); // s a part is held off at most, healed or not
+const restProps = param('restProps', 2, { min: 0, max: 20 }); // propellers held off at once, at most half on a side
+const restLift = param('restLift', 1.5, { min: 1, max: 3 }); // its lift over its weight with them off must stay over this
+const restRadar = param('restRadar', 0.5, { min: 0, max: 1 }); // a radar only under this share: it is a panel's eyes
 
 // Of the 16 orders a tick (`jobs().free`, refused ones counted), those a look keeps for selling: with all 16 on heals
 // the tank turned down it would never sell. And what a part sells for whole.
@@ -90,6 +99,8 @@ const SELL = 4;
 const WORTH = { frame: 1, propeller: 1, gun: 1, rotator: 1.5, thruster: 1, densebattery: 3, smallreactor: 30, armorplate: 5, radar: 5, decoupler: 1, core: 50 };
 const worth = (type) => WORTH[type] ?? 1;
 const LIFT = 120; // N, a propeller at full
+// What it writes to 0 to rest each kind of part it may rest (its def's `busy` channel).
+const REST = { gun: 'fire', propeller: 'throttle', thruster: 'throttle', rotator: 'turn', radar: 'on' };
 
 const CELLS = new Map();
 const cellOf = (id) => {
@@ -137,6 +148,84 @@ function setup() {
   state.toldAt = -100;
   state.mendAt = -100;
   state.next = -1; // tick of its next look
+  state.rest = {}; // part id: { ch, since, fresh, healed } while it is held off to be healed
+  state.restWake = -1; // tick at which a part held off is next due to be healable
+}
+
+/** Holds off every part it rests: written every tick it runs, and made again while it sleeps. */
+function holdRests() {
+  for (const id in state.rest) set(id, state.rest[id].ch, 0);
+}
+
+/**
+ * Which hurt parts in use to rest now, and which to let go. `kit` is this look's `own()` list, `live` the ids alive,
+ * `busy` the parts with a job on them. A part is let go once full, once its heal ended, or after `restMax` s. Started:
+ * the most hurt first, one gun a turret while another of its guns shoots, one rotator while another turret has guns,
+ * propellers while the lift left stays over `restLift`, one thruster a side, the radar only under `restRadar`.
+ */
+function pickRests(kit, live, busy, now, cash) {
+  const t = Math.round(time * 60);
+  const held = { gun: {}, rotator: 0, pa: 0, pb: 0, props: 0, ta: 0, tb: 0, radar: 0 };
+  const byId = new Map(kit.map((q) => [q.id, q]));
+  for (const id of Object.keys(state.rest)) {
+    const r = state.rest[id];
+    const q = byId.get(id);
+    const share = q ? q.health / q.maxHealth : 0;
+    const done = !live.has(id) || state.sold[id] || share >= 1 || (r.healed && !busy.has(id)) || time - r.since > restMax;
+    if (done) {
+      delete state.rest[id];
+      continue;
+    }
+    if (r.fresh) continue;
+    countRest(held, id);
+  }
+  if (rest < 1 || cash < 0.05) return;
+  const want = kit.filter((q) => REST[q.type] && !state.rest[q.id] && !busy.has(q.id) && !state.sold[q.id] && q.busy > 0 && q.health / q.maxHealth < (q.type === 'radar' ? restRadar : restAt));
+  want.sort((a, b) => a.health / a.maxHealth - b.health / b.maxHealth);
+  const turrets = Object.keys(now.guns).filter((k) => now.rot[k] && now.guns[k] > 0).length;
+  for (const q of want) {
+    const b = BP.get(q.id);
+    if (!b) continue;
+    if (q.type === 'gun') {
+      if (!b.turret || (held.gun[b.turret] ?? 0) > 0 || (now.guns[b.turret] ?? 0) < 2) continue;
+    } else if (q.type === 'rotator') {
+      if (held.rotator > 0 || turrets < 2) continue;
+    } else if (q.type === 'propeller') {
+      const side = b.side;
+      if (now.wreck || now.down || held.props >= restProps || (side !== '' && held[side] >= Math.ceil(restProps / 2))) continue;
+      if (now.lift - LIFT * (held.props + 1) < restLift * now.weight) continue;
+    } else if (q.type === 'thruster') {
+      const side = b.side;
+      if (side === '' || held[side] > 0) continue;
+    } else if (q.type === 'radar') {
+      if (held.radar > 0) continue;
+    }
+    state.rest[q.id] = { ch: REST[q.type], since: time, fresh: false, healed: false };
+    countRest(held, q.id);
+    state.tally['rested ' + q.type] = (state.tally['rested ' + q.type] ?? 0) + 1;
+    const wake = t + Math.ceil(q.busy * 60) + 1;
+    if (state.restWake < t || wake < state.restWake) state.restWake = wake;
+  }
+}
+
+const thrusterSide = (tags) => {
+  for (const t of tags) {
+    if (t === 'ta' || t.endsWith('.ta')) return 'ta';
+    if (t === 'tb' || t.endsWith('.tb')) return 'tb';
+  }
+  return '';
+};
+
+function countRest(held, id) {
+  const b = BP.get(id);
+  if (!b) return;
+  if (b.type === 'gun' && b.turret) held.gun[b.turret] = (held.gun[b.turret] ?? 0) + 1;
+  else if (b.type === 'rotator') held.rotator++;
+  else if (b.type === 'radar') held.radar++;
+  else if (b.type === 'propeller') {
+    held.props++;
+    if (b.side) held[b.side]++;
+  } else if (b.type === 'thruster' && b.side) held[b.side]++;
 }
 
 function learn() {
@@ -148,7 +237,7 @@ function learn() {
   const all = parts.map((p) => ({ id: p.id, type: p.type, tags: p.tags })).concat((lost() ?? []).map((p) => ({ id: p.id, type: p.type, tags: p.tags })));
   for (const p of all) {
     const q = cellOf(p.id);
-    BP.set(p.id, { id: p.id, type: p.type, x: q.x, y: q.y, turret: turretOf(p.tags) });
+    BP.set(p.id, { id: p.id, type: p.type, x: q.x, y: q.y, turret: turretOf(p.tags), side: p.type === 'thruster' ? thrusterSide(p.tags) : sideOf(p.tags) });
   }
   // What each propeller side had to start with: which is the weaker is a share of this (a panel has 15 `pa`, 12 `pb`).
   state.had = { pa: 0, pb: 0 };
@@ -278,7 +367,7 @@ function wants(gone, now) {
 function offers(short, hard, live, now, busy, drag) {
   const out = [];
   // Never a part with a job on it, nor one it made and has not healed (at 1 percent it sells for half its build).
-  const ok = (id) => live.has(id) && !busy.has(id) && !state.sold[id] && !state.fresh[id] && time - (state.held[id] ?? -1000) >= heldFor && id !== state.coreId && !state.cover.includes(id);
+  const ok = (id) => live.has(id) && !busy.has(id) && !state.sold[id] && !state.fresh[id] && !state.rest[id] && time - (state.held[id] ?? -1000) >= heldFor && id !== state.coreId && !state.cover.includes(id);
   const most = drag ? 60 : Math.min(60, Math.ceil(2 * short) + 6);
   const byFar = (a, b) => fromCore(b.x, b.y) - fromCore(a.x, a.y);
   const mine = [];
@@ -447,6 +536,8 @@ function think() {
         free--;
         if (done.ok) {
           state.fresh[w.id] = w.why;
+          // Made at 1 percent: held off from the tick it lands, so it is healable at once and not shot up in use.
+          if (rest >= 1 && REST[w.type]) state.rest[w.id] = { ch: REST[w.type], since: time, fresh: true, healed: false };
           state.spent[w.why] = (state.spent[w.why] ?? 0) + w.cost;
           money -= w.cost;
           cash -= w.cost;
@@ -482,7 +573,8 @@ function think() {
   const mendNow = time - state.mendAt >= mendEvery && time - state.hitAt >= medicFor;
   if (mendNow) state.mendAt = time;
   const fresh = Object.keys(state.fresh).slice(0, 40);
-  const kit = (mendNow ? own() : own({ of: fresh.concat(state.cover, [state.coreId, 'gun', 'rotator', 'radar', 'propeller']) })) ?? [];
+  const kit = (mendNow ? own() : own({ of: fresh.concat(state.cover, Object.keys(state.rest), [state.coreId, 'gun', 'rotator', 'radar', 'propeller', 'thruster']) })) ?? [];
+  pickRests(kit, live, busy, now, cash);
   const alive = new Set(kit.map((q) => q.id));
   for (const id of fresh) if (!alive.has(id) && !busy.has(id)) delete state.fresh[id];
   let coverHp = 0;
@@ -503,7 +595,7 @@ function think() {
     // A propeller is 15 health, three shells: healed while it stands it costs half of one made again, and is never at 1
     // percent. Short of lift, as soon as anything.
     const prop = q.type === 'propeller' && !now.wreck;
-    q.rank = cov === 0 ? 0 : cov === 1 ? 1 : q.type === 'rotator' || q.type === 'radar' || (prop && short) ? 2 : q.type === 'gun' || prop ? 3 : 4;
+    q.rank = cov === 0 ? 0 : cov === 1 ? 1 : q.type === 'rotator' || q.type === 'radar' || (prop && short) || state.rest[q.id] ? 2 : q.type === 'gun' || prop ? 3 : 4;
     if (q.rank === 4 && !state.fresh[q.id] && share >= mendAt) continue;
     q.calm = b ? calm(b.x, b.y) : true;
     heals.push(q);
@@ -537,6 +629,7 @@ function think() {
       cash -= paid;
       healed++;
       busy.add(q.id);
+      if (state.rest[q.id]) state.rest[q.id].healed = true;
     }
   }
   if (healed > 0) made.healed = healed;
@@ -642,6 +735,7 @@ function tick() {
       return;
     }
   }
+  holdRests();
   const t = Math.round(time * 60);
   // Its first look on a tick of its own draw (`random` is seeded per robot): eleven of it spawned together look on
   // different ticks.
@@ -659,6 +753,8 @@ function tick() {
     // Jobs running (what it just ordered, a sale, a heal): it looks again as soon as they land.
     const running = (jobs()?.jobs.length ?? 0) > 0;
     state.next = t + (again ? 1 : running ? busyEvery : every);
+    // A part held off is looked at again the tick it can be healed.
+    if (state.restWake > t) state.next = Math.min(state.next, state.restWake);
   }
   if (time - state.hitAt < medicFor) return;
   sleep(Math.max(0, Math.min(air ? 4 : 60, state.next - t - 1)));
