@@ -16,7 +16,7 @@ import type { Arena } from './arena';
 import { groundOf, type Ground } from './ground';
 import { contactFrame, extrasJson, HEADER, layoutJson, layoutPatch, numberCount, put, sameNames, SELF, type LayoutPart, type ScriptFrame, type ScriptLayout } from '../script/frame';
 import { partSpec, partSpecsJson } from '../script/partSpec';
-import { readScanOptions, scanAsks, selectScanned, type ScanOptions } from '../script/scanOptions';
+import { readScanOptions, scanAsks, scanFilter, selectScanned, type ScanOptions } from '../script/scanOptions';
 import { sees, type SensorPose } from '../sensors/sight';
 import { jammed, jamNear, type JamBubble } from '../sensors/jam';
 import { SMOKE_DRIFT, smokeBlocks, type SmokeCloud } from '../sensors/smoke';
@@ -470,6 +470,8 @@ export class World {
    * (headless, or a piece that broke off) keeps its values frozen here: that is latching (`04`).
    */
   private readonly channels = new Map<number, Map<string, Map<string, number>>>();
+  /** The part objects a scan's list was made from, in its order (`scanned`). Derived, never hashed. */
+  private readonly scannedParts = new WeakMap<readonly ScannedPart[], PartInstance[]>();
   /** Each robot's `ScriptServices` (`servicesFor`), kept while the robot object lives. Derived, never hashed. */
   private readonly scriptServices = new WeakMap<Robot, ScriptServices>();
   private pendingClearDebris = false;
@@ -2894,11 +2896,16 @@ export class World {
     if (typeof read === 'string') return `!${read.replace('scan()', 'own()')}`;
     const poseOf = this.poser(robot);
     const list: ScannedPart[] = [];
+    const parts: PartInstance[] = [];
+    // Without `most` and `from` only the parts `of` and `has` let through matter: the rest are not listed at all.
+    const keep = read.most === undefined && read.from === undefined ? scanFilter(read) : undefined;
     for (const p of robot.parts.values()) {
+      if (keep && !keep(p.id, p.def.id, p)) continue;
       const pose = poseOf(p);
       list.push({ id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health });
+      parts.push(p);
     }
-    const picked = scanAsks(read) ? selectScanned(list, (i) => robot.parts.get((list[i] as ScannedPart).id), read) : list;
+    const picked = scanAsks(read) ? selectScanned(list, (i) => parts[i], read) : list;
     if (typeof picked === 'string') return `!${picked.replace('scan()', 'own()')}`;
     return JSON.stringify(
       picked.map((e) => {
@@ -3743,7 +3750,9 @@ export class World {
     if (!seen) return null;
     if (!scanAsks(opts)) return seen.list;
     const { robot, list } = seen;
-    return selectScanned(list, (i) => robot.parts.get((list[i] as ScannedPart).id), opts);
+    // The part objects the list was made from, in its order (the same ones robot.parts holds while scripts run).
+    const parts = this.scannedParts.get(list);
+    return selectScanned(list, parts ? (i) => parts[i] : (i) => robot.parts.get((list[i] as ScannedPart).id), opts);
   }
 
   /** Everything `scan(id)` sees of a robot, and whose parts they are. */
@@ -3757,12 +3766,15 @@ export class World {
     if (known) return { robot: r, list: known };
     const poseOf = this.poser(r);
     const out: ScannedPart[] = [];
+    const parts: PartInstance[] = [];
     for (const bp of r.blueprint.parts) {
       const p = r.parts.get(bp.id);
       if (!p || (decoy && p.id !== decoy.partId)) continue;
       const pose = poseOf(p);
       out.push({ id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health });
+      parts.push(p);
     }
+    this.scannedParts.set(out, parts);
     if (!decoy) this.pass?.scans.set(r, out);
     return { robot: r, list: out };
   }

@@ -109,15 +109,17 @@ export interface ScanPartInfo {
  */
 export function selectScanned(parts: readonly ScannedPart[], info: (i: number) => ScanPartInfo | undefined, opts: ScanOptions): ScannedPart[] | string {
   let sel: number[] = [];
-  const of = opts.of;
-  const has = opts.has;
+  // The names as sets: a part is let through when its id, its type or one of its tags is one of `of`, and when one of
+  // its inputs or outputs is one of `has` (the same parts as asking each name in turn).
+  const of = opts.of ? new Set(opts.of) : undefined;
+  const has = opts.has ? new Set(opts.has) : undefined;
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i] as ScannedPart;
     if (of || has) {
       const about = info(i);
       if (!about) continue;
-      if (of && !of.some((n) => n === p.id || n === p.type || about.tags.includes(n))) continue;
-      if (has && !has.some((n) => about.def.inputs.some((c) => c.name === n) || about.def.outputs.some((c) => c.name === n))) continue;
+      if (of && !of.has(p.id) && !of.has(p.type) && !anyIn(about.tags, of)) continue;
+      if (has && !anyNamed(about.def.inputs, has) && !anyNamed(about.def.outputs, has)) continue;
     }
     sel.push(i);
   }
@@ -150,6 +152,32 @@ export function selectScanned(parts: readonly ScannedPart[], info: (i: number) =
 }
 
 /**
+ * The test `of` and `has` put a part to in `selectScanned`, for a caller that wants to leave parts out before it lists
+ * them (undefined when the options have neither). Without `most` and `from`, the parts this lets through, listed and
+ * handed to `selectScanned` with the same options, come back exactly as the whole list would.
+ */
+export function scanFilter(opts: ScanOptions): ((id: string, type: string, about: ScanPartInfo) => boolean) | undefined {
+  if (!opts.of && !opts.has) return undefined;
+  const of = opts.of ? new Set(opts.of) : undefined;
+  const has = opts.has ? new Set(opts.has) : undefined;
+  return (id, type, about) => {
+    if (of && !of.has(id) && !of.has(type) && !anyIn(about.tags, of)) return false;
+    if (has && !anyNamed(about.def.inputs, has) && !anyNamed(about.def.outputs, has)) return false;
+    return true;
+  };
+}
+
+function anyIn(names: readonly string[], set: ReadonlySet<string>): boolean {
+  for (let j = 0; j < names.length; j++) if (set.has(names[j] as string)) return true;
+  return false;
+}
+
+function anyNamed(list: readonly { name: string }[], set: ReadonlySet<string>): boolean {
+  for (let j = 0; j < list.length; j++) if (set.has((list[j] as { name: string }).name)) return true;
+  return false;
+}
+
+/**
  * For each part `sel[k]`: the summed health and the count of the other parts whose middle is within `wide` m of the
  * straight line from `from` to that part's middle, and between them (more than 0 and less than its distance minus
  * `COVER_GAP` along the line). Sums are added in blueprint order, so the answer does not depend on how the candidates
@@ -161,6 +189,9 @@ export function coverAlong(parts: readonly ScannedPart[], sel: readonly number[]
   const n = parts.length;
   const rx = new Float64Array(n);
   const ry = new Float64Array(n);
+  // Sorting pays only when many parts are asked about, more than 2 log2(n + 1) + 8; either way the same parts are found.
+  const sorted = manyAsked(sel.length, n + 1);
+  // The nearest part's distance is only needed for the sorted search's window.
   let rmin = Infinity;
   for (let i = 0; i < n; i++) {
     const p = parts[i] as ScannedPart;
@@ -168,8 +199,10 @@ export function coverAlong(parts: readonly ScannedPart[], sel: readonly number[]
     const y = p.pos.y - from.y;
     rx[i] = x;
     ry[i] = y;
-    const r = hypot(x, y);
-    if (r > 0 && r < rmin) rmin = r;
+    if (sorted) {
+      const r = hypot(x, y);
+      if (r > 0 && r < rmin) rmin = r;
+    }
   }
   const health: number[] = [];
   const count: number[] = [];
@@ -183,8 +216,6 @@ export function coverAlong(parts: readonly ScannedPart[], sel: readonly number[]
     if (along <= 0 || along >= d - COVER_GAP) return;
     if (Math.abs(qx * uy - qy * ux) < wide) hits.push(q);
   };
-  // Sorting pays only when many parts are asked about, more than 2 log2(n + 1) + 8; either way the same parts are found.
-  const sorted = manyAsked(sel.length, n + 1);
   let order: Int32Array | undefined;
   let ang: Float64Array | undefined;
   let half = Math.PI / 2;
