@@ -307,6 +307,9 @@ function sell(need, h, l, hard, real, mending) {
     const f = fore(cellOf(p.id).x);
     return (f < spar ? 1000 : 0) - l.short * f;
   };
+  // Each list below is sorted by a number worked out once a part (`by`), not once a comparison: the same numbers, so the
+  // same order.
+  const by = (list, value) => list.map((p) => ({ p, v: value(p) }));
   let left = h.dense.length - minDense;
   // The stern block first, for a want, furthest from the core first. Not the rows level with the core: those are all
   // that joins it to the hull. Not what it has just made there (`keepMade`, in `think`), and not next to a part of the
@@ -319,15 +322,15 @@ function sell(need, h, l, hard, real, mending) {
       const c = cellOf(p.id);
       return mending.some((m) => Math.abs(m.x - c.x) <= 1 && Math.abs(m.y - c.y) <= 1);
     };
-    const stern = h.dense.filter((p) => fromCore(p) <= keepR - 3 && Math.abs(cellOf(p.id).y - state.c.y) > 1 && !state.sold[p.id] && !holds(p)).sort((a, b) => fromCore(b) - fromCore(a));
-    for (const p of stern) {
+    const stern = by(h.dense, fromCore).filter((s) => s.v <= keepR - 3 && Math.abs(cellOf(s.p.id).y - state.c.y) > 1 && !state.sold[s.p.id] && !holds(s.p)).sort((a, b) => b.v - a.v);
+    for (const { p } of stern) {
       if (got >= need || left <= 0) break;
       take(p.id, 2.4);
       left--;
     }
   }
-  const dense = h.dense.filter((p) => holdsNothing(p, h) && !state.sold[p.id]).sort((a, b) => rank(a) - rank(b));
-  for (const p of dense) {
+  const dense = by(h.dense.filter((p) => holdsNothing(p, h) && !state.sold[p.id]), rank).sort((a, b) => a.v - b.v);
+  for (const { p } of dense) {
     if (got >= need || left <= 0) break;
     take(p.id, 2.4);
     left--;
@@ -341,17 +344,18 @@ function sell(need, h, l, hard, real, mending) {
   }
   if (got < need && l.times > sellTo) {
     const spare = Math.ceil(((l.times - sellTo) * self.mass * 9.81) / lift1);
-    const row = parts.filter((p) => p.type === 'propeller' && lifter(p) && cellOf(p.id).y === 2 && !state.sold[p.id]);
-    row.sort((a, b) => (l.short * (b.pos.x - l.cx) - l.short * (a.pos.x - l.cx)) * state.dir);
-    for (const p of row.slice(0, spare)) {
+    const row = by(parts.filter((p) => p.type === 'propeller' && lifter(p) && cellOf(p.id).y === 2 && !state.sold[p.id]), (p) => p.pos.x);
+    row.sort((a, b) => (l.short * (b.v - l.cx) - l.short * (a.v - l.cx)) * state.dir);
+    for (const { p } of row.slice(0, spare)) {
       if (got >= need) break;
       take(p.id, 1);
     }
   }
   if (got < need && hard) {
-    const plates = parts.filter((p) => p.type === 'armorplate' && !state.sold[p.id]);
-    plates.sort((a, b) => Math.abs(cellOf(b.id).x - state.c.x) + Math.abs(cellOf(b.id).y - state.c.y) - Math.abs(cellOf(a.id).x - state.c.x) - Math.abs(cellOf(a.id).y - state.c.y));
-    for (const p of plates) {
+    // Cells from the core, across and up: whole numbers, so the sum is the same in any order.
+    const plates = by(parts.filter((p) => p.type === 'armorplate' && !state.sold[p.id]), (p) => Math.abs(cellOf(p.id).x - state.c.x) + Math.abs(cellOf(p.id).y - state.c.y));
+    plates.sort((a, b) => b.v - a.v);
+    for (const { p } of plates) {
       if (got >= need || Math.abs(cellOf(p.id).x - state.c.x) <= 3) break;
       take(p.id, 5);
     }
@@ -360,17 +364,18 @@ function sell(need, h, l, hard, real, mending) {
     // On the ground a bay does it no good: under its own weight it sells down to none, and bays it made itself too. Up, a
     // bay it just paid 50.5 for sells for 50 at most, and a hurt one for less: a loss.
     const falling = l.times < 1;
-    const bays = parts.filter((p) => p.type === 'fabbay').sort((a, b) => fore(cellOf(b.id).x) - fore(cellOf(a.id).x));
-    const forSale = bays.filter((p) => falling || !state.bayMade[p.id]);
-    for (const p of forSale.slice(0, Math.max(0, bays.length - (falling ? 0 : minBays)))) {
+    const bays = by(parts.filter((p) => p.type === 'fabbay'), (p) => fore(cellOf(p.id).x)).sort((a, b) => b.v - a.v);
+    const forSale = bays.filter((s) => falling || !state.bayMade[s.p.id]);
+    for (const { p } of forSale.slice(0, Math.max(0, bays.length - (falling ? 0 : minBays)))) {
       if (got >= need) break;
       take(p.id, 100);
     }
     // Last, under its own weight: the batteries in the hull, from the far ends, where they are not all that holds it
     // together (`think` leaves those).
     if (got < need && falling) {
-      const rest = h.dense.filter((p) => fore(cellOf(p.id).x) > keepR && !state.sold[p.id] && !out.some((o) => o.id === p.id)).sort((a, b) => fore(cellOf(b.id).x) - fore(cellOf(a.id).x));
-      for (const p of rest) {
+      const taken = new Set(out.map((o) => o.id));
+      const rest = by(h.dense, (p) => fore(cellOf(p.id).x)).filter((s) => s.v > keepR && !state.sold[s.p.id] && !taken.has(s.p.id)).sort((a, b) => b.v - a.v);
+      for (const { p } of rest) {
         if (got >= need) break;
         take(p.id, 2.4);
       }
