@@ -104,6 +104,18 @@ const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const tag0 = (p) => (p.tags.length > 0 ? p.tags[0] : '');
 const turretOf = (p) => (TURRET.includes(tag0(p)) ? tag0(p) : null);
 const bankOf = (p) => (p.type === 'booster' && BANKS.includes(tag0(p)) ? tag0(p) : null);
+// What each walk of `parts` asks of a part, worked out once a part id (its id names its type and cell, its tags never
+// change): its cell, the cell's key, its turret and its push bank.
+const FACTS = new Map();
+const factsOf = (p) => {
+  let f = FACTS.get(p.id);
+  if (f === undefined) {
+    const c = cellOf(p.id);
+    f = { x: c.x, y: c.y, k: key(c.x, c.y), turret: turretOf(p), bank: bankOf(p) };
+    FACTS.set(p.id, f);
+  }
+  return f;
+};
 // The cell a part's second cell is in, for a laser (two cells, the second one up unturned).
 const second = (c, rot) => (rot === 90 ? { x: c.x - 1, y: c.y } : rot === 180 ? { x: c.x, y: c.y - 1 } : rot === 270 ? { x: c.x + 1, y: c.y } : { x: c.x, y: c.y + 1 });
 
@@ -246,11 +258,14 @@ function onRay(x, y, pad) {
 /** Its own parts first on each enemy beam's line, two a line: what the beam burns now, and what it burns next. */
 function hitsNow() {
   const best = state.rays.map(() => []);
+  const rays = state.rays;
   for (const p of parts) {
-    for (let i = 0; i < state.rays.length; i++) {
-      const r = state.rays[i];
-      const ex = p.pos.x - r.x;
-      const ey = p.pos.y - r.y;
+    const px = p.pos.x;
+    const py = p.pos.y;
+    for (let i = 0; i < rays.length; i++) {
+      const r = rays[i];
+      const ex = px - r.x;
+      const ey = py - r.y;
       const along = ex * r.dx + ey * r.dy;
       if (along <= 0 || along > beamR) continue;
       if (Math.abs(ex * r.dy - ey * r.dx) > 0.75) continue;
@@ -479,22 +494,24 @@ function offers(short, hard, live, front, busy) {
   const keepOut = new Set(state.watch);
   // Never what has a job on it (its scrap is refused, and the sale loop stops at the first refusal), nor what it made
   // and has not healed yet: a plate made at the back was the first offered, sold at 1 percent for next to nothing.
-  const ok = (p) => !state.sold[p.id] && !busy.has(p.id) && !keepOut.has(p.id) && !state.fresh[p.id] && p.on === '' && time - (state.held[p.id] ?? -1000) >= heldFor;
   const plates = [];
   const rest = [];
   const keepPlates = [];
+  const at = live.at;
   for (const p of parts) {
-    if (!ok(p)) continue;
-    const c = cellOf(p.id);
+    const id = p.id;
+    if (state.sold[id] || busy.has(id) || keepOut.has(id) || state.fresh[id] || p.on !== '' || time - (state.held[id] ?? -1000) < heldFor) continue;
+    const c = factsOf(p);
     const far = fromCore(c.x, c.y);
     if (p.type === 'armorplate') {
-      if (state.perch.has(key(c.x, c.y)) || c.y <= state.floor) continue;
+      if (state.perch.has(c.k) || c.y <= state.floor) continue;
       if (far <= keepR) {
         if (far > keepRing) keepPlates.push({ p, far });
         continue;
       }
-      // Off the outside only: sold from the inside, the holes join into a cut.
-      if (SIDES.every(([dx, dy]) => live.at.has(key(c.x + dx, c.y + dy)))) continue;
+      // Off the outside only: sold from the inside, the holes join into a cut. (The cells beside: x + 1, x - 1, y + 1,
+      // y - 1, as keys.)
+      if (at.has(c.k + 4096) && at.has(c.k - 4096) && at.has(c.k + 1) && at.has(c.k - 1)) continue;
       const f = front ? facing(c.x, c.y, front) : -1;
       plates.push({ p, f, far });
     } else if (hard && far > keepR && (p.type === 'frame' || p.type === 'gun')) rest.push({ p, y: c.y });
@@ -591,15 +608,15 @@ function think() {
   const live = { at: new Set(), core: null, rot: {}, bank: { fwd: 0, rev: 0 } };
   const turrets = [];
   for (const p of parts) {
-    live.at.add(key(cellOf(p.id).x, cellOf(p.id).y));
+    const f = factsOf(p);
+    live.at.add(f.k);
     if (p.id === state.coreId) live.core = p;
-    const t = turretOf(p);
+    const t = f.turret;
     if (t) {
       turrets.push(p.id);
       if (t === 'rotF' || t === 'rotB') live.rot[t] = p;
     }
-    const k = bankOf(p);
-    if (k) live.bank[k]++;
+    if (f.bank) live.bank[f.bank]++;
   }
   // Where it was hit last, in the world (a part's cell from the core's): the place to mend round.
   if (state.hit && live.core) {
