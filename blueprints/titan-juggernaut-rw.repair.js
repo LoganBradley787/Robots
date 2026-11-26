@@ -172,7 +172,17 @@ function setup() {
   }
 }
 
-const regionOf = (x, y) => `${Math.floor(x / region)},${Math.floor(y / region)}`;
+// A cell's region, named once a cell: `calm` asks it for every lost part each look.
+const REGIONS = new Map();
+const regionOf = (x, y) => {
+  const k = key(x, y);
+  let r = REGIONS.get(k);
+  if (r === undefined) {
+    r = `${Math.floor(x / region)},${Math.floor(y / region)}`;
+    REGIONS.set(k, r);
+  }
+  return r;
+};
 const calm = (x, y) => time - (state.heat[regionOf(x, y)] ?? -1000) > quiet;
 const fromCore = (x, y) => Math.max(Math.abs(x - state.c.x), Math.abs(y - state.c.y));
 
@@ -345,15 +355,58 @@ function settle(ids, busy) {
 function wants(gone, live, front) {
   const list = [];
   const open = new Set();
+  // What `add` turned down this look: why it was (its build refused lately, in a beam, on a turret) holds all look.
+  const no = new Set();
   const add = (p, why, hard) => {
-    if (open.has(p.id) || time < (state.until[p.id] ?? -1)) return;
-    if (inBeam(p, live) || state.rides.has(key(p.x, p.y))) return;
+    if (open.has(p.id) || no.has(p.id)) return;
+    if (time < (state.until[p.id] ?? -1) || inBeam(p, live) || state.rides.has(key(p.x, p.y))) {
+      no.add(p.id);
+      return;
+    }
     open.add(p.id);
     list.push({ id: p.id, cost: p.create, why, hard, type: p.type });
   };
-  const reach = gone.filter((p) => p.touching);
+  // One walk of what was lost: what touches, by what it is for, each list in the order `lost()` gives.
+  const reach = [];
+  const reachKey = []; // each one's cell key
+  const reachCalm = []; // whether its region is calm
   const lostAt = new Map();
-  for (const p of gone) if (p.type !== 'reactor') lostAt.set(key(p.x, p.y), p);
+  const rots = []; // lost rotators that do not touch
+  const beams = { rotF: [], rotB: [], laserF: [], laserB: [] };
+  const radars = [];
+  const keepIn = []; // within `keepR` of the core: { p, far }
+  const drive = { fwd: [], rev: [] }; // push banks: { p, calm }
+  const reactors = [];
+  const wheels = [];
+  const faces = []; // { p, s }: s its score, below
+  const guns = [];
+  for (const p of gone) {
+    const k = key(p.x, p.y);
+    if (p.type !== 'reactor') lostAt.set(k, p);
+    const t = p.tags[0];
+    if (!p.touching) {
+      if (t === 'rotF' || t === 'rotB') rots.push(p);
+      continue;
+    }
+    const c = calm(p.x, p.y);
+    reach.push(p);
+    reachKey.push(k);
+    reachCalm.push(c);
+    if (t === 'rotF' || t === 'rotB' || t === 'laserF' || t === 'laserB') beams[t].push(p);
+    if (p.type === 'radar') radars.push(p);
+    const far = fromCore(p.x, p.y);
+    if (far <= keepR) keepIn.push({ p, far });
+    if (p.type === 'booster' && (t === 'fwd' || t === 'rev')) drive[t].push({ p, calm: c });
+    if (!c) continue;
+    if (p.type === 'reactor') reactors.push(p);
+    else if (p.type === 'wheel') wheels.push(p);
+    else if (p.type === 'gun') guns.push(p);
+    else if (p.type === 'armorplate' || p.type === 'densebattery' || p.type === 'frame') {
+      // 5, below: what closes a hole first, facing the front first, then the nearest the core.
+      const around = (live.at.has(k + 4096) ? 1 : 0) + (live.at.has(k - 4096) ? 1 : 0) + (live.at.has(k + 1) ? 1 : 0) + (live.at.has(k - 1) ? 1 : 0);
+      faces.push({ p, s: around + 2 * (front ? facing(p.x, p.y, front) : 0) - far / 100 });
+    }
+  }
   // The way to a lost part that does not touch: the lost parts between it and the living robot, the nearest first.
   const way = (targets) => {
     const dist = new Map();
@@ -365,8 +418,10 @@ function wants(gone, live, front) {
     for (let d = 1; d <= bridgeMax && queue.length > 0; d++) {
       const next = [];
       for (const p of queue) {
-        for (const [dx, dy] of SIDES) {
-          const c = key(p.x + dx, p.y + dy);
+        const k = key(p.x, p.y);
+        // SIDES, in its order: x + 1, x - 1, y + 1, y - 1.
+        for (let s = 0; s < 4; s++) {
+          const c = s === 0 ? k + 4096 : s === 1 ? k - 4096 : s === 2 ? k + 1 : k - 1;
           const q = lostAt.get(c);
           if (q === undefined || dist.has(c)) continue;
           dist.set(c, d);
@@ -375,36 +430,43 @@ function wants(gone, live, front) {
       }
       queue = next;
     }
-    return reach.filter((q) => dist.has(key(q.x, q.y)) && dist.get(key(q.x, q.y)) > 0).sort((a, b) => dist.get(key(a.x, a.y)) - dist.get(key(b.x, b.y)));
+    const out = [];
+    for (let i = 0; i < reach.length; i++) {
+      const d = dist.get(reachKey[i]);
+      if (d !== undefined && d > 0) out.push({ p: reach[i], d });
+    }
+    out.sort((a, b) => a.d - b.d);
+    return out;
   };
   // 1: the beams: rotators, then lasers, then the way to a rotator that hangs in the air.
-  for (const t of ['rotF', 'rotB', 'laserF', 'laserB']) for (const p of reach.filter((q) => q.tags[0] === t)) add(p, 'beam', true);
-  const rots = gone.filter((q) => (q.tags[0] === 'rotF' || q.tags[0] === 'rotB') && !q.touching);
-  if (rots.length > 0) for (const p of way(rots)) add(p, 'perch', true);
+  for (const t of ['rotF', 'rotB', 'laserF', 'laserB']) for (const p of beams[t]) add(p, 'beam', true);
+  if (rots.length > 0) for (const w of way(rots)) add(w.p, 'perch', true);
   // 2: the keep and the eyes, nearest the core first.
-  for (const p of reach.filter((q) => q.type === 'radar')) add(p, 'eyes', true);
-  for (const p of reach.filter((q) => fromCore(q.x, q.y) <= keepR).sort((a, b) => fromCore(a.x, a.y) - fromCore(b.x, b.y))) add(p, 'keep', true);
+  for (const p of radars) add(p, 'eyes', true);
+  keepIn.sort((a, b) => a.far - b.far);
+  for (const s of keepIn) add(s.p, 'keep', true);
   // 3: the push banks, the one that lost the larger share first; under `hurtAt`, even under fire.
   const share = (k) => live.bank[k] / Math.max(1, state.had[k]);
   for (const k of BANKS.slice().sort((a, b) => share(a) - share(b))) {
     if (share(k) >= 1) continue;
     const hurt = share(k) < hurtAt;
-    const mine = reach.filter((q) => q.type === 'booster' && q.tags[0] === k && (hurt || calm(q.x, q.y)));
-    for (const p of mine) add(p, 'drive', hurt);
-    if (hurt && mine.length === 0) for (const p of way(gone.filter((q) => q.type === 'booster' && q.tags[0] === k))) add(p, 'drive', false);
+    let mine = 0;
+    for (const s of drive[k]) {
+      if (!hurt && !s.calm) continue;
+      add(s.p, 'drive', hurt);
+      mine++;
+    }
+    if (hurt && mine === 0) for (const w of way(gone.filter((q) => q.type === 'booster' && q.tags[0] === k))) add(w.p, 'drive', false);
   }
   // 4: power and wheels.
-  for (const p of reach.filter((q) => q.type === 'reactor' && calm(q.x, q.y))) add(p, 'power', false);
-  for (const p of reach.filter((q) => q.type === 'wheel' && calm(q.x, q.y))) add(p, 'wheels', false);
-  // 5: its faces: what closes a hole first, facing the front first, then the nearest the core.
-  const around = (p) => SIDES.reduce((n, [dx, dy]) => n + (live.at.has(key(p.x + dx, p.y + dy)) ? 1 : 0), 0);
-  const faces = reach.filter((q) => ['armorplate', 'densebattery', 'frame'].includes(q.type) && calm(q.x, q.y));
-  const score = (p) => around(p) + 2 * (front ? facing(p.x, p.y, front) : 0) - fromCore(p.x, p.y) / 100;
-  faces.sort((a, b) => score(b) - score(a));
-  for (const p of faces) add(p, 'face', false);
+  for (const p of reactors) add(p, 'power', false);
+  for (const p of wheels) add(p, 'wheels', false);
+  // 5: its faces: what closes a hole first, facing the front first, then the nearest the core (scored above).
+  faces.sort((a, b) => b.s - a.s);
+  for (const s of faces) add(s.p, 'face', false);
   // 6: the rest: guns, then anything else.
-  for (const p of reach.filter((q) => q.type === 'gun' && calm(q.x, q.y))) add(p, 'gun', false);
-  for (const p of reach.filter((q) => calm(q.x, q.y))) add(p, 'rest', false);
+  for (const p of guns) add(p, 'gun', false);
+  for (let i = 0; i < reach.length; i++) if (reachCalm[i]) add(reach[i], 'rest', false);
   return list;
 }
 
