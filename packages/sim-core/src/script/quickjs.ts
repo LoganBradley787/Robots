@@ -38,14 +38,16 @@ export async function createQuickJsHost(variant: QuickJSSyncVariant): Promise<Sc
         ctx = runtime.newContext({ intrinsics: { ...DefaultIntrinsics, Date: false } });
         const c = ctx;
         const seed = new Prng(opts.seed >>> 0).state();
-        // Host calls (M8): the prelude takes them and deletes the global, so only its capped wrappers reach them.
+        // Host calls (M8): the prelude takes them and deletes the global, so only its capped wrappers reach them. Those
+        // always pass what each expects (scan a number and a text, send and repair two texts), so the arguments are
+        // read without asking their type: ctx.typeof decodes a C string, a good part of a host call's fixed cost.
         const services: { current?: ScriptServices } = {};
         // The prelude hands options as JSON text ('' for none); a line starting with '!' says what is wrong with them.
         const scan = c.newFunction('scan', (idHandle, optsHandle) => {
-          const id = c.typeof(idHandle) === 'number' ? c.getNumber(idHandle) : Number.NaN;
+          const id = c.getNumber(idHandle);
           const now = services.current;
           if (!now || !Number.isInteger(id)) return c.newString('null');
-          const text = optsHandle !== undefined && c.typeof(optsHandle) === 'string' ? c.getString(optsHandle) : '';
+          const text = optsHandle !== undefined ? c.getString(optsHandle) : '';
           const opts = text === '' ? {} : readScanText(text);
           if (typeof opts === 'string') return c.newString(`!${opts}`);
           return c.newString(now.scanJson ? now.scanJson(id, opts) : JSON.stringify(now.scan(id, opts) ?? null));
@@ -55,7 +57,6 @@ export async function createQuickJsHost(variant: QuickJSSyncVariant): Promise<Sc
         const send = c.newFunction('send', (toHandle, jsonHandle) => {
           // Once the script has gone past its stack nothing more of it reaches the world, even if it caught the error.
           if (meter.guard.touched()) return c.newString('false');
-          if (c.typeof(toHandle) !== 'string' || c.typeof(jsonHandle) !== 'string') return c.newString('false');
           const ok = services.current?.send(c.getString(toHandle), c.getString(jsonHandle)) ?? false;
           return c.newString(ok ? 'true' : 'false');
         });
@@ -64,7 +65,6 @@ export async function createQuickJsHost(variant: QuickJSSyncVariant): Promise<Sc
         const repair = c.newFunction('repair', (opHandle, jsonHandle) => {
           // Past its stack nothing more of it reaches the world, as for `send`.
           if (meter.guard.touched()) return c.newString('null');
-          if (c.typeof(opHandle) !== 'string' || c.typeof(jsonHandle) !== 'string') return c.newString('null');
           return c.newString(services.current?.repair?.(c.getString(opHandle), c.getString(jsonHandle)) ?? 'null');
         });
         c.setProp(c.global, '__repair', repair);
