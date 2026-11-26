@@ -432,14 +432,18 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
     const samples: DuelReport['samples'] = [];
     const crashes: ScriptStop[] = [];
     const times: number[] = [];
+    /** ROBOTS_WORST=n: print the n slowest ticks to stderr at the end (profiling only). */
+    const worstLog = process.env.ROBOTS_WORST ? ([] as { tick: number; ms: number; scripts: number }[]) : undefined;
     let seenEvents = world.events.length;
     let stopAt = ticks;
     clock.take();
     while (world.tick < stopAt) {
       for (const one of adds) if (one.tick > 0 && one.tick === world.tick) place(one, false);
       const t0 = performance.now();
+      const s0 = clock.ms;
       world.step();
       times.push(performance.now() - t0);
+      if (worstLog) worstLog.push({ tick: world.tick, ms: times[times.length - 1] ?? 0, scripts: clock.ms - s0 });
       const stop = opts.stop?.(world);
       if (stop !== undefined) throw new DuelStopped(stop);
       for (; seenEvents < world.events.length; seenEvents++) {
@@ -485,6 +489,7 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
     });
     const ra = side(wa, a, spots[0] as { x: number; y: number });
     const rb = side(wb, b, spots[1] as { x: number; y: number });
+    if (worstLog) for (const w of [...worstLog].sort((p, q) => q.ms - p.ms).slice(0, Number(process.env.ROBOTS_WORST))) process.stderr.write(`slow tick ${w.tick}: ${w.ms.toFixed(1)} ms (scripts ${w.scripts.toFixed(1)})\n`);
     const scripts = clock.take();
     const run = times.length;
     const sorted = [...times].sort((p, q) => p - q);
