@@ -928,9 +928,11 @@ function think() {
   make(wish.filter((w) => w.hard));
   // About to ram: the plates facing the front healed to full, most square to it first, with what is over the float;
   // what it cannot pay for yet it sells for.
+  // Only its hurt plates: both uses below skip a plate at full health (`plateAt` is at most 1), and parsing all of them
+  // each look was most of the look.
   let ownPlates = null;
   const plates = () => {
-    if (ownPlates === null) ownPlates = own({ of: 'armorplate' }) ?? [];
+    if (ownPlates === null) ownPlates = own({ of: 'armorplate', hurt: true }) ?? [];
     return ownPlates;
   };
   // Only for a ram or under fire: finishing a gutted Mirage 44 m off for 40 s, it healed whatever face pointed at it,
