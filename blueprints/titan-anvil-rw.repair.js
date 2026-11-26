@@ -248,6 +248,29 @@ function groups() {
   return g;
 }
 
+/**
+ * One walk over its parts for a look, as `groups`, `liftKg` and `stuck` would each read them: each booster group
+ * (`g`), the sum of each lift half's throttles in parts order (`throttle`), and its dense batteries not sold (`dense`).
+ * Five walks over 3000 parts were a quarter of a look.
+ */
+function census() {
+  const g = {};
+  for (const k of GROUPS) g[k] = { now: 0, had: Math.max(1, state.had[k]) };
+  const throttle = { la: 0, lb: 0 };
+  let dense = 0;
+  for (const p of parts) {
+    const type = p.type;
+    if (type === 'booster') {
+      const k = p.tags[0];
+      if (k === 'la' || k === 'lb') {
+        g[k].now++;
+        throttle[k] += p.in.throttle || 0;
+      } else if (k === 'pa' || k === 'pb' || k === 'ra' || k === 'rb') g[k].now++;
+    } else if (type === 'densebattery' && !state.sold[p.id]) dense++;
+  }
+  return { g, throttle, dense };
+}
+
 /** Cells with a part in them now (each part's own cell). */
 function cells() {
   const at = new Set();
@@ -439,22 +462,19 @@ function liftKg() {
  * at 1.2 times its weight it skimmed the ground at 20 m/s under an enemy, read as stuck, and shed and built back 500 kg
  * twice in 20 s (2026-11-05).
  */
-function stuck(lift) {
-  const sum = { la: 0, lb: 0 };
-  const n = { la: 0, lb: 0 };
-  for (const p of parts) {
-    if (!isLift(p)) continue;
-    sum[p.tags[0]] += p.in.throttle || 0;
-    n[p.tags[0]]++;
-  }
-  const a = n.la > 0 ? sum.la / n.la : 0;
-  const b = n.lb > 0 ? sum.lb / n.lb : 0;
+function stuck(lift, now) {
+  const a = now.g.la.now > 0 ? now.throttle.la / now.g.la.now : 0;
+  const b = now.g.lb.now > 0 ? now.throttle.lb / now.g.lb.now : 0;
   const still = Math.hypot(self.vel.x, self.vel.y) < stillAt;
   const full = Math.min(a, b) >= 0.9 || (Math.max(a, b) >= 0.9 && still);
   state.throttle = `${a.toFixed(2)} ${b.toFixed(2)}`;
-  let low = Infinity;
-  for (const p of parts) low = Math.min(low, p.pos.y);
-  if (full && Math.abs(self.vel.y) < 0.5 && low < 2.5) {
+  // Its lowest part, read only when the rest holds: a part's place is read off the tick's numbers, a call each.
+  const lowest = () => {
+    let low = Infinity;
+    for (const p of parts) low = Math.min(low, p.pos.y);
+    return low;
+  };
+  if (full && Math.abs(self.vel.y) < 0.5 && lowest() < 2.5) {
     if (state.strainAt < 0) state.strainAt = time;
   } else state.strainAt = -1;
   return lift < self.mass || (state.strainAt >= 0 && time - state.strainAt >= climbAt);
@@ -764,12 +784,13 @@ function think() {
   for (const j of work.jobs) if (j.kind === 'scrap') money += state.due[j.part] ?? 0;
   const busy = new Set(work.jobs.map((j) => j.part));
   let free = work.free;
-  const g = groups();
+  const now = census();
+  const g = now.g;
   // Grounded: shed down to `liftMargin`, counting what is being shed already; still stuck past that, 3 percent each
   // half second (it was a look, when a look was half a second: at a look every few ticks it sold a third of itself a
   // second).
-  const lift = liftKg();
-  const stuckNow = stuck(lift);
+  const lift = (2 * Math.min(g.la.now, g.lb.now) * BOOST_N) / 9.81; // liftKg()
+  const stuckNow = stuck(lift, now);
   let going = 0;
   for (const j of work.jobs) if (j.kind === 'scrap' && state.shed[j.part]) going += MASS[(parts.find((p) => p.id === j.part) ?? {}).type] ?? 0;
   const over = self.mass - going - lift / liftMargin; // kg to shed to get to `liftMargin`
@@ -806,8 +827,7 @@ function think() {
     if (p.type === 'armorplate') plateKg += MASS.armorplate ?? 20;
     if (['armorplate', 'frame', 'densebattery', 'gun'].includes(p.type)) faceCost += p.create;
   }
-  let dense = 0;
-  for (const p of parts) if (p.type === 'densebattery' && !state.sold[p.id]) dense++;
+  const dense = now.dense; // nothing since the census sold a part (`shed` and `lastResort` only scrap)
   const lean = (plateKg > 0 && plateKg > room) || (faceCost > 0 && faceCost > money + 3 * Math.max(0, dense - minDense));
   if (lean !== state.lean) log(lean ? `lean: what it lost weighs ${plateKg.toFixed(0)} kg in plates to ${Math.max(0, room).toFixed(0)} of room, costs ${faceCost.toFixed(0)}: armor and guns only toward the enemy` : 'not lean: it makes every face again');
   state.lean = lean;
