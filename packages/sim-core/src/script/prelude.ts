@@ -865,11 +865,12 @@ export const PRELUDE = String.raw`
     nanWarned = false;
     sleepWarned = false;
     sleepFor = 0;
-    marks = [];
-    writes = [];
+    // The tick's lists of marks, logs and keys asked about: internal (only their contents go back), so emptied, not made again.
+    marks.length = 0;
+    if (!binWrites) writes = [];
     wcount = 0;
-    logs = [];
-    asked = [];
+    logs.length = 0;
+    asked.length = 0;
     // Tests only (the parity test compiles with inspect on): what the script sees, before it runs.
     if (inspecting) seen = stringify({ frame: globalThis.frame, dt: globalThis.dt, time: globalThis.time, self: globalThis.self, parts: globalThis.parts, keys: keyState, contacts: globalThis.contacts, inbox: globalThis.inbox });
   }
