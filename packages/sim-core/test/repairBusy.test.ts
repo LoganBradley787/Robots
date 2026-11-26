@@ -12,7 +12,9 @@ import { World } from '../src/world/World';
 import type { PartInstance, Robot } from '../src/world/Robot';
 import { createQuickJsHost } from '../src/script/quickjs';
 import type { ScriptHost } from '../src/script/types';
-import { BUSY_SECONDS } from '../src/repair/numbers';
+import { BUSY_SECONDS, busyTicks } from '../src/repair/numbers';
+import { readFileSync } from 'node:fs';
+import { resolveScripts } from '../src/blueprint/scripts';
 import { defaultRegistry } from '../src/parts/registry';
 import { parsePartDef } from '../src/parts/parsePartDef';
 
@@ -219,5 +221,33 @@ describe('the busy list in part defs', () => {
     for (const id of ['armorplate', 'frame', 'battery', 'densebattery', 'cell', 'core', 'solar']) expect(registry.get(id).busy, id).toBeUndefined();
     expect(registry.get('gyro').busy).toEqual(['spin', 'damp']);
     expect(registry.get('cannon').busy).toEqual(['fire', 'charged']);
+  });
+});
+
+describe('a bay is in use only while it builds (Logan, 2026-11-26)', () => {
+  it('busy while a copy is under way, healable 1 s after it holds the finished copy', async () => {
+    const flatFile = parseWorldFile(JSON.parse(readFileSync(new URL('../../../worlds/flat.json', import.meta.url), 'utf8')));
+    const bpFile = (file: string): string => readFileSync(new URL(`../../../blueprints/${file}`, import.meta.url), 'utf8');
+    const w = await World.create({ seed: 1, scripts: host }, flatFile);
+    const d = w.spawnBlueprint(resolveScripts(JSON.parse(bpFile('fab-drone.json')), bpFile).raw, { x: -100, y: 15 });
+    const bay = d.parts.get('fabbay@7,3') as PartInstance;
+    let builtAt = -1;
+    for (let t = 0; t < 400; t++) {
+      w.step();
+      if (t === 120) {
+        // Mid-build: building reads 1 and the bay is in use.
+        expect(w.partOutput(d.id, bay.id, 'building')).toBe(1);
+        expect(busyTicks(bay, w.tick, w.dt)).toBeGreaterThan(0);
+      }
+      if (builtAt < 0 && w.events.some((e) => e.kind === 'built' && e.robot === d.id)) builtAt = w.tick;
+    }
+    expect(builtAt).toBeGreaterThan(0);
+    // Holding the finished copy: building reads 0, progress still reads 1, and it heals once its last busy tick is 1 s gone.
+    expect(w.partOutput(d.id, bay.id, 'ready')).toBe(1);
+    expect(w.partOutput(d.id, bay.id, 'progress')).toBe(1);
+    expect(w.partOutput(d.id, bay.id, 'building')).toBe(0);
+    expect(w.tick - builtAt).toBeGreaterThan(Math.round(BUSY_SECONDS / w.dt));
+    expect(busyTicks(bay, w.tick, w.dt)).toBe(0);
+    w.dispose();
   });
 });

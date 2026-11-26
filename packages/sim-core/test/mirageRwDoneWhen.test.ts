@@ -125,7 +125,8 @@ describe('titan-mirage-rw: the repair script', () => {
   }, 240000);
 
   it('a bay gone: it pays for one, far side first, and it fires again', async () => {
-    const { w, r } = await flying();
+    // Bays are made again only with `remake` 1 (off since 2026-11-26).
+    const { w, r } = await flying(withRepair({ remake: 1 }));
     const bays = hull(r).filter((p) => p.def.id === 'fabbay').sort((a, b) => a.x - b.x);
     const bay = bays[9] as PartInstance;
     bay.health = 0;
@@ -214,7 +215,7 @@ describe('titan-mirage-rw: the repair script', () => {
   }, 240000);
 
   it('a bay it made: while it can hold itself up, it sells an older one first, and makes no more', async () => {
-    const { w, r } = await flying(withRepair({ minDense: 300, float: 300, sellTo: 3 }));
+    const { w, r } = await flying(withRepair({ minDense: 300, float: 300, sellTo: 3, remake: 1 }));
     sixBays(r);
     r.repair = { tank: 60, jobs: [] };
     steps(w, 45);

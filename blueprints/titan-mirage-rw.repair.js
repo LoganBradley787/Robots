@@ -15,9 +15,10 @@
 // 3. The link: the columns of the hull with the fewest rows still joined. Cut near the keep, it loses all it would pay with.
 // 4. Reactors, the cells round them first, in a calm region: a made part comes at 1 percent, and a reactor at 3 health
 //    goes off at the first blast, in the keep.
-// 5. Bays: none made again (`remake` 0, 2026-11-26), and none healed: a bay is always in use (making a ghost or
-//    holding one), and a part in use cannot be healed (the busy rule, 2026-11-22). With `remake` 1 it makes lost ones,
-//    with a route of parts to reach one that hangs in the air, if that route is worth it.
+// 5. Bays: none made again (`remake` 0, 2026-11-26), and none healed (`bayMend` 0): tuned when a bay was always in use
+//    (making a ghost or holding one), and a part in use cannot be healed (the busy rule, 2026-11-22). Since 2026-11-26
+//    a bay is in use only while it builds, so one holding a ghost heals. With `remake` 1 it makes lost ones, with a
+//    route of parts to reach one that hangs in the air, if that route is worth it.
 // 6. More lift, when it could do better.
 // 7. The eyes and the side boosters, and what the helm needs to hold its place.
 // Then mending (`care`, `rest`): what is hurt all over the hull and can be healed now, sold for within `careSell` juice a

@@ -40,6 +40,9 @@ export const fabricate: Behavior = {
     if (name === 'ready') return part.holding === true ? 1 : 0;
     if (name === 'progress') return part.holding === true ? 1 : (part.progress ?? 0);
     if (name === 'built') return part.built ?? 0;
+    // 1 while a copy is under way (or done and waiting for a clear hollow), 0 empty or holding one: what makes a bay
+    // busy, so a bay can be healed while it holds a finished copy (Logan, 2026-11-26).
+    if (name === 'building') return part.holding !== true && (part.progress ?? 0) > 0 ? 1 : 0;
     return undefined;
   },
 };

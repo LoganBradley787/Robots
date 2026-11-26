@@ -51,7 +51,7 @@ interface FootprintCell { x: number; y: number; faces: Face[] }   // faces that 
 | radar, radio, seeker, smoke | `on` (radar, radio and seeker default to on) |
 | jammer | `jamming` |
 | flare | `burning` |
-| fabbay | `progress` (building, or holding a finished copy: it reads 1 then) |
+| fabbay | `building` (a copy under way, or done and waiting for a clear hollow; 0 while it holds a finished copy, so it can be healed then: Logan, 2026-11-26) |
 | grapple | `fire`, `reel`, `hooked` |
 | fin | `deflect` |
 | charge, warhead, heavywarhead | `armed` |
@@ -81,7 +81,7 @@ Numbers are first guesses to be tuned in one place (Q7). Faces listed are attach
 | booster | 1.5 | 25 | N E W | throttle [0, 1] | | Gate 7 (Logan: missiles were big and slow). A thruster for missiles: 400 N, 60 energy per second (a core's 600 is 10 s at full). Legend `K^ Kv K< K>`, key `'`. |
 | heavywarhead | 1.5 | 20 | N E S W | detonate (pulse) | | Gate 7. 250 damage falling to 0 at 4 m, push 50 out to 6 m; same fuze as the warhead. Legend `H`, key `/`. Bombs keep the warhead. |
 | heavygyro | 1.5 | 30 | N E S W | spin [-1, 1], damp [0, 1] | | Gate 7. 200 N m (the gyro is 40), 15 energy per second. A 6 kg missile swings its nose round in about half a second instead of over two. Legend `Y`, no builder key. The gyro stays 40 so the tuned drone hovers are unchanged. |
-| fabbay | 1 per cell (13 at its default) | 150 | outer faces; grips on its hollow | release (lets go) | ready, progress, built | M12. A fabricator bay (see Fabricators): a U open at the top whose hollow is sized where it is placed (`size`, 1 to 8 wide, 1 to 10 tall; default 1 by 5). Builds its recipe (`makes`) from energy. No legend token (it always needs `makes`), no builder key. |
+| fabbay | 1 per cell (13 at its default) | 150 | outer faces; grips on its hollow | release (lets go) | ready, progress, built, building | M12. A fabricator bay (see Fabricators): a U open at the top whose hollow is sized where it is placed (`size`, 1 to 8 wide, 1 to 10 tall; default 1 by 5). Builds its recipe (`makes`) from energy. No legend token (it always needs `makes`), no builder key. |
 | flare | 0.2 | 5 | S (its base) | ignite (lights it for good) | burning | M11. A decoy (see Decoys): burns 2 s once lit, then is gone without a blast; while it burns, sensors take it for its robot. Legend `Q^ Qv Q< Q>` (the way it points), no builder key. |
 | gun | 1 | 25 | S (its base) | fire (while above 0.5) | sight, sightSide, sightId, aim | M13. A gun (see Guns): 10 shells a second out of its front at 300 m/s, 5 damage to the first part each hits (anyone's), 2 N s of kick, each up to 1.5 degrees off the barrel's line; its sight looks 100 m straight out of the barrel (M15, Logan: the gun is the short gun; 0.5 degrees and 150 m before). No energy. Legend `M^ Mv M< M>` (the way it fires), no builder key. |
 | laser | 4 (two cells) | 40 | S (its base cell; the barrel cell has none) | fire (while above 0.5) | sight, sightSide, sightId, aim | M14. A laser (see Lasers): 1 by 2, burns a beam 300 m straight out of its barrel at 600 health a second to the first part on the line (anyone's; armor plates take a quarter, `beamDamage` 0.25, since 2026-10-24), 2400 J/s while it burns (150 and 600 until Logan's 4 times both, 2026-10-03). Explodes when destroyed (80 out to 2.5 m, always). Legend `Lz^ Lzv Lz< Lz>`, no builder key. |
