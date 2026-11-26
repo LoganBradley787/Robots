@@ -186,11 +186,18 @@ function liftNow() {
   return { times: (held * LIFT) / (self.mass * G), waste: whole > 0 ? 1 - held / whole : 0, short, props: whole };
 }
 
+// The lost cells a route may go through, by cell: made once a look (`gone` is new every look), for every route it asks.
+let ROUTES = { gone: null, cells: null };
+
 /** The parts to make to reach `target` from the living robot, nearest the robot first, or null. */
 function route(target, gone) {
   if (target.touching) return [target];
-  const cells = new Map();
-  for (const p of gone) if (p.type === 'frame' || p.type === 'densebattery' || p.type === 'armorplate') cells.set(key(p.x, p.y), p);
+  if (ROUTES.gone !== gone) {
+    const map = new Map();
+    for (const p of gone) if (p.type === 'frame' || p.type === 'densebattery' || p.type === 'armorplate') map.set(key(p.x, p.y), p);
+    ROUTES = { gone, cells: map };
+  }
+  const cells = ROUTES.cells;
   const from = new Map();
   const queue = [];
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
