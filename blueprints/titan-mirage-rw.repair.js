@@ -167,12 +167,12 @@ function say(text) {
   log(text);
 }
 
-// What `liftNow` reads of the parts, read once a tick (`parts` is new every tick): a look asks it for its lift with this
-// part or that one gone, once a part it might sell for weight.
+// What `liftNow` reads of the parts, read into arrays on its second call in a tick (`parts` is new every tick): a look
+// asks it for its lift with this part or that one gone, once a part it might sell for weight, but most ticks ask once.
+// `LIFTS.L` is null until then.
 let LIFTS = null;
 function liftParts() {
-  if (LIFTS !== null && LIFTS.parts === parts) return LIFTS;
-  const L = { parts, id: [], mass: [], x: [], lid: [], lf: [], lk: [], lx: [] };
+  const L = { id: [], mass: [], x: [], lid: [], lf: [], lk: [], lx: [] };
   for (const p of parts) {
     L.id.push(p.id);
     L.mass.push(p.mass);
@@ -183,37 +183,61 @@ function liftParts() {
     L.lk.push(p.tags[0]);
     L.lx.push(p.pos.x);
   }
-  LIFTS = L;
   return L;
 }
 
 /**
  * Lift it can hold level, as times its weight, and which end is short: 1 the bow, -1 the stern, 0 neither. Every strip
  * at full leaves a turn one way; cutting the strips furthest out that way undoes it for the least lift lost. Without
- * the parts in `without`, and the part `also`.
+ * the parts in `without`, and the part `also`. The first call in a tick reads the parts, later ones the arrays: the
+ * same numbers summed in the same order.
  */
 function liftNow(without, also) {
-  const L = liftParts();
+  let L = null;
+  if (LIFTS !== null && LIFTS.parts === parts) {
+    if (LIFTS.L === null) LIFTS.L = liftParts();
+    L = LIFTS.L;
+  } else LIFTS = { parts, L: null };
   let m = 0;
   let mx = 0;
   let off = 0;
-  for (let i = 0; i < L.id.length; i++) {
-    if ((without && without.has(L.id[i])) || L.id[i] === also) {
-      off += L.mass[i];
-      continue;
-    }
-    m += L.mass[i];
-    mx += L.mass[i] * L.x[i];
-  }
-  const cx = mx / m;
   const cap = {};
   const arm = {};
-  for (let i = 0; i < L.lid.length; i++) {
-    if ((without && without.has(L.lid[i])) || L.lid[i] === also) continue;
-    const f = L.lf[i];
-    const k = L.lk[i];
-    cap[k] = (cap[k] ?? 0) + f;
-    arm[k] = (arm[k] ?? 0) + f * (L.lx[i] - cx) * state.dir;
+  let cx;
+  if (L === null) {
+    for (const p of parts) {
+      if ((without && without.has(p.id)) || p.id === also) {
+        off += p.mass;
+        continue;
+      }
+      m += p.mass;
+      mx += p.mass * p.pos.x;
+    }
+    cx = mx / m;
+    for (const p of parts) {
+      if (!lifter(p) || (without && without.has(p.id)) || p.id === also) continue;
+      const f = p.type === 'propeller' ? lift1 : lift2;
+      const k = p.tags[0];
+      cap[k] = (cap[k] ?? 0) + f;
+      arm[k] = (arm[k] ?? 0) + f * (p.pos.x - cx) * state.dir;
+    }
+  } else {
+    for (let i = 0; i < L.id.length; i++) {
+      if ((without && without.has(L.id[i])) || L.id[i] === also) {
+        off += L.mass[i];
+        continue;
+      }
+      m += L.mass[i];
+      mx += L.mass[i] * L.x[i];
+    }
+    cx = mx / m;
+    for (let i = 0; i < L.lid.length; i++) {
+      if ((without && without.has(L.lid[i])) || L.lid[i] === also) continue;
+      const f = L.lf[i];
+      const k = L.lk[i];
+      cap[k] = (cap[k] ?? 0) + f;
+      arm[k] = (arm[k] ?? 0) + f * (L.lx[i] - cx) * state.dir;
+    }
   }
   const strips = Object.keys(cap).map((k) => ({ cap: cap[k], arm: arm[k] / cap[k] }));
   let held = 0;
