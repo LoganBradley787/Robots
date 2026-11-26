@@ -265,13 +265,26 @@ function groups() {
 /**
  * One walk over its parts for a look, as `groups`, `liftKg` and `stuck` would each read them: each booster group
  * (`g`), the sum of each lift half's throttles in parts order (`throttle`), and its dense batteries not sold (`dense`).
- * Five walks over 3000 parts were a quarter of a look.
+ * Five walks over 3000 parts were a quarter of a look. With parts the very list of the last walk, part for part (a part
+ * keeps its object while unchanged), only the lift boosters' throttles and the batteries are read again, from its lists.
  */
+let CENSUS = null; // the last walk: { parts, now, lift, cells }
 function census() {
   const g = {};
   for (const k of GROUPS) g[k] = { now: 0, had: Math.max(1, state.had[k]) };
   const throttle = { la: 0, lb: 0 };
   let dense = 0;
+  const last = CENSUS;
+  let same = last !== null && last.parts.length === parts.length;
+  for (let i = 0; same && i < parts.length; i++) if (parts[i] !== last.parts[i]) same = false;
+  if (same) {
+    for (const k of GROUPS) g[k].now = last.now[k];
+    for (const p of last.lift) throttle[p.tags[0]] += p.in.throttle || 0;
+    for (const p of last.cells) if (!state.sold[p.id]) dense++;
+    return { g, throttle, dense };
+  }
+  const lift = []; // its lift boosters, in parts order
+  const cells = []; // its dense batteries, in parts order
   for (const p of parts) {
     const type = p.type;
     if (type === 'booster') {
@@ -279,9 +292,16 @@ function census() {
       if (k === 'la' || k === 'lb') {
         g[k].now++;
         throttle[k] += p.in.throttle || 0;
+        lift.push(p);
       } else if (k === 'pa' || k === 'pb' || k === 'ra' || k === 'rb') g[k].now++;
-    } else if (type === 'densebattery' && !state.sold[p.id]) dense++;
+    } else if (type === 'densebattery') {
+      cells.push(p);
+      if (!state.sold[p.id]) dense++;
+    }
   }
+  const now = {};
+  for (const k of GROUPS) now[k] = g[k].now;
+  CENSUS = { parts, now, lift, cells };
   return { g, throttle, dense };
 }
 
