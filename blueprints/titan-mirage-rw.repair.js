@@ -537,7 +537,9 @@ function wants(gone, h, l) {
 function mend(free, spare, h, bays0, mine) {
   let left = free;
   const list = mine ?? own({ near: self.pos, most: 80 }) ?? [];
-  const hurt = list.filter((p) => p.health < 0.95 * p.maxHealth && !h.busy.has(p.id) && !(p.busy > 0)).sort((a, b) => b.maxHealth / Math.max(1, b.juice) - a.maxHealth / Math.max(1, a.juice));
+  // Bays only with `bayMend` on: since a bay holding a ghost can be healed (2026-11-26), one here cost the right seat
+  // its twin duel (won at 303 s before, lost at 402 s with bays mended).
+  const hurt = list.filter((p) => p.health < 0.95 * p.maxHealth && !h.busy.has(p.id) && !(p.busy > 0) && !(bayMend === 0 && p.type === 'fabbay')).sort((a, b) => b.maxHealth / Math.max(1, b.juice) - a.maxHealth / Math.max(1, a.juice));
   let money = spare;
   for (const p of hurt) {
     if (left <= 0 || money < 0.05) break;
@@ -549,7 +551,7 @@ function mend(free, spare, h, bays0, mine) {
       money -= pay;
     }
   }
-  if (left > 0 && money > 2) {
+  if (bayMend > 0 && left > 0 && money > 2) {
     const bays = bays0 ?? (mine ? mine.filter((q) => q.type === 'fabbay') : own({ of: 'fabbay' })) ?? [];
     for (const p of bays.filter((q) => q.health < bayHeal * q.maxHealth && calm(colOf(q.type, cellOf(q.id).x)) && !h.busy.has(q.id) && !(q.busy > 0))) {
       if (left <= 0) break;
