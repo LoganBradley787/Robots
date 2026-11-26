@@ -105,13 +105,15 @@ const tag0 = (p) => (p.tags.length > 0 ? p.tags[0] : '');
 const turretOf = (p) => (TURRET.includes(tag0(p)) ? tag0(p) : null);
 const bankOf = (p) => (p.type === 'booster' && BANKS.includes(tag0(p)) ? tag0(p) : null);
 // What each walk of `parts` asks of a part, worked out once a part id (its id names its type and cell, its tags never
-// change): its cell, the cell's key, its turret and its push bank.
+// change): its cell, the cell's key, its turret and its push bank; and, from what `setup` worked out (the core's cell,
+// the perches, the floor), its cells from the core and whether it is a perch or the floor (`fixed`: never sold).
 const FACTS = new Map();
 const factsOf = (p) => {
   let f = FACTS.get(p.id);
   if (f === undefined) {
     const c = cellOf(p.id);
-    f = { x: c.x, y: c.y, k: key(c.x, c.y), turret: turretOf(p), bank: bankOf(p) };
+    const k = key(c.x, c.y);
+    f = { x: c.x, y: c.y, k, turret: turretOf(p), bank: bankOf(p), far: fromCore(c.x, c.y), fixed: state.perch.has(k) || c.y <= state.floor };
     FACTS.set(p.id, f);
   }
   return f;
@@ -502,9 +504,9 @@ function offers(short, hard, live, front, busy) {
     const id = p.id;
     if (state.sold[id] || busy.has(id) || keepOut.has(id) || state.fresh[id] || p.on !== '' || time - (state.held[id] ?? -1000) < heldFor) continue;
     const c = factsOf(p);
-    const far = fromCore(c.x, c.y);
+    const far = c.far;
     if (p.type === 'armorplate') {
-      if (state.perch.has(c.k) || c.y <= state.floor) continue;
+      if (c.fixed) continue;
       if (far <= keepR) {
         if (far > keepRing) keepPlates.push({ p, far });
         continue;
