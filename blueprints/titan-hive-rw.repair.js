@@ -154,7 +154,16 @@ const darts = () => kept('fabbay').filter((p) => mine(p) && p.tags.length > 0 &&
 function liftNow() {
   let m = 0;
   let mx = 0;
+  // The propellers counted below, met on this walk: their column and first tag, in the order of `parts`. A propeller
+  // it is selling counts as gone: it looks every few ticks, and counted until it went, the same excess lift sold
+  // propellers again each look.
+  const px = [];
+  const pt = [];
   for (const p of parts) {
+    if (p.type === 'propeller' && p.tags.length > 0 && !state.sold[p.id]) {
+      px.push(cellOf(p.id).x);
+      pt.push(p.tags[0]);
+    }
     if (!mine(p)) continue;
     m += p.mass;
     mx += p.mass * cellOf(p.id).x;
@@ -166,15 +175,12 @@ function liftNow() {
   let nr = 0;
   let sl = 0;
   let sr = 0;
-  // A propeller it is selling counts as gone: it looks every few ticks, and counted until it went, the same excess lift
-  // sold propellers again each look.
-  for (const p of parts) {
-    if (p.type !== 'propeller' || p.tags.length === 0 || state.sold[p.id]) continue;
-    const a = cellOf(p.id).x - cx;
-    if (p.tags[0] === 'lprop') {
+  for (let i = 0; i < px.length; i++) {
+    const a = px[i] - cx;
+    if (pt[i] === 'lprop') {
       nl++;
       sl -= a;
-    } else if (p.tags[0] === 'rprop') {
+    } else if (pt[i] === 'rprop') {
       nr++;
       sr += a;
     }
