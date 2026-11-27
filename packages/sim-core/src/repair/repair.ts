@@ -84,6 +84,26 @@ function mayMake(robot: Robot, placed: PlacedPart, index: number): boolean {
   return index < (robot.firstCopy ?? Infinity) || robot.repair?.made?.has(placed.id) === true;
 }
 
+const NONE_PLACED: readonly number[] = [];
+
+/** The indexes of a layout's parts placed as `scope` (their first tag), ascending, kept per layout (it is replaced, never changed in place). */
+const placedScopes = new WeakMap<readonly PlacedPart[], Map<string, number[]>>();
+
+function placedInScope(placedParts: readonly PlacedPart[], scope: string): readonly number[] {
+  let byScope = placedScopes.get(placedParts);
+  if (!byScope) {
+    byScope = new Map();
+    placedScopes.set(placedParts, byScope);
+  }
+  let list = byScope.get(scope);
+  if (!list) {
+    list = [];
+    for (let i = 0; i < placedParts.length; i++) if ((placedParts[i] as PlacedPart).tags[0] === scope) list.push(i);
+    byScope.set(scope, list);
+  }
+  return list;
+}
+
 /** A cell's number, for looking its neighbors up. */
 const cellKey = (x: number, y: number): number => x * 65536 + y;
 
@@ -891,7 +911,12 @@ function lostParts(host: RepairHost, robot: Robot, opts: unknown): LostPart[] | 
   const of = o.of === undefined ? undefined : new Set(Array.isArray(o.of) ? (o.of as unknown[]) : [o.of]);
   const out: LostPart[] = [];
   const placedParts = robot.blueprint.parts;
-  for (let index = 0; index < placedParts.length; index++) {
+  // A piece that broke off may only make what was placed as its own scope (`mayMake`): only those are walked (a gunship
+  // of 25 parts walked its titan's 971 every look).
+  const only = robot.brokeFrom !== undefined ? (robot.scope !== undefined ? placedInScope(placedParts, robot.scope) : NONE_PLACED) : undefined;
+  const count = only ? only.length : placedParts.length;
+  for (let k = 0; k < count; k++) {
+    const index = only ? (only[k] as number) : k;
     const placed = placedParts[index] as PlacedPart;
     if (!mayMake(robot, placed, index)) continue;
     if (of && !of.has(placed.id) && !of.has(placed.part) && !placed.tags.some((t) => of.has(t))) continue;
