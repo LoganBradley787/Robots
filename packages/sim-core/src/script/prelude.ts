@@ -176,9 +176,15 @@ export const PRELUDE = String.raw`
     specs[name] = spec;
     return hasOwn.call(given, name) ? given[name] : spec.default;
   };
+  // Each pair set() was called with, by its place in the call's writes, from the last call that set it there: a script
+  // that sets the same pairs in the same order every tick finds each one's number without two lookups by name.
+  var seqT = [];
+  var seqC = [];
+  var seqA = [];
   globalThis.set = function (target, channel, value) {
-    value = Number(value);
-    if (!finite(value)) {
+    // A number is its own Number() and is finite exactly when v - v is 0, as isFinite says.
+    if (typeof value !== 'number') value = Number(value);
+    if (value - value !== 0) {
       // NaN or Infinity (a division by zero) is dropped, with one line in the log, instead of stopping the script.
       if (!nanWarned && logs.length < 5) logs[logs.length] = 'set(' + String(target) + ', ' + String(channel) + '): the value is not a number; ignored';
       nanWarned = true;
@@ -189,19 +195,27 @@ export const PRELUDE = String.raw`
       return;
     }
     if (wcount >= 1000) return;
-    var t = String(target);
-    var c = String(channel);
-    var byT = pairs[t];
-    if (byT === undefined) {
-      byT = create(null);
-      pairs[t] = byT;
-    }
-    var at = byT[c];
-    if (at === undefined) {
-      at = pairCount++;
-      byT[c] = at;
-      newPairs[newPairs.length] = [t, c];
-      pairList[at] = [t, c];
+    var t = typeof target === 'string' ? target : String(target);
+    var c = typeof channel === 'string' ? channel : String(channel);
+    var at;
+    // A pair keeps its number for good, so one found here before is the same number.
+    if (seqT[wcount] === t && seqC[wcount] === c) at = seqA[wcount];
+    else {
+      var byT = pairs[t];
+      if (byT === undefined) {
+        byT = create(null);
+        pairs[t] = byT;
+      }
+      at = byT[c];
+      if (at === undefined) {
+        at = pairCount++;
+        byT[c] = at;
+        newPairs[newPairs.length] = [t, c];
+        pairList[at] = [t, c];
+      }
+      seqT[wcount] = t;
+      seqC[wcount] = c;
+      seqA[wcount] = at;
     }
     if (2 * wcount + 2 > wbuf.length) {
       var size = 2 * wbuf.length;
