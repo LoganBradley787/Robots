@@ -15,10 +15,12 @@
 // 3. The link: the columns of the hull with the fewest rows still joined. Cut near the keep, it loses all it would pay with.
 // 4. Reactors, the cells round them first, in a calm region: a made part comes at 1 percent, and a reactor at 3 health
 //    goes off at the first blast, in the keep.
-// 5. Bays: none made again (`remake` 0, 2026-11-26), and none healed (`bayMend` 0): tuned when a bay was always in use
-//    (making a ghost or holding one), and a part in use cannot be healed (the busy rule, 2026-11-22). Since 2026-11-26
-//    a bay is in use only while it builds, so one holding a ghost heals. With `remake` 1 it makes lost ones, with a
-//    route of parts to reach one that hangs in the air, if that route is worth it.
+// 5. Bays: lost ones made again (`remake` 1), with a route of parts to reach one that hangs in the air, if that route is
+//    worth it, and only once it can pay for the bay whole (made and healed). A bay just made comes at 1 percent: it is
+//    held idle (`make` 0) from the tick it lands, healed to full, and only then let build (`bayHold`, Logan,
+//    2026-11-26: he would rather it start a moment later at full health). One bay a `bayGap` at most. Standing bays
+//    under `bayMend` are healed: one holding a ghost at once, one building held idle (`make` 0, `bayRest` at a time)
+//    until the busy second is over, healed, and let go on (a bay is in use only while it builds, since 2026-11-26).
 // 6. More lift, when it could do better.
 // 7. The eyes and the side boosters, and what the helm needs to hold its place.
 // Then mending (`care`, `rest`): what is hurt all over the hull and can be healed now, sold for within `careSell` juice a
@@ -50,7 +52,7 @@ const region = param('region', 12, { min: 1, max: 60 }); // cells along the hull
 const bayQuiet = param('bayQuiet', 8, { min: 0, max: 60 }); // s a bay's region must be calm: a volley comes about every 11 s (a bay takes about 1 s to make, 30 before 2026-11-02)
 const bayDense = param('bayDense', 70, { min: 0, max: 300 }); // dense batteries it keeps against the keep: bays do not get these
 const spar = param('spar', 20, { min: 0, max: 170 }); // cells from the core where the spar is kept longest
-const bayMend = param('bayMend', 0, { min: 0, max: 1 }); // share of health under which a standing bay is healed: bays are what fires, and what stops ghosts short of the keep
+const bayMend = param('bayMend', 0.5, { min: 0, max: 1 }); // share of health under which a standing bay is healed: bays are what fires, and what stops ghosts short of the keep
 const plateAt = param('plateAt', 0.75, { min: 0, max: 1 }); // share of health under which a plate of the keep is healed: a whole plate stops many blasts, one at 1 percent stops one
 const routeMax = param('routeMax', 12, { min: 0, max: 200 }); // juice it pays on a route to reach a bay
 const minDense = param('minDense', 40, { min: 0, max: 300 }); // dense batteries it keeps
@@ -72,12 +74,19 @@ const linkTip = param('linkTip', 20, { min: 0, max: 170 }); // columns that hang
 // block it had just made for the next ones there, and a part it sold is never wanted back; a keep breach ended with 9 of
 // its 22 parts gone for good
 const keepMade = param('keepMade', 20, { min: 0, max: 600 });
-// A lost bay is not made again (2026-11-26): made at 1 percent and never healable (a bay is always in use), it went at
-// the next volley. Against its twin from the right seat it sold 150 parts for 8 bays at 103 s, lost them all, and its
-// keep was breached at 148 s; with none made it wins there.
-const remake = param('remake', 0, { min: 0, max: 1 }); // 1: it makes lost bays again, with a route of parts to one out of reach
-// A part in use cannot be healed, or for a second after (the busy rule, 2026-11-22). A bay is always in use: it is
-// making a ghost or holding one, so it is never healed again. What it can still mend it mends all over the hull
+// A lost bay was not made again on the morning of 2026-11-26: made at 1 percent and never healable (a bay was always in
+// use), it went at the next volley. Against its twin from the right seat it sold 150 parts for 8 bays at 103 s, lost
+// them all, and its keep was breached at 148 s. Held idle until healed (`bayHold`), a made bay is a whole one.
+const remake = param('remake', 1, { min: 0, max: 1 }); // 1: it makes lost bays again, with a route of parts to one out of reach
+const bayHold = param('bayHold', 1, { min: 0, max: 1 }); // 1: a bay it made is held idle (`make` 0) until it is healed to `bayReady`
+const bayReady = param('bayReady', 0.98, { min: 0.01, max: 1 }); // share of health a held bay is healed to before it may build
+const bayWait = param('bayWait', 20, { min: 1, max: 600 }); // s at most a bay is held: then it builds whole or not
+// s between bays it orders: a whole bay costs about 100 juice, 33 dense batteries. Made as fast as it could pay, in the
+// left seat against its twin it was under `bayDense` (70 of its 209) by 100 s and made no bay after (2026-11-26).
+const bayGap = param('bayGap', 60, { min: 0, max: 600 });
+const bayRest = param('bayRest', 4, { min: 0, max: 20 }); // hurt bays (under `bayMend`) held idle at once to be healed while they build: 0 for none
+// A part in use cannot be healed, or for a second after (the busy rule, 2026-11-22). A bay is in use while it builds
+// (since 2026-11-26; until then always), so it is healed while it holds a ghost or is held idle. What it can mend it mends all over the hull
 // (`care`), and what is in use but has others doing its job it switches off for a little over a second, heals and
 // switches back on (`rest`): a lift propeller while the rest hold it up with `restLift` to spare, a side booster or a
 // radar while `restPeers` others of its group still work.
@@ -148,6 +157,10 @@ function setup() {
   state.restNo = {}; // part: when it last gave up resting it
   state.careAt = -1000; // frame of the last look over the whole hull
   state.spent = []; // what it sold for mending: [time, juice]
+  state.coming = {}; // bay being made: { at, heal } (when it was ordered, what healing it to full will cost)
+  state.hold = {}; // bay held idle to be healed: { at, heal } (since when, what healing it to full still costs)
+  state.wake = 0; // frame of the next wake
+  state.bayAt = -1000; // when it last ordered a bay
 }
 
 /** Cells from the core toward the bow. */
@@ -532,10 +545,10 @@ function route(target, gone) {
 function wants(gone, h, l) {
   const list = [];
   const open = new Set();
-  const add = (p, why, hard) => {
+  const add = (p, why, hard, cost) => {
     if (open.has(p.id)) return;
     open.add(p.id);
-    list.push({ id: p.id, cost: p.create, why, hard });
+    list.push({ id: p.id, cost: cost ?? p.create, why, hard, heal: p.heal });
   };
   const close = (p) => Math.max(Math.abs(colOf(p.type, p.x) - state.c.x), Math.abs(p.y - state.c.y));
   // What has a job on it already, or was found blocked, is out before any list below is cut short: looking every few
@@ -575,7 +588,7 @@ function wants(gone, h, l) {
   const bays = gone.filter((p) => p.type === 'fabbay' && time - (state.heat[regionOf(colOf(p.type, p.x))] ?? -1000) > bayQuiet).sort((a, b) => fore(a.x) - fore(b.x));
   // Once it has sold a bay, the only money for one is the next bay: it sold 80s to pay 50s, six in a row, and walked its
   // bays down the hull.
-  for (const p of remake > 0 && h.dense.length > bayDense && !state.baySold ? bays : []) {
+  for (const p of remake > 0 && h.dense.length > bayDense && !state.baySold && time - state.bayAt >= bayGap ? bays : []) {
     // A bay being made is on its way: the next one is wanted (one at a time with the old one job, 2026-11-18).
     if (h.busy.has(p.id)) continue;
     const path = route(p, gone);
@@ -588,7 +601,8 @@ function wants(gone, h, l) {
     if (time - (state.blocked[path[0].id] ?? -1000) < blockWait) continue;
     const bill = path.reduce((n, q) => n + q.create, 0) - p.create;
     if (bill > routeMax) continue;
-    add(path[0], path.length > 1 ? 'way to bay' : 'bay', false);
+    // Made only once it can pay for it whole: held idle at 1 percent, a bay it cannot heal does nothing.
+    add(path[0], path.length > 1 ? 'way to bay' : 'bay', false, path.length > 1 || bayHold <= 0 ? undefined : p.create + p.heal);
     break;
   }
   // 6: the air again, when it could do better, in calm regions.
@@ -609,7 +623,7 @@ function mend(free, spare, h, bays0, mine) {
   const list = mine ?? own({ near: self.pos, most: 80 }) ?? [];
   // Bays only with `bayMend` on: since a bay holding a ghost can be healed (2026-11-26), one here cost the right seat
   // its twin duel (won at 303 s before, lost at 402 s with bays mended).
-  const hurt = list.filter((p) => p.health < 0.95 * p.maxHealth && !h.busy.has(p.id) && !(p.busy > 0) && !(bayMend === 0 && p.type === 'fabbay')).sort((a, b) => b.maxHealth / Math.max(1, b.juice) - a.maxHealth / Math.max(1, a.juice));
+  const hurt = list.filter((p) => p.health < 0.95 * p.maxHealth && !h.busy.has(p.id) && !(p.busy > 0) && !(p.type === 'fabbay' && (bayMend === 0 || state.hold[p.id]))).sort((a, b) => b.maxHealth / Math.max(1, b.juice) - a.maxHealth / Math.max(1, a.juice));
   let money = spare;
   for (const p of hurt) {
     if (left <= 0 || money < 0.05) break;
@@ -623,7 +637,7 @@ function mend(free, spare, h, bays0, mine) {
   }
   if (bayMend > 0 && left > 0 && money > 2) {
     const bays = bays0 ?? (mine ? mine.filter((q) => q.type === 'fabbay') : own({ of: 'fabbay' })) ?? [];
-    for (const p of bays.filter((q) => q.health < bayHeal * q.maxHealth && calm(colOf(q.type, cellOf(q.id).x)) && !h.busy.has(q.id) && !(q.busy > 0))) {
+    for (const p of bays.filter((q) => !state.hold[q.id] && q.health < bayHeal * q.maxHealth && calm(colOf(q.type, cellOf(q.id).x)) && !h.busy.has(q.id) && !(q.busy > 0))) {
       if (left <= 0) break;
       if (heal(p.id, bayHeal).ok) left--;
     }
@@ -683,7 +697,7 @@ function tend(mine, h, l, going, money, free, need, room) {
  * weight level, at most `restStrip` of a strip, else while `restPeers` others of its group (its first tag, or its
  * type) still work. Never while it would fall. Returns the orders left.
  */
-function rested(mine, h, money, free, need, room) {
+function rested(mine, h, money, free, need, room, read) {
   let want = 0;
   if (rest <= 0) return { free, money, need: want };
   let ids = Object.keys(state.rest);
@@ -733,7 +747,8 @@ function rested(mine, h, money, free, need, room) {
     ids = [...atRest];
   }
   if (ids.length === 0) return { free, money, need: want };
-  const info = new Map((mine ? mine.filter((q) => state.rest[q.id]) : own({ of: ids }) ?? []).map((q) => [q.id, q]));
+  // From this look's read: parts picked to rest on this look are in it, as `mine` is the whole hull then.
+  const info = new Map(read.filter((q) => state.rest[q.id]).map((q) => [q.id, q]));
   for (const id of ids) {
     const r = state.rest[id];
     const q = info.get(id);
@@ -798,9 +813,56 @@ function think() {
   // The whole hull as `own` reads it, every `careEvery` ticks: what to mend and what to rest (one read for all).
   const mine = care > 0 || rest > 0 ? (frame - state.careAt >= careEvery ? own({}) : null) : null;
   if (mine) state.careAt = frame;
+  // Else one read for all this look needs: plates, bays, parts at rest. A tick has 4 of `lost`, `own` and `spare`, and
+  // a fifth gives null: read apart, with bays mended, `spare` was the fifth, and it sold nothing.
+  const some = mine ?? own({ of: ['armorplate', 'fabbay', ...Object.keys(state.rest)] });
+  const read = some ?? [];
+  // Bays held idle to be healed (`bayHold`): healed from the tank before any want (what it kept for them is theirs),
+  // and let build once whole, or after `bayWait` s whatever their health. What healing them still costs is kept out of
+  // what the wants below may spend, but for the keep and the air.
+  let reserve = 0;
+  let holdNeed = 0;
+  const byBay = new Map(read.filter((q) => q.type === 'fabbay').map((q) => [q.id, q]));
+  for (const id of Object.keys(state.hold)) {
+    const k = state.hold[id];
+    const q = byBay.get(id);
+    if (!some) {
+      reserve += k.heal;
+      continue;
+    }
+    if (!q || q.health <= 0) {
+      delete state.hold[id];
+      continue;
+    }
+    if (q.health >= bayReady * q.maxHealth || time - k.at > bayWait) {
+      set(id, 'make', 1);
+      delete state.hold[id];
+      continue;
+    }
+    set(id, 'make', 0);
+    k.heal = q.heal;
+    // A heal under way (it pays as it goes), or the second after the tick it worked as it landed.
+    if (h.busy.has(id) || q.busy > 0 || free <= 0) {
+      reserve += q.heal;
+      continue;
+    }
+    const pay = Math.min(q.heal, hold);
+    if (pay < 0.05) {
+      holdNeed += q.heal;
+      continue;
+    }
+    const share = q.health / q.maxHealth;
+    free--;
+    if (heal(id, share + ((1 - share) * pay) / Math.max(q.heal, 1e-6)).ok) {
+      hold -= pay;
+      holdNeed += q.heal - pay;
+    }
+  }
+  for (const id of Object.keys(state.coming)) reserve += state.coming[id].heal;
+  reserve = Math.max(0, Math.min(reserve, hold));
   const plates = [];
   if (!wish.some((w) => w.why === 'keep')) {
-    for (const p of mine ? mine.filter((q) => q.type === 'armorplate') : own({ of: 'armorplate' }) ?? []) {
+    for (const p of read.filter((q) => q.type === 'armorplate')) {
       if (p.health <= 0) holes.push(cellOf(p.id));
       else if (p.health < plateAt * p.maxHealth && !h.busy.has(p.id) && !(p.busy > 0)) plates.push(p);
     }
@@ -811,29 +873,47 @@ function think() {
   const mend2 = [];
   let bayList = null;
   if (bayMend > 0 && !wish.some((w) => w.why === 'keep') && h.dense.length > bayDense) {
-    bayList = (mine ? mine.filter((q) => q.type === 'fabbay') : own({ of: 'fabbay' })) ?? [];
-    for (const p of bayList) if (p.health < bayMend * p.maxHealth && !h.busy.has(p.id) && !(p.busy > 0)) mend2.push(p);
+    bayList = some ? [...byBay.values()] : null;
+    for (const p of bayList ?? []) {
+      if (p.health >= bayMend * p.maxHealth || h.busy.has(p.id) || state.hold[p.id]) continue;
+      if (!(p.busy > 0)) mend2.push(p);
+      else if (bayRest > 0 && Object.keys(state.hold).length < bayRest) {
+        // Building, it is in use and cannot be healed: held idle (what it has built it keeps), healed, then let go on.
+        set(p.id, 'make', 0);
+        state.hold[p.id] = { at: time, heal: p.heal };
+      }
+    }
     mend2.sort((a, b) => fore(cellOf(a.id).x) - fore(cellOf(b.id).x));
   }
   // What it can pay for now it makes; what it cannot, it sells for, and the sale is kept for that want.
-  let money = hold;
+  // What the held bays' heals will take is not the wants' to spend, but for the keep and the air.
+  let money = hold - reserve;
   const made = {};
-  let need = 0;
+  let need = holdNeed;
   let hard = false;
-  let why = '';
+  let why = holdNeed > 0 ? 'bay heal' : '';
   for (const w of wish) {
-    if (free > 0 && money >= w.cost) {
+    const purse = w.hard ? money + reserve : money;
+    if (free > 0 && purse >= w.cost) {
       const done = build(w.id);
       if (done.ok) {
         money -= w.cost;
+        if (money < 0) {
+          reserve += money;
+          money = 0;
+        }
         free--;
         state.made[w.id] = time;
         made[w.why] = (made[w.why] ?? 0) + 1;
-        if (w.id.startsWith('fabbay')) state.bayMade[w.id] = true;
+        if (w.id.startsWith('fabbay')) {
+          state.bayMade[w.id] = true;
+          if (bayHold > 0) state.coming[w.id] = { at: time, heal: w.heal };
+          state.bayAt = time;
+        }
       } else if (done.why === 'blocked') state.blocked[w.id] = time;
       continue;
     }
-    if (money < w.cost) {
+    if (purse < w.cost) {
       // A dear part whose cell is blocked is not sold for (2026-11-18): the ghost a shot bay at the bow tip held lay in
       // its cell all fight, and it sold 18 batteries for that bay at 45 s and held the juice idle until 190 s.
       if (w.cost >= dear && free > 0) {
@@ -895,7 +975,7 @@ function think() {
   const cared = mine && care > 0 ? tend(mine, h, l, going, money, free, need, room) : { money, free, need: 0 };
   money = cared.money;
   free = cared.free;
-  const after = rested(mine, h, money, free, need, room);
+  const after = rested(mine, h, money, free, need, room, read);
   free = after.free;
   money = after.money;
   const mending = cared.need + after.need;
@@ -933,11 +1013,31 @@ function think() {
     }
     if (n > 0) log(`sell ${n} for ${light.length > 0 ? 'weight' : why || 'the float'}: lift ${l.times.toFixed(2)}, need ${need.toFixed(1)}, have ${money.toFixed(1)}`);
   } else if (need === 0 && free > 0 && money > float) {
-    mend(free, money - float, h, bayList, mine);
+    mend(free, money - float, h, [...byBay.values()], mine);
   }
   state.busy = work.jobs.length > 0 || free < work.free;
   const list = Object.keys(made).map((k) => `${k} ${made[k]}`).join(', ');
   if (list !== '') say(`made ${list}: lift ${l.times.toFixed(2)}, link ${h.worst}${h.necks.length > 0 ? ` at ${fore(h.necks[0].x)}` : ''}, tank ${money.toFixed(1)}, ${gone.length} lost`);
+}
+
+/**
+ * A bay it made is held idle (`make` 0) from the first tick it is there: it works the tick it lands, before any script
+ * can stop it, and that tick makes it busy for a second (the busy rule), but no more. Only while one is on its way,
+ * so it looks every tick then. Given up 3 s after it was ordered (the job failed: the cell filled, or what it touched
+ * went).
+ */
+function catchBays() {
+  const ids = Object.keys(state.coming);
+  if (ids.length === 0) return false;
+  for (const id of ids) {
+    const k = state.coming[id];
+    if (parts.some((p) => p.id === id)) {
+      set(id, 'make', 0);
+      state.hold[id] = { at: time, heal: k.heal };
+      delete state.coming[id];
+    } else if (time - k.at > 3) delete state.coming[id];
+  }
+  return Object.keys(state.coming).length > 0;
 }
 
 function tick() {
@@ -945,13 +1045,18 @@ function tick() {
     sleep(30);
     return;
   }
-  // Quiet, a wake costs a look only if it lost a part (or `every` ticks have gone, for heals).
-  // Parts at rest are switched off again on every look: a wake that did not look would let them go.
-  const resting = Object.keys(state.rest).length > 0;
-  if (state.busy || resting || parts.length !== state.n || frame - state.lookAt >= every) {
-    state.lookAt = frame;
-    think();
-    state.n = parts.length;
+  const coming = catchBays();
+  if (frame >= state.wake) {
+    // Quiet, a wake costs a look only if it lost a part (or `every` ticks have gone, for heals).
+    // Parts at rest are switched off again on every look: a wake that did not look would let them go.
+    const resting = Object.keys(state.rest).length > 0;
+    if (state.busy || resting || parts.length !== state.n || frame - state.lookAt >= every) {
+      state.lookAt = frame;
+      think();
+      state.n = parts.length;
+    }
+    state.wake = frame + (state.busy || Object.keys(state.rest).length > 0 ? fast : idle);
   }
-  sleep((state.busy || Object.keys(state.rest).length > 0 ? fast : idle) - 1);
+  // A bay on its way (ordered on this look, or one before) is watched every tick.
+  sleep(coming || Object.keys(state.coming).length > 0 ? 0 : Math.max(0, state.wake - frame - 1));
 }

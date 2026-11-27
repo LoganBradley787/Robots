@@ -124,15 +124,25 @@ describe('titan-mirage-rw: the repair script', () => {
     w.dispose();
   }, 240000);
 
-  it('a bay gone: it pays for one, far side first, and it fires again', async () => {
-    // Bays are made again only with `remake` 1 (off since 2026-11-26).
-    const { w, r } = await flying(withRepair({ remake: 1 }));
+  it('a bay gone: it pays for one, far side first, holds it idle until it is whole, and it fires again', async () => {
+    const { w, r } = await flying();
     const bays = hull(r).filter((p) => p.def.id === 'fabbay').sort((a, b) => a.x - b.x);
     const bay = bays[9] as PartInstance;
     bay.health = 0;
-    steps(w, 50);
+    // Each tick it is there: its health share and its progress. Held idle (`make` 0) from its first tick, it works at
+    // most that tick, and starts building only once healed (Logan, 2026-11-26).
+    const seen: { health: number; progress: number }[] = [];
+    for (let i = 0; i < 50 * 60; i++) {
+      w.step();
+      const p = r.parts.get(bay.id);
+      if (p && p.health > 0) seen.push({ health: p.health / p.def.health, progress: p.progress ?? 0 });
+    }
     expect(r.parts.has(bay.id)).toBe(true);
     expect((r.parts.get(bay.id) as PartInstance).built).toBeGreaterThan(0);
+    const first = seen[0] as { progress: number };
+    const started = seen.findIndex((s) => s.progress > first.progress + 1e-9);
+    expect(started).toBeGreaterThan(0);
+    expect((seen[started] as { health: number }).health).toBeGreaterThan(0.97);
     w.dispose();
   }, 240000);
 

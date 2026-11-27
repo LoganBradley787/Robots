@@ -5,7 +5,13 @@
 //   (the hull carries a radio by its radars) and what the other ghosts' seekers see; its seeker sees 300 m ahead.
 //   The robot it follows: the one the hull named, else the heaviest enemy with a live core near where the point
 //   would be. It aims ahead of it by its speed. With nothing live it flies to where the last fix would be by now
-//   (the hull's point carried on by its speed) and goes off there, as before.
+//   (the hull's point carried on by its speed).
+// - It never goes off at a guessed point (2026-11-26, Logan's browser duels): only next to something real. Mirage
+//   against Mirage, the cloak pods hide each hull beyond 150 m, so a ghost had no live fix at its point, went off
+//   there in empty air, and a whole salvo with it (77 of 85 ghosts that went off themselves in one duel, 273 of 384
+//   blasts more than 10 m from anything). Now, `searchAt` m short of the point with nothing live, it searches: it flies
+//   on the way it was going, level, `search` m past the point and back, and takes the heaviest live enemy its seeker
+//   or radio finds within `acquire` m of itself. What it sees then is followed as any live fix.
 // - Its pod is lit only in the last `cloak` s before it gets there (about `cloakDist` m out): from then on no sensor
 //   further than 150 m away sees it (the target's guns pick it out only for its last few meters), and it is blind
 //   past 150 m too (its radio is jammed in its own bubble), so it carries on by the last fix until its seeker, which
@@ -46,7 +52,9 @@ const cross = param('cross', 2.5, { min: 0, max: 20 }); // 1/s: how hard it kill
 const along = param('along', 50, { min: 0, max: 500 }); // m/s^2 it asks for along the line
 const cruise = param('cruise', 170, { min: 10, max: 1000 }); // m/s: faster than this it stops pushing along the line (energy for the end)
 const turn = param('turn', 5, { min: 0.1, max: 50 }); // rad/s^2 it plans its turns on
-const near = param('near', 2.5, { min: 0, max: 50 }); // m from a guessed point where it sets itself off
+const searchAt = param('searchAt', 30, { min: 1, max: 500 }); // m short of a guessed point, with nothing live, where it starts to search
+const search = param('search', 300, { min: 10, max: 2000 }); // m it flies on past a guessed point, searching, before it turns back
+const searchMin = param('searchMin', 20, { min: 0, max: 500 }); // m: it searches no lower than this
 const viaNear = param('viaNear', 25, { min: 1, max: 200 }); // m from a point to pass first that count as passed
 const prox = param('prox', 3, { min: 0, max: 20 }); // m from a live target (from its warhead) where it sets itself off
 const passed = param('passed', 10, { min: 0, max: 50 }); // m: having come this close, it goes off once it pulls away
@@ -96,6 +104,7 @@ function setup() {
   state.armed = false;
   state.meet = false; // it is about to reach an enemy (its warheads arm then)
   state.near = false; // it will reach one within `chargeTime` s (its charge arms then)
+  state.search = null; // searching (no live fix at a guessed point): { a, b } the two ends of its line, b next
   for (const msg of inbox) {
     const d = msg.data;
     if (!d || typeof d.x !== 'number' || typeof d.y !== 'number') continue;
@@ -143,7 +152,8 @@ function meets(c) {
  * Not yet armed, it also looks at every enemy for one it is about to reach (`state.meet`).
  */
 function follow(arming) {
-  const p = state.fix ? here(state.fix) : null;
+  // Searching, what is near the ghost itself: the point it flies to is only a place to look from.
+  const p = state.search ? self.pos : state.fix ? here(state.fix) : null;
   let best = null;
   let named = null;
   for (const c of contacts) {
@@ -180,14 +190,35 @@ function tick() {
 
   const c = follow(!state.armed && out >= 20);
   if (c) {
+    if (state.search) {
+      // Found: what it searched for is a live fix now, and how close it came to the empty place counts for nothing.
+      state.search = null;
+      state.off = null;
+      state.best = Infinity;
+    }
     state.fix = { x: c.pos.x, y: c.pos.y, vx: c.vel.x, vy: c.vel.y, t: time };
     state.id = c.id;
     state.live = time;
     state.dead = false;
   }
   const live = time - state.live < 0.25;
-  const p = here(state.fix);
-  const dist = Math.hypot(p.x - self.pos.x, p.y - self.pos.y);
+  let p = here(state.fix);
+  let dist = Math.hypot(p.x - self.pos.x, p.y - self.pos.y);
+  // Nothing live near a guessed point: search past it instead of going off at nothing (2026-11-26). The line is the way
+  // it is going, level, so the ghosts of one salvo fan out past the point they shared instead of meeting there.
+  if (!live && !state.dead && !state.search && out >= clear && dist <= searchAt) {
+    const sx = sign(self.vel.x) || sign(p.x - state.lx) || 1;
+    const y = Math.max(searchMin, p.y);
+    state.search = { a: { x: p.x, y }, b: { x: p.x + sx * search, y } };
+    state.off = null;
+  }
+  if (state.search) {
+    const s = state.search;
+    if (Math.hypot(s.b.x - self.pos.x, s.b.y - self.pos.y) < searchAt) state.search = { a: s.b, b: s.a };
+    state.fix = { x: state.search.b.x, y: state.search.b.y, vx: 0, vy: 0, t: time };
+    p = here(state.fix);
+    dist = Math.hypot(p.x - self.pos.x, p.y - self.pos.y);
+  }
   const speed = Math.hypot(self.vel.x - state.fix.vx, self.vel.y - state.fix.vy);
 
   // The charge arms a moment before it reaches any enemy: it goes off only next to an enemy part or on a hard hit,
@@ -196,7 +227,7 @@ function tick() {
     set('charge', 'arm', 1);
     state.charged = true;
   }
-  if (!state.armed && out >= 20 && ((dist < armDist && !state.dead) || state.meet)) {
+  if (!state.armed && out >= 20 && ((dist < armDist && !state.dead) || state.search || state.meet)) {
     set('charge', 'arm', 1);
     set('heavywarhead', 'arm', 1);
     state.armed = true;
@@ -214,12 +245,9 @@ function tick() {
       const s = v2 > 0 ? clamp(-(rx * vx + ry * vy) / v2, 0, dt) : 0;
       if (Math.hypot(rx + vx * s, ry + vy * s) <= prox) boom();
       if (state.best < passed && dist > state.best + 3) boom();
-    } else if (!state.dead && (dist <= near || (state.best < 12 && dist > state.best + 3))) {
-      // The guessed point, only while what it was sent at may still be there: never at a dead one's spot.
-      boom();
     }
   }
-  if (dist < state.best) state.best = dist;
+  if (live && dist < state.best) state.best = dist;
 
   // Where to push: ahead of a moving target by its speed and the time to get there.
   let want;
