@@ -13,17 +13,23 @@ const ROD = { format: 1, name: 'rod', grid: ['.  C  .', '.  F  .', 'L^ F  L^'], 
 const hold = (robot: number, key: string) => [{ robot, pressed: [key], released: [] }];
 
 /** Runs the fin behavior against a fake body: returns the force it applies, or undefined when it applies none. */
-function forceOn(state: Partial<BodyState>, opts: { deflect?: number; rot?: 0 | 90 | 180 | 270; localY?: number } = {}) {
+function forceOn(state: Partial<BodyState>, opts: { deflect?: number; rot?: 0 | 90 | 180 | 270; localY?: number; inertia?: number; others?: number } = {}) {
   const def = defaultRegistry().get('fin');
   let force: { fx: number; fy: number; px: number; py: number } | undefined;
   const s: BodyState = { x: 0, y: 0, angle: 0, vx: 0, vy: 0, w: 0, ...state };
+  let damping = 0;
   const ctx = {
+    dt: 1 / 60,
     physics: {
       state: () => s,
-      massProperties: () => ({ mass: 3, comX: 0, comY: 0, inertia: 1 }),
+      massProperties: () => ({ mass: 3, comX: 0, comY: 0, inertia: opts.inertia ?? 12 }),
       addForceAt: (_id: number, fx: number, fy: number, px: number, py: number) => {
         force = { fx, fy, px, py };
       },
+      addDamping: (_id: number, rate: number) => {
+        damping += rate + (opts.others ?? 0);
+      },
+      damping: () => damping,
     },
     part: { def, rot: opts.rot ?? 0, localX: 0, localY: opts.localY ?? -2 },
     group: { bodyId: 1 },
@@ -88,6 +94,19 @@ describe('fins (Batch)', () => {
     // Beyond the range it stops at 20 degrees; half a deflection is 10.
     expect(forceOn({ vy: 10 }, { deflect: 5 })?.fx).toBeCloseTo(-mag * Math.cos(a), 9);
     expect(forceOn({ vy: 10 }, { deflect: 0.5 })?.fx).toBeLessThan(along?.fx !== undefined ? -1 : 0);
+  });
+
+  it('a fin that would more than stop the motion across it in one tick is scaled to just stop it', () => {
+    // 3 kg, the fin 2 m below the center of mass, I = 12: at 40 m/s across it takes away
+    // dt * 0.36 * 40 * (1/3 + 4/12) = 0.16 of that motion a tick, well under 1, so the force is the formula.
+    expect(forceOn({ vx: 40 })?.fx).toBe(-576);
+    // With I = 1 the arm makes it 1.04: over 1, so the force is divided by it.
+    const rate = (1 / 60) * 0.36 * 40 * (1 / 3 + 4 / 1);
+    expect(rate).toBeGreaterThan(1);
+    expect(forceOn({ vx: 40 }, { inertia: 1 })?.fx).toBeCloseTo(-576 / rate, 9);
+    // Other fins on the same body count too: together they share the limit.
+    expect(forceOn({ vx: 40 }, { others: 0.84 })?.fx).toBe(-576);
+    expect(forceOn({ vx: 40 }, { others: 1.84 })?.fx).toBeCloseTo(-576 / 2, 9);
   });
 
   describe('in a world', () => {
@@ -163,6 +182,27 @@ describe('fins (Batch)', () => {
       // Both tail fins turned counterclockwise push the tail left, so the nose swings right (clockwise, negative).
       expect(steered.angle).toBeLessThan(-0.02);
       expect(steered.vx).not.toBeCloseTo(0, 2);
+    });
+
+    it('light fins flying fast never throw the body back faster than it came (docs/speed-cap-and-fin.md)', async () => {
+      // A 2 kg core with 8 fins (4.4 kg) flying along its plates at 300 m/s, 1% off: the fins take away at least
+      // dt * 8 * 0.36 * 300 / 4.4 = 3.3 times the sideways speed a tick. Unscaled, that flips the sideways speed and
+      // grows it every tick until Rapier's 400 m/s cap holds the body, flipping. Scaled, it is gone in a tick or two.
+      const w = await World.create({ seed: 1, gravityY: 0 }, sky);
+      const r = w.spawnBlueprint({ format: 1, name: 'dart', grid: ['L^ L^ L^', 'L^ C  L^', 'L^ L^ L^'] }, { x: 0, y: 100 });
+      const body = r.groups[0]?.bodyId as number;
+      w.kickRobot(r, 3, 300);
+      w.step();
+      let most = 0;
+      for (let i = 0; i < 60; i++) {
+        w.step();
+        const s = w.physics.state(body);
+        most = Math.max(most, Math.hypot(s.vx, s.vy));
+        expect(Math.abs(s.vx)).toBeLessThan(3);
+      }
+      expect(most).toBeLessThanOrEqual(Math.hypot(3, 300));
+      expect(Math.abs(w.physics.state(body).vx)).toBeLessThan(0.01);
+      w.dispose();
     });
 
     it('is deterministic with fins in it', async () => {

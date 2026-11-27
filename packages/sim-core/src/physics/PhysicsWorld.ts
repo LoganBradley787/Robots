@@ -296,6 +296,8 @@ export class PhysicsWorld {
   private readonly stepSeconds: number;
   /** Velocities waiting to be given to bodies (`kick`) at the start of the next step (`applyKicks`). */
   private readonly kicks = new Map<BodyId, { vx: number; vy: number; w: number }>();
+  /** Each body's damping this tick (`addDamping`), cleared by the step. */
+  private readonly dampings = new Map<BodyId, number>();
   /**
    * Colliders created since the last step, in creation order: the handle, a radius that holds the shape at any turn,
    * and where the collider is (read from Rapier on the first scan that needs it; NaN until then). Rapier's query
@@ -399,6 +401,7 @@ export class PhysicsWorld {
     this.linked.delete(id);
     this.forced.delete(id);
     this.kicks.delete(id);
+    this.dampings.delete(id);
   }
 
   /**
@@ -884,6 +887,23 @@ export class PhysicsWorld {
       this.readings.set(id, r);
     }
     return r;
+  }
+
+  /**
+   * A damping force planned on a body for the next step, like a fin's `-c (v . n) n` at a point (`c` in N per m/s):
+   * adds `dt * c * (1 / m + arm^2 / I)` to the body's damping, where `arm` is the point's lever about the center of
+   * mass across `n`. A body's damping is at least the share of its motion those forces take away in one step, in its
+   * fastest mode (the trace bounds the largest eigenvalue). Past 1 an explicit step overshoots, and past 2 the motion
+   * grows each step (a lone 0.3 kg fin flying edge on at 100 m/s and up), so whoever plans them scales them by
+   * `1 / damping` once it is over 1: at worst the fastest mode stops in one step. Cleared by the step.
+   */
+  addDamping(id: BodyId, rate: number): void {
+    this.dampings.set(id, (this.dampings.get(id) ?? 0) + rate);
+  }
+
+  /** The body's damping planned so far this tick (`addDamping`), 0 for none. */
+  damping(id: BodyId): number {
+    return this.dampings.get(id) ?? 0;
   }
 
   /** Adds a torque (N m, counterclockwise positive) for the next step only. Works on multibody links. */
@@ -1417,6 +1437,7 @@ export class PhysicsWorld {
       this.world.numSolverIterations = SOLVER_ITERATIONS;
     } else this.world.step();
     this.readings.clear();
+    this.dampings.clear();
     this.fresh = [];
     for (const id of this.forced) {
       const b = this.body(id);

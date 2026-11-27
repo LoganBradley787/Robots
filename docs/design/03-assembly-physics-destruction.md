@@ -94,6 +94,7 @@ This preserves the velocity field of the rigid motion. The spike in `docs/resear
 - Every robot body gets `F = -0.0025 * cells * |v| * v` and, unless it hangs on a joint, a spin drag `-0.002 * cells * |w| * w` (`PhysicsWorld`, applied as forces so multibody links keep it). Terrain has none.
 - Measured: a 3-cell, 4 kg brick falls at a terminal 72 m/s; the hopper under full thrust tops out between 50 and 90 m/s instead of climbing to 20 km; the car's top speed went from 19.1 to 18.1 m/s and coasting from 16 m/s loses 18% in 2 s.
 - Spin drag leaves wheels alone: on them it ate the motor's torque near top speed (the car dropped to 16.5 m/s before that exception).
+- Rapier's own speed limit (2026-11-27, `docs/speed-cap-and-fin.md`): a body with no joints never goes past 400 m/s or turns more than 45 degrees in a tick (47 rad/s); Rapier caps both every step, and our Rapier JS build cannot change it. A body on a joint (wheels, rotators, pistons) is not capped. With drag, a body reaches 400 m/s only if every cell is a booster.
 
 ## Destruction as built (M6, 2026-09-23)
 Plan: `docs/plans/M6-destruction.md`. Where this section and the draft above differ, this section wins.
