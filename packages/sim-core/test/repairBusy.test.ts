@@ -251,3 +251,39 @@ describe('a bay is in use only while it builds (Logan, 2026-11-26)', () => {
     w.dispose();
   });
 });
+
+describe('a bay held idle by `make` (Logan, 2026-11-26)', () => {
+  it('make 0 starts nothing and is not in use; back at 1 it builds as before, one hold later', async () => {
+    const flatFile = parseWorldFile(JSON.parse(readFileSync(new URL('../../../worlds/flat.json', import.meta.url), 'utf8')));
+    const bpFile = (file: string): string => readFileSync(new URL(`../../../blueprints/${file}`, import.meta.url), 'utf8');
+    const raw = resolveScripts(JSON.parse(bpFile('fab-drone.json')), bpFile).raw as Record<string, unknown>;
+    // Held idle for the first 3 s (frames run from 1), then let go.
+    const hold = { id: 'hold', source: "function tick() { set('bay', 'make', frame <= 180 ? 0 : 1); }" };
+    const run = async (held: boolean): Promise<{ builtAt: number; busyAt60: number; progressAt170: number }> => {
+      const w = await World.create({ seed: 1, scripts: host }, flatFile);
+      const d = w.spawnBlueprint({ ...raw, scripts: [...(raw.scripts as unknown[]), ...(held ? [hold] : [])] }, { x: -100, y: 15 });
+      const bay = d.parts.get('fabbay@7,3') as PartInstance;
+      let builtAt = -1;
+      let busyAt60 = -1;
+      let progressAt170 = -1;
+      for (let t = 0; t < 600 && builtAt < 0; t++) {
+        w.step();
+        if (w.tick === 90) busyAt60 = busyTicks(bay, w.tick, w.dt);
+        if (w.tick === 170) progressAt170 = w.partOutput(d.id, bay.id, 'progress') ?? -1;
+        if (w.events.some((e) => e.kind === 'built' && e.robot === d.id)) builtAt = w.tick;
+      }
+      w.dispose();
+      return { builtAt, busyAt60, progressAt170 };
+    };
+    const free = await run(false);
+    const held = await run(true);
+    // Held: no progress, and healable (not in use) once a second has passed with nothing built.
+    expect(held.progressAt170).toBe(0);
+    expect(held.busyAt60).toBe(0);
+    // Free, it is building and in use by then.
+    expect(free.busyAt60).toBeGreaterThan(0);
+    // Let go at frame 181, it builds in the same time it takes free.
+    expect(held.builtAt - free.builtAt).toBeGreaterThanOrEqual(175);
+    expect(held.builtAt - free.builtAt).toBeLessThanOrEqual(185);
+  });
+});

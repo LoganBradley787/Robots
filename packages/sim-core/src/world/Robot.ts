@@ -50,6 +50,11 @@ export interface PartInstance {
   built?: number;
   holds?: string;
   /**
+   * A fabricator bay held idle this tick by its `make` input at 0 (Logan, 2026-11-26): it starts and works on nothing,
+   * so it is not in use and can be healed (a bay just made comes at 1 percent). Undefined for other parts.
+   */
+  paused?: boolean;
+  /**
    * M12: a part of a copy whose bay was sold while it held it (`repair.ts`, `loosen`): loose for good. It stays
    * sealed (`sealedParts`: no power, no pool, no script may scrap or heal it), a core among them never wakes
    * (`rebuildRobot`), and the faces that led out of the copy were cut, so it fell off as a piece of its own and nothing

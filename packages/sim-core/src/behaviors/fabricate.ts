@@ -17,9 +17,13 @@ export const fabricate: Behavior = {
       return { load: 0, run: () => ctx.release() };
     }
     ctx.watch();
+    // `make` at 0 holds it idle (Logan, 2026-11-26): nothing started or worked on, what it has done kept, so a bay just
+    // made can be healed to full before it starts. A build already finished still goes out (it waits on nothing).
+    part.paused = ctx.value('make') <= 0.5;
     const job = ctx.job();
     if (!job) return undefined;
     if ((part.progress ?? 0) >= 1) return { load: 0, run: () => ctx.finish() };
+    if (part.paused) return undefined;
     // Joules per second the build wants, and the share of the bay's full draw that is.
     const rate = job.joules / job.seconds;
     const draw = Math.max(1e-9, part.def.powerDraw);
@@ -42,7 +46,8 @@ export const fabricate: Behavior = {
     if (name === 'built') return part.built ?? 0;
     // 1 while a copy is under way (or done and waiting for a clear hollow), 0 empty or holding one: what makes a bay
     // busy, so a bay can be healed while it holds a finished copy (Logan, 2026-11-26).
-    if (name === 'building') return part.holding !== true && (part.progress ?? 0) > 0 ? 1 : 0;
+    // Held idle by `make` (`paused`) it is not in use either, mid-build or not.
+    if (name === 'building') return part.holding !== true && part.paused !== true && (part.progress ?? 0) > 0 ? 1 : 0;
     return undefined;
   },
 };

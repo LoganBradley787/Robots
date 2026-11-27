@@ -4042,6 +4042,8 @@ export class World {
           h.addF64(part.progress ?? 0);
           h.addInt(part.built ?? 0);
           h.addString(part.holds ?? '');
+          // Held idle by `make` (2026-11-26): only when it is, so hashes from before it are unchanged.
+          if (part.paused === true) h.addString('paused');
         }
         // A loose copy's part (M12). Other parts add nothing.
         if (part.loose === true) h.addString('loose');
