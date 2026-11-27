@@ -17,8 +17,7 @@
 //   saw the hull 110 m off with 0 to 50 J left, coasted over it and fell, its life ending near the arena's edge (16 a
 //   side in 120 s, 31 of 32 over 150 m from any enemy). With no live fix for 1 s it pushes only up to
 //   `cruiseBlind`, and searching up to `searchSpeed` (drag slows it there for free), so it keeps energy to turn onto
-//   what it finds. Its search line runs `searchDown` m under the guessed point (a slope down on the way out, level
-//   back): a point guessed from where darts were first seen is high, as darts climb out of their bays first.
+//   what it finds.
 // - Its pod is lit only in the last `cloak` s before it gets there (about `cloakDist` m out): from then on no sensor
 //   further than 150 m away sees it (the target's guns pick it out only for its last few meters), and it is blind
 //   past 150 m too (its radio is jammed in its own bubble), so it carries on by the last fix until its seeker, which
@@ -60,7 +59,7 @@ const along = param('along', 50, { min: 0, max: 500 }); // m/s^2 it asks for alo
 const cruise = param('cruise', 170, { min: 10, max: 1000 }); // m/s: faster than this it stops pushing along the line (energy for the end)
 const cruiseBlind = param('cruiseBlind', 110, { min: 10, max: 1000 }); // m/s: the same with no live fix for 1 s (2026-11-27)
 const searchSpeed = param('searchSpeed', 80, { min: 10, max: 1000 }); // m/s: the same while searching (2026-11-27)
-const searchDown = param('searchDown', 45, { min: 0, max: 500 }); // m under a guessed point its search line runs
+const searchDown = param('searchDown', 0, { min: 0, max: 500 }); // m under a guessed point its search line runs
 const turn = param('turn', 5, { min: 0.1, max: 50 }); // rad/s^2 it plans its turns on
 const searchAt = param('searchAt', 30, { min: 1, max: 500 }); // m short of a guessed point, with nothing live, where it starts to search
 const search = param('search', 300, { min: 10, max: 2000 }); // m it flies on past a guessed point, searching, before it turns back
@@ -215,8 +214,7 @@ function tick() {
   let p = here(state.fix);
   let dist = Math.hypot(p.x - self.pos.x, p.y - self.pos.y);
   // Nothing live near a guessed point: search past it instead of going off at nothing (2026-11-26). The line is the way
-  // it is going, `searchDown` m under the point, so the ghosts of one salvo fan out past the point they shared instead
-  // of meeting there.
+  // it is going, level, so the ghosts of one salvo fan out past the point they shared instead of meeting there.
   if (!live && !state.dead && !state.search && out >= clear && dist <= searchAt) {
     const sx = sign(self.vel.x) || sign(p.x - state.lx) || 1;
     const y = Math.max(searchMin, p.y - searchDown);
