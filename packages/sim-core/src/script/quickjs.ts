@@ -22,8 +22,10 @@ export async function createQuickJsHost(variant: QuickJSSyncVariant): Promise<Sc
       const runtime = module.newRuntime();
       const handles: QuickJSHandle[] = [];
       let ctx: QuickJSContext | undefined;
+      let wire: Wire | undefined;
       const fail = (error: ScriptError): CompileResult => {
         let freed = true;
+        if (wire) freed = safely(() => wire?.dispose()) && freed;
         for (const h of handles) freed = safely(() => h.dispose()) && freed;
         if (ctx) freed = safely(() => ctx?.dispose()) && freed;
         freed = safely(() => runtime.dispose()) && freed;
@@ -42,33 +44,51 @@ export async function createQuickJsHost(variant: QuickJSSyncVariant): Promise<Sc
         // always pass what each expects (scan a number and a text, send and repair two texts), so the arguments are
         // read without asking their type: ctx.typeof decodes a C string, a good part of a host call's fixed cost.
         const services: { current?: ScriptServices } = {};
+        // What each host call answers, from its arguments read as a number or texts: the same for the direct path below
+        // (`Wire.hostCalls`) and quickjs-emscripten's own.
         // The prelude hands options as JSON text ('' for none); a line starting with '!' says what is wrong with them.
-        const scan = c.newFunction('scan', (idHandle, optsHandle) => {
-          const id = c.getNumber(idHandle);
+        const scanText = (id: number, optsText: () => string): string => {
           const now = services.current;
-          if (!now || !Number.isInteger(id)) return c.newString('null');
-          const text = optsHandle !== undefined ? c.getString(optsHandle) : '';
+          if (!now || !Number.isInteger(id)) return 'null';
+          const text = optsText();
           const opts = text === '' ? {} : readScanText(text);
-          if (typeof opts === 'string') return c.newString(`!${opts}`);
-          return c.newString(now.scanJson ? now.scanJson(id, opts) : JSON.stringify(now.scan(id, opts) ?? null));
-        });
+          if (typeof opts === 'string') return `!${opts}`;
+          return now.scanJson ? now.scanJson(id, opts) : JSON.stringify(now.scan(id, opts) ?? null);
+        };
+        // Once the script has gone past its stack nothing more of it reaches the world, even if it caught the error.
+        const sendText = (to: () => string, json: () => string): string => {
+          if (meter.guard.touched()) return 'false';
+          const now = services.current;
+          return now !== undefined && now.send(to(), json()) ? 'true' : 'false';
+        };
+        // Past its stack nothing more of it reaches the world, as for `send`.
+        const repairText = (op: () => string, json: () => string): string => {
+          if (meter.guard.touched()) return 'null';
+          const fn = services.current?.repair;
+          return fn === undefined ? 'null' : fn(op(), json());
+        };
+        const scanFn = (idHandle: QuickJSHandle, optsHandle: QuickJSHandle | undefined): QuickJSHandle => c.newString(scanText(c.getNumber(idHandle), () => (optsHandle !== undefined ? c.getString(optsHandle) : '')));
+        const sendFn = (toHandle: QuickJSHandle, jsonHandle: QuickJSHandle): QuickJSHandle => c.newString(sendText(() => c.getString(toHandle), () => c.getString(jsonHandle)));
+        const repairFn = (opHandle: QuickJSHandle, jsonHandle: QuickJSHandle): QuickJSHandle => c.newString(repairText(() => c.getString(opHandle), () => c.getString(jsonHandle)));
+        const scan = c.newFunction('scan', scanFn);
         c.setProp(c.global, '__scan', scan);
         scan.dispose();
-        const send = c.newFunction('send', (toHandle, jsonHandle) => {
-          // Once the script has gone past its stack nothing more of it reaches the world, even if it caught the error.
-          if (meter.guard.touched()) return c.newString('false');
-          const ok = services.current?.send(c.getString(toHandle), c.getString(jsonHandle)) ?? false;
-          return c.newString(ok ? 'true' : 'false');
-        });
+        const send = c.newFunction('send', sendFn);
         c.setProp(c.global, '__send', send);
         send.dispose();
-        const repair = c.newFunction('repair', (opHandle, jsonHandle) => {
-          // Past its stack nothing more of it reaches the world, as for `send`.
-          if (meter.guard.touched()) return c.newString('null');
-          return c.newString(services.current?.repair?.(c.getString(opHandle), c.getString(jsonHandle)) ?? 'null');
-        });
+        const repair = c.newFunction('repair', repairFn);
         c.setProp(c.global, '__repair', repair);
         repair.dispose();
+        // The prelude always calls them with two arguments: read straight off the call, without a handle each.
+        wire = new Wire(c);
+        const w = wire;
+        w.hostCalls(
+          new Map<unknown, (a: number, b: number) => string>([
+            [scanFn, (a, b) => scanText(w.number(a), () => w.text(b))],
+            [sendFn, (a, b) => sendText(() => w.text(a), () => w.text(b))],
+            [repairFn, (a, b) => repairText(() => w.text(a), () => w.text(b))],
+          ]),
+        );
         const setup = `var __seed = ${JSON.stringify([...seed])}; var __params = ${JSON.stringify(opts.params ?? {})}; var __inspect = ${opts.inspect === true}; var __arena = ${opts.arena ? JSON.stringify({ x: opts.arena.x, y: opts.arena.y }) : 'null'}; var __ground = ${opts.ground ? JSON.stringify({ x: opts.ground.x, y: opts.ground.y }) : 'null'}; var __lazyPoses = true; var __binWrites = true;\n${PRELUDE}`;
         meter.arm(limits.budgetPerTick * COMPILE_BUDGET_TICKS);
         meter.guard.arm();
@@ -96,17 +116,13 @@ export async function createQuickJsHost(variant: QuickJSSyncVariant): Promise<Sc
         meter.arm(limits.budgetPerTick);
         const specs = run(c, meter, () => c.callFunction(entries.specs, c.undefined));
         if (!specs.ok) return fail(specs.error);
-        // The writes buffer, made by the host so it reads the writes where they are (`Wire`).
-        const wire = new Wire(c);
-        // Room for every write one call may hand back (`MAX_WRITES`), each a pair number and a value.
-        wire.out = wire.buffer(MAX_WRITES * 16);
+        // The writes buffer, made by the host so it reads the writes where they are (`Wire`). Room for every write one
+        // call may hand back (`MAX_WRITES`), each a pair number and a value.
+        w.out = w.buffer(MAX_WRITES * 16);
         meter.arm(limits.budgetPerTick);
-        const used = runWired(c, meter, wire, entries.useOut, wire.out.value, 0, 0, 1);
-        if (!used.ok) {
-          safely(() => wire.dispose());
-          return fail(used.error);
-        }
-        return { ok: true, instance: new QuickJsInstance(runtime, c, meter, limits, readSpecs(specs.text), entries, handles, services, wire) };
+        const used = runWired(c, meter, w, entries.useOut, w.out.value, 0, 0, 1);
+        if (!used.ok) return fail(used.error);
+        return { ok: true, instance: new QuickJsInstance(runtime, c, meter, limits, readSpecs(specs.text), entries, handles, services, w) };
       } catch (e) {
         // Anything the engine throws at the host (not a script error) must not escape into the world. It also left the
         // wasm stack pointer lower.
@@ -584,11 +600,23 @@ interface ContextInternals {
     QTS_GetFloat64(ctx: number, value: number): number;
     QTS_FreeValuePointer(ctx: number, value: number): void;
     QTS_GetUndefined(): number;
+    QTS_GetString(ctx: number, value: number): number;
+    QTS_FreeCString(ctx: number, str: number): void;
+    QTS_NewString(ctx: number, str: number): number;
+    QTS_Throw(ctx: number, error: number): number;
+    QTS_ArgvGetJSValueConstPointer(argv: number, index: number): number;
   };
   ctx: { value: number };
-  module: { HEAPU8: Uint8Array; _malloc(bytes: number): number; _free(ptr: number): void };
+  module: { HEAPU8: Uint8Array; _malloc(bytes: number): number; _free(ptr: number): void; UTF8ToString(ptr: number): string; lengthBytesUTF8(text: string): number; stringToUTF8(text: string, ptr: number, max: number): void };
   memory: { heapValueHandle(ptr: number): QuickJSHandle };
+  /** The context's C to JS callbacks, as the module calls them (quickjs-emscripten's `cToHostCallbacks`). */
+  cToHostCallbacks?: { callFunction?: HostCallFn };
+  getFunction?(id: number): unknown;
+  errorToHandle?(error: unknown): QuickJSHandle;
 }
+
+/** quickjs-emscripten's call of a host function: the context, this, the argument count and words, the function's id. */
+type HostCallFn = (ctx: number, thisVal: number, argc: number, argv: number, fnId: number) => number;
 
 /** An ArrayBuffer in the sandbox whose bytes the host made, at `ptr` in the wasm memory, and its value pointer. */
 interface WireBuffer {
@@ -672,6 +700,58 @@ class Wire {
 
   free(value: number): void {
     this.c.ffi.QTS_FreeValuePointer(this.c.ctx.value, value);
+  }
+
+  /** A value's text (`getString`): the value as a C string, decoded and freed. */
+  text(value: number): string {
+    const ptr = this.c.ffi.QTS_GetString(this.c.ctx.value, value);
+    const text = this.c.module.UTF8ToString(ptr);
+    this.c.ffi.QTS_FreeCString(this.c.ctx.value, ptr);
+    return text;
+  }
+
+  /** A new string value (`newString`); the caller owns the pointer. */
+  newString(text: string): number {
+    const m = this.c.module;
+    const bytes = m.lengthBytesUTF8(text) + 1;
+    const ptr = m._malloc(bytes);
+    m.stringToUTF8(text, ptr, bytes);
+    try {
+      return this.c.ffi.QTS_NewString(this.c.ctx.value, ptr);
+    } finally {
+      m._free(ptr);
+    }
+  }
+
+  /**
+   * Host functions answered without quickjs-emscripten's handles: a call of one of `fast` (by the function given to
+   * `newFunction`) with two arguments is answered straight from its argument words, its text made into the string the
+   * script gets, and a throw becomes the script's error as quickjs-emscripten makes it. Every other call, and every
+   * call when the context is not as expected, goes the usual way. A host call was about 12 us, half of it the handles,
+   * generators and scopes around each one.
+   */
+  hostCalls(fast: ReadonlyMap<unknown, (a: number, b: number) => string>): void {
+    const c = this.c;
+    const callbacks = c.cToHostCallbacks;
+    const slow = callbacks?.callFunction;
+    const errorToHandle = c.errorToHandle;
+    if (!callbacks || typeof slow !== 'function' || typeof c.getFunction !== 'function' || typeof errorToHandle !== 'function') return;
+    const ctxPtr = c.ctx.value;
+    const ffi = c.ffi;
+    callbacks.callFunction = (ctx, thisVal, argc, argv, fnId) => {
+      const impl = ctx === ctxPtr && argc === 2 ? fast.get(c.getFunction?.(fnId)) : undefined;
+      if (impl === undefined) return slow(ctx, thisVal, argc, argv, fnId);
+      try {
+        return this.newString(impl(ffi.QTS_ArgvGetJSValueConstPointer(argv, 0), ffi.QTS_ArgvGetJSValueConstPointer(argv, 1)));
+      } catch (error) {
+        const handle = errorToHandle.call(c, error);
+        try {
+          return ffi.QTS_Throw(ctxPtr, handle.value as unknown as number);
+        } finally {
+          handle.dispose();
+        }
+      }
+    };
   }
 
   /** A handle owning `value`, for reading an error the usual way. */
