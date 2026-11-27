@@ -12,12 +12,13 @@
 //   blasts more than 10 m from anything). Now, `searchAt` m short of the point with nothing live, it searches: it flies
 //   on the way it was going, level, `search` m past the point and back, and takes the heaviest live enemy its seeker
 //   or radio finds within `acquire` m of itself. What it sees then is followed as any live fix.
-// - It saves its energy while blind (2026-11-27): 1100 J is about 9 s of full boosters, and drag holds it near 150 m/s
-//   only on full. Mirage against Mirage the hull's guess was 250 m short and 45 m high, so a salvo flew 800 m flat out,
-//   saw the hull 110 m off with 0 to 50 J left, coasted over it and fell, its life ending near the arena's edge (16 a
-//   side in 120 s, 31 of 32 over 150 m from any enemy). With no live fix for 1 s it pushes only up to
-//   `cruiseBlind`, and searching up to `searchSpeed` (drag slows it there for free), so it keeps energy to turn onto
-//   what it finds.
+// - It saves its energy going for a guess (2026-11-27): 1100 J is about 9 s of full boosters, and drag holds it near
+//   150 m/s only on full. Mirage against Mirage the hull's guess was 250 m short and 45 m high, so a salvo flew 800 m
+//   flat out, saw the hull 110 m off with 0 to 50 J left, coasted over it and fell, its life ending near the arena's
+//   edge (16 a side in 120 s, 31 of 32 over 150 m from any enemy). With no robot named and nothing live for 1 s it
+//   pushes only up to `cruiseBlind`, and searching up to `searchSpeed` (drag slows it there for free), so it keeps
+//   energy to turn onto what it finds. A point with a robot named is a sighting carried on, and it goes flat out: slowed
+//   on those too, Bastion's darts met Mirage's ghosts (hits 12 to 4 in 75 s; Mirage fell at 69 s, not 264 s).
 // - Its pod is lit only in the last `cloak` s before it gets there (about `cloakDist` m out): from then on no sensor
 //   further than 150 m away sees it (the target's guns pick it out only for its last few meters), and it is blind
 //   past 150 m too (its radio is jammed in its own bubble), so it carries on by the last fix until its seeker, which
@@ -57,7 +58,7 @@ const cloakDist = param('cloakDist', 320, { min: 0, max: 1000 }); // m: and no f
 const cross = param('cross', 2.5, { min: 0, max: 20 }); // 1/s: how hard it kills speed across the line to the point
 const along = param('along', 50, { min: 0, max: 500 }); // m/s^2 it asks for along the line
 const cruise = param('cruise', 170, { min: 10, max: 1000 }); // m/s: faster than this it stops pushing along the line (energy for the end)
-const cruiseBlind = param('cruiseBlind', 110, { min: 10, max: 1000 }); // m/s: the same with no live fix for 1 s (2026-11-27)
+const cruiseBlind = param('cruiseBlind', 110, { min: 10, max: 1000 }); // m/s: the same going for a guess: no robot named, nothing live for 1 s (2026-11-27)
 const searchSpeed = param('searchSpeed', 80, { min: 10, max: 1000 }); // m/s: the same while searching (2026-11-27)
 const searchDown = param('searchDown', 0, { min: 0, max: 500 }); // m under a guessed point its search line runs
 const turn = param('turn', 5, { min: 0.1, max: 50 }); // rad/s^2 it plans its turns on
@@ -290,8 +291,10 @@ function tick() {
     const cx = rvx - toward * tx;
     const cy = rvy - toward * ty;
     // Past `cruise` it stops pushing along the line: the energy is for the turns at the end. Drag holds it near top
-    // speed only on full boosters, so going for a guess it holds `cruiseBlind`, and searching `searchSpeed`.
-    const cap = state.search ? searchSpeed : time - state.live < 1 ? cruise : cruiseBlind;
+    // speed only on full boosters, so going for a guess (no robot named, nothing live) it holds `cruiseBlind`, and
+    // searching `searchSpeed`.
+    const guess = state.id === undefined && time - state.live >= 1;
+    const cap = state.search ? searchSpeed : guess ? cruiseBlind : cruise;
     const push = Math.hypot(self.vel.x, self.vel.y) < cap ? along : 0;
     const ax = push * tx - cross * cx;
     const ay = push * ty - cross * cy + 9.81;
