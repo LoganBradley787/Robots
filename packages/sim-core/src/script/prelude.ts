@@ -33,6 +33,7 @@ export const PRELUDE = String.raw`
   var ABuf = ArrayBuffer;
   var wout = binWrites ? new ABuf(64 * 8) : null;
   var wbuf = binWrites ? new Float64Array(wout) : null;
+  var kept = null;
   var entry = null;
   var logs = [];
   var specs = {};
@@ -175,9 +176,15 @@ export const PRELUDE = String.raw`
     specs[name] = spec;
     return hasOwn.call(given, name) ? given[name] : spec.default;
   };
+  // Each pair set() was called with, by its place in the call's writes, from the last call that set it there: a script
+  // that sets the same pairs in the same order every tick finds each one's number without two lookups by name.
+  var seqT = [];
+  var seqC = [];
+  var seqA = [];
   globalThis.set = function (target, channel, value) {
-    value = Number(value);
-    if (!finite(value)) {
+    // A number is its own Number() and is finite exactly when v - v is 0, as isFinite says.
+    if (typeof value !== 'number') value = Number(value);
+    if (value - value !== 0) {
       // NaN or Infinity (a division by zero) is dropped, with one line in the log, instead of stopping the script.
       if (!nanWarned && logs.length < 5) logs[logs.length] = 'set(' + String(target) + ', ' + String(channel) + '): the value is not a number; ignored';
       nanWarned = true;
@@ -188,19 +195,27 @@ export const PRELUDE = String.raw`
       return;
     }
     if (wcount >= 1000) return;
-    var t = String(target);
-    var c = String(channel);
-    var byT = pairs[t];
-    if (byT === undefined) {
-      byT = create(null);
-      pairs[t] = byT;
-    }
-    var at = byT[c];
-    if (at === undefined) {
-      at = pairCount++;
-      byT[c] = at;
-      newPairs[newPairs.length] = [t, c];
-      pairList[at] = [t, c];
+    var t = typeof target === 'string' ? target : String(target);
+    var c = typeof channel === 'string' ? channel : String(channel);
+    var at;
+    // A pair keeps its number for good, so one found here before is the same number.
+    if (seqT[wcount] === t && seqC[wcount] === c) at = seqA[wcount];
+    else {
+      var byT = pairs[t];
+      if (byT === undefined) {
+        byT = create(null);
+        pairs[t] = byT;
+      }
+      at = byT[c];
+      if (at === undefined) {
+        at = pairCount++;
+        byT[c] = at;
+        newPairs[newPairs.length] = [t, c];
+        pairList[at] = [t, c];
+      }
+      seqT[wcount] = t;
+      seqC[wcount] = c;
+      seqA[wcount] = at;
     }
     if (2 * wcount + 2 > wbuf.length) {
       var size = 2 * wbuf.length;
@@ -350,6 +365,8 @@ export const PRELUDE = String.raw`
     if (lazyPoses) {
       // Places and values are read when asked (readX, readV), so there are no pos list and no shapes to fill: only the
       // part objects in order and where each row's numbers start.
+      defineProperty(objs, 'constructor', { value: undefined });
+      plainObjs = true;
       shapes = [];
       var at = BASE;
       for (var i = 0; i < n; i++) {
@@ -445,6 +462,7 @@ export const PRELUDE = String.raw`
   var repeat = bind(call, String.prototype.repeat);
   var charCode = bind(call, String.prototype.charCodeAt);
   var keysOf = Object.keys;
+  var getterOf = bind(call, Object.prototype.__lookupGetter__);
   var fixed = ['id', 'type', 'tags', 'pos', 'mass', 'in', 'out'];
   // The tick's contacts as numbers and their by lists (frame.ts, contactFrame), and the list made from them once the
   // script reads contacts (or what it wrote there).
@@ -461,6 +479,8 @@ export const PRELUDE = String.raw`
   var speciesGet = describe(Array, Symbol.species).get;
   var plainObjs = false;
   function partsCopy() {
+    // With lazyPoses (QuickJS) objs always has its own constructor, undefined (refillLists): no fast path to lose
+    // there, and no two descriptors to read every call.
     if (!plainObjs) {
       var c = describe(ArrayProto, 'constructor');
       var sp = describe(ArrayCtor, speciesKey);
@@ -472,6 +492,9 @@ export const PRELUDE = String.raw`
     return slice(objs);
   }
   var contactNums = null;
+  // The view of the last contacts buffer (kept from call to call by the QuickJS host, like the numbers').
+  var lastCBuf = null;
+  var lastCF = null;
   var contactBy = null;
   var contactList = [];
   var contactMade = true;
@@ -490,7 +513,11 @@ export const PRELUDE = String.raw`
   /** What JSON.parse(JSON.stringify(contacts)) gives, from the numbers: -0 came as 0, a number not finite as null. */
   function makeContacts() {
     if (contactNums === null) return [];
-    var f = new F64(contactNums);
+    if (contactNums !== lastCBuf) {
+      lastCF = new F64(contactNums);
+      lastCBuf = contactNums;
+    }
+    var f = lastCF;
     var ok = f[0] === 1;
     var n = f[1];
     var list = parse(nullsFor(n));
@@ -598,8 +625,21 @@ export const PRELUDE = String.raw`
   function lazyValues(r, o, names, off) {
     for (var j = 0; j < names.length; j++) defineProperty(o, names[j], valueProp(r, off + j));
   }
+  // The getters below are readX, readY, readA and readV written out (and num), one call per read instead of three: a
+  // titan's pilot reads thousands of places on some ticks.
   function valueProp(r, j) {
-    return { get: function () { return readV(r, j); }, set: function (v) { writeV(r, j, v); }, enumerable: true, configurable: true };
+    return {
+      get: function () {
+        var at = r.ovAt;
+        if (at !== null && at[j] === calls) return r.ov[j];
+        if (r.gen !== gen) return r.sv === null ? 0 : r.sv[j];
+        var v = F[r.at + 3 + j];
+        return v - v === 0 ? v : null;
+      },
+      set: function (v) { writeV(r, j, v); },
+      enumerable: true,
+      configurable: true
+    };
   }
   /** A row the layout drops keeps what it read on the last call it was current in. */
   function drop(r) {
@@ -641,14 +681,29 @@ export const PRELUDE = String.raw`
       if (l[5].length > 0) lazyValues(r, outO, l[5], l[4].length);
     }
     var pos = !lazyPoses ? { x: 0, y: 0 } : {
-      get x() { return readX(r); },
+      get x() {
+        if (r.oxAt === calls) return r.ox;
+        if (r.gen !== gen) return r.sx;
+        var v = F[r.at];
+        return v - v === 0 ? v : null;
+      },
       set x(v) { if (r.gen !== gen) r.sx = v; else { r.ox = v; r.oxAt = calls; } },
-      get y() { return readY(r); },
+      get y() {
+        if (r.oyAt === calls) return r.oy;
+        if (r.gen !== gen) return r.sy;
+        var v = F[r.at + 1];
+        return v - v === 0 ? v : null;
+      },
       set y(v) { if (r.gen !== gen) r.sy = v; else { r.oy = v; r.oyAt = calls; } },
     };
     r.pos = pos;
     var angle = !lazyPoses ? null : {
-      get: function () { return readA(r); },
+      get: function () {
+        if (r.oaAt === calls) return r.oa;
+        if (r.gen !== gen) return r.sa;
+        var v = F[r.at + 2];
+        return v - v === 0 ? v : null;
+      },
       set: function (v) { if (r.gen !== gen) r.sa = v; else { r.oa = v; r.oaAt = calls; } },
       enumerable: true,
       configurable: false,
@@ -799,8 +854,15 @@ export const PRELUDE = String.raw`
   var lastE = null;
   // The extras text of the last call: with binWrites the host sends none (undefined) when it is the same again.
   var lastText = '';
+  // The view of the last numbers buffer: the QuickJS host hands the same buffer every call while the layout stands.
+  var lastBuf = null;
+  var lastF = null;
   function load(buf, extras, cbuf) {
-    var f = new F64(buf);
+    if (buf !== lastBuf) {
+      lastF = new F64(buf);
+      lastBuf = buf;
+    }
+    var f = lastF;
     F = f;
     calls++;
     // Every number finite (the usual case), or check each and hand over null as JSON would.
@@ -879,8 +941,8 @@ export const PRELUDE = String.raw`
     contactBy = e === null ? null : e[1];
     contactMade = false;
     // A script that put its own contacts in place of the one above (a function of that name) gets the list now.
-    var d = describe(globalThis, 'contacts');
-    if (!d || d.get !== contactsNow) globalThis.contacts = makeContacts();
+    // The getter in place, looked up without making a descriptor: undefined when contacts is a plain value now or gone.
+    if (getterOf(globalThis, 'contacts') !== contactsNow) globalThis.contacts = makeContacts();
     if (e === null) {
       keyState = noKeys;
       globalThis.inbox = [];
@@ -933,6 +995,16 @@ export const PRELUDE = String.raw`
     // Parts made from here on take their spec from this table; parts already made keep the one they have.
     partSpecs: function (json) { specTable = parse(json); specReady = create(null); return ''; },
     patch: function (json) { patchLayout(json); return ''; },
+    // The host's own buffer for the writes (QuickJS: one it can read in place, room for every write a call may make),
+    // in place of the one made above, which stays held so the memory in use is what it was.
+    useOut: function (buf) {
+      if (!binWrites || !(buf instanceof ABuf) || buf.byteLength < 2 * 1000 * 8) return '';
+      kept = wout;
+      wout = buf;
+      wbuf = new F64(buf);
+      entry.out = buf;
+      return '';
+    },
     setup: function (buf, extras, cbuf) {
       load(buf, extras, cbuf);
       globalThis.state = {};
