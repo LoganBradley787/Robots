@@ -665,22 +665,6 @@ function runJob(host: RepairHost, robot: Robot, r: RepairState, job: RepairJob):
   return false;
 }
 
-/**
- * Marks every part in use this tick (any of its def's `busy` channels not 0) with the tick, before jobs run, so a heal
- * on it stops and `heal()` refuses it for `BUSY_SECONDS` after. `value` is the channel's value on the part this tick.
- */
-export function markBusy(robots: readonly Robot[], tick: number, value: (robot: Robot, part: PartInstance, channel: string) => number): void {
-  for (const robot of robots) {
-    for (const part of partLists(robot).busy) {
-      for (const name of part.def.busy as string[]) {
-        if (value(robot, part, name) === 0) continue;
-        part.lastBusy = tick;
-        break;
-      }
-    }
-  }
-}
-
 /** Every robot's jobs, one tick on. In the damage phase, so what they change is rebuilt with the rest. */
 export function runRepairs(host: RepairHost): void {
   for (const robot of host.robots) {

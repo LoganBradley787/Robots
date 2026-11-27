@@ -34,7 +34,7 @@ import { footprintMiddle, partMass } from '../parts/footprint';
 import { rebuildRobot, type BodyMotion } from '../assembly/rebuild';
 import { blastEffects, hotBlast, type BlastCell } from '../damage/explosion';
 import { faceDir, opposite, rotateCell, rotateFace } from '../parts/faces';
-import type { ExplodeSpec, Face, JammerSpec } from '../parts/types';
+import type { ExplodeSpec, Face, JammerSpec, PartDef } from '../parts/types';
 import type { BodyGroup, PartInstance, Robot } from './Robot';
 import { BAY_CLEAR_EXIT, BAY_CLEAR_SPEED, bayClearAfterTicks, copyLeaveTicks } from './bayclear';
 import { DEBRIS_REST_SECONDS, isUnderground, sweepDebris } from './debris';
@@ -46,7 +46,7 @@ import { WIND_ACT } from '../behaviors/cannon';
 import type { Binding, Blueprint, CoreControls, PlacedPart, ScriptSpec } from '../blueprint/types';
 import { scopedView } from '../control/target';
 import { Grapples, type GrappleHost } from './grapple';
-import { hashRepairs, juiceOf, markBusy, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
+import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
 import { busyTicks, jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
 
@@ -1405,37 +1405,36 @@ export class World {
   }
 
   /**
-   * Marks the parts in use this tick (`markBusy`): an input as the part's behavior reads it (its def's default when
-   * nothing set it), an output as a script would read it after this tick (0 when it has none).
+   * Marks every part in use this tick (any of its def's `busy` channels not 0) with the tick, before jobs run, so a heal
+   * on it stops and `heal()` refuses it for `BUSY_SECONDS` after (repair.ts). An input as the part's behavior reads it
+   * (its def's default when nothing set it), an output as a script would read it after this tick (0 when it has none).
    */
   private markBusy(): void {
-    let readsFor: Robot | undefined;
-    let reads: OutputReads | undefined;
-    // The robot's channels, looked up once per robot; the part an output's pool is for, read by one closure.
-    let chansFor: Robot | undefined;
-    let chans: Map<string, Map<string, number>> | undefined;
-    let poolRobot: Robot | undefined;
-    let poolPart: PartInstance | undefined;
-    const pool = (): { stored: number; capacity: number } => this.lazyPool(poolRobot as Robot, chunkIndex(poolRobot as Robot, (poolPart as PartInstance).id))();
-    markBusy(this.robots, this.tickCount, (robot, part, name) => {
-      const inputs = part.def.inputs;
-      for (let i = 0; i < inputs.length; i++) {
-        const input = inputs[i] as (typeof inputs)[number];
-        if (input.name !== name) continue;
-        if (chansFor !== robot) {
-          chansFor = robot;
-          chans = this.channels.get(robot.id);
+    // Robots in order, each one's busy parts, each part's busy channels in its def's order: the first that is not 0
+    // marks it. Each def's inputs are looked up once (`busyPlan`), not searched per part per channel every tick.
+    const tick = this.tickCount;
+    for (const robot of this.robots) {
+      const busy = partLists(robot).busy;
+      if (busy.length === 0) continue;
+      const chans = this.channels.get(robot.id);
+      let reads: OutputReads | undefined;
+      for (let b = 0; b < busy.length; b++) {
+        const part = busy[b] as PartInstance;
+        const plan = busyPlan(part.def);
+        for (let i = 0; i < plan.length; i++) {
+          const step = plan[i] as BusyStep;
+          let v: number;
+          if (step.input !== undefined) v = chans?.get(part.id)?.get(step.name) ?? step.input.default;
+          else {
+            reads ??= this.outputReads(robot);
+            v = this.outputOf(part, step.name, () => this.lazyPool(robot, chunkIndex(robot, part.id))(), reads) ?? 0;
+          }
+          if (v === 0) continue;
+          part.lastBusy = tick;
+          break;
         }
-        return chans?.get(part.id)?.get(name) ?? input.default;
       }
-      if (readsFor !== robot) {
-        readsFor = robot;
-        reads = this.outputReads(robot);
-      }
-      poolRobot = robot;
-      poolPart = part;
-      return this.outputOf(part, name, pool, reads as OutputReads) ?? 0;
-    });
+    }
   }
 
   /**
@@ -4782,4 +4781,22 @@ function throughJam(s: SensorPose, p: { x: number; y: number }, hid: number | un
   if (s.jamNear === undefined && hid === undefined) return true;
   const d = hypot(p.x - s.x, p.y - s.y);
   return (s.jamNear === undefined || d <= s.jamNear) && (hid === undefined || d <= hid);
+}
+
+/** One of a def's `busy` channels (`markBusy`): the def's first input of that name, if it has one; else an output. */
+interface BusyStep {
+  name: string;
+  input: PartDef['inputs'][number] | undefined;
+}
+
+const busyPlans = new WeakMap<PartDef, BusyStep[]>();
+
+/** A def's busy channels in order, each with its input looked up once per def. */
+function busyPlan(def: PartDef): BusyStep[] {
+  let plan = busyPlans.get(def);
+  if (!plan) {
+    plan = (def.busy ?? []).map((name) => ({ name, input: def.inputs.find((i) => i.name === name) }));
+    busyPlans.set(def, plan);
+  }
+  return plan;
 }
