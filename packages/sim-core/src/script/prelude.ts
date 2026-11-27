@@ -33,6 +33,7 @@ export const PRELUDE = String.raw`
   var ABuf = ArrayBuffer;
   var wout = binWrites ? new ABuf(64 * 8) : null;
   var wbuf = binWrites ? new Float64Array(wout) : null;
+  var kept = null;
   var entry = null;
   var logs = [];
   var specs = {};
@@ -933,6 +934,16 @@ export const PRELUDE = String.raw`
     // Parts made from here on take their spec from this table; parts already made keep the one they have.
     partSpecs: function (json) { specTable = parse(json); specReady = create(null); return ''; },
     patch: function (json) { patchLayout(json); return ''; },
+    // The host's own buffer for the writes (QuickJS: one it can read in place, room for every write a call may make),
+    // in place of the one made above, which stays held so the memory in use is what it was.
+    useOut: function (buf) {
+      if (!binWrites || !(buf instanceof ABuf) || buf.byteLength < 2 * 1000 * 8) return '';
+      kept = wout;
+      wout = buf;
+      wbuf = new F64(buf);
+      entry.out = buf;
+      return '';
+    },
     setup: function (buf, extras, cbuf) {
       load(buf, extras, cbuf);
       globalThis.state = {};

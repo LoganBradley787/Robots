@@ -85,7 +85,7 @@ export async function createQuickJsHost(variant: QuickJSSyncVariant): Promise<Sc
           handles.push(h);
           return h;
         };
-        const entries = { entry, layout: fn('layout'), patch: fn('patch'), partSpecs: fn('partSpecs'), setup: fn('setup'), tick: fn('tick'), specs: fn('specs'), hasTick: fn('hasTick'), inspect: fn('inspect') };
+        const entries = { entry, layout: fn('layout'), patch: fn('patch'), partSpecs: fn('partSpecs'), setup: fn('setup'), tick: fn('tick'), specs: fn('specs'), hasTick: fn('hasTick'), inspect: fn('inspect'), useOut: fn('useOut') };
         meter.arm(limits.budgetPerTick * COMPILE_BUDGET_TICKS);
         const user = run(c, meter, () => c.evalCode(source, opts.name), 'user');
         if (!user.ok) return fail(user.error);
@@ -96,7 +96,17 @@ export async function createQuickJsHost(variant: QuickJSSyncVariant): Promise<Sc
         meter.arm(limits.budgetPerTick);
         const specs = run(c, meter, () => c.callFunction(entries.specs, c.undefined));
         if (!specs.ok) return fail(specs.error);
-        return { ok: true, instance: new QuickJsInstance(runtime, c, meter, limits, readSpecs(specs.text), entries, handles, services) };
+        // The writes buffer, made by the host so it reads the writes where they are (`Wire`).
+        const wire = new Wire(c);
+        // Room for every write one call may hand back (`MAX_WRITES`), each a pair number and a value.
+        wire.out = wire.buffer(MAX_WRITES * 16);
+        meter.arm(limits.budgetPerTick);
+        const used = runWired(c, meter, wire, entries.useOut, wire.out.value, 0, 0, 1);
+        if (!used.ok) {
+          safely(() => wire.dispose());
+          return fail(used.error);
+        }
+        return { ok: true, instance: new QuickJsInstance(runtime, c, meter, limits, readSpecs(specs.text), entries, handles, services, wire) };
       } catch (e) {
         // Anything the engine throws at the host (not a script error) must not escape into the world. It also left the
         // wasm stack pointer lower.
@@ -408,6 +418,8 @@ class QuickJsInstance implements ScriptInstance {
   private sentExtras: string | undefined;
   /** Each target and channel pair the prelude has numbered, by its number (`__binWrites`). */
   private readonly pairs: { target: string; channel: string }[] = [];
+  /** The buffers a call's numbers, contacts and writes cross in, and the raw call (`Wire`). */
+  private readonly wire: Wire;
 
   constructor(
     runtime: QuickJSRuntime,
@@ -418,7 +430,9 @@ class QuickJsInstance implements ScriptInstance {
     entries: Entries,
     handles: QuickJSHandle[],
     services: { current?: ScriptServices },
+    wire: Wire,
   ) {
+    this.wire = wire;
     this.services = services;
     this.runtime = runtime;
     this.ctx = ctx;
@@ -452,7 +466,7 @@ class QuickJsInstance implements ScriptInstance {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    let freed = true;
+    let freed = safely(() => this.wire.dispose());
     for (const h of this.handles) freed = safely(() => h.dispose()) && freed;
     freed = safely(() => this.ctx.dispose()) && freed;
     freed = safely(() => this.runtime.dispose()) && freed;
@@ -496,25 +510,15 @@ class QuickJsInstance implements ScriptInstance {
     if (!Number.isInteger(n) || n < 0 || n > MAX_WRITES) return badOutput();
     const writes: ScriptWrite[] = [];
     if (n > 0) {
-      const ctx = this.ctx;
-      const handle = ctx.getProp(this.entries.entry, 'out');
-      try {
-        const bytes = ctx.getArrayBuffer(handle);
-        try {
-          const v = bytes.value;
-          if (v.byteLength < n * 16) return badOutput();
-          const nums = new Float64Array(v.buffer.slice(v.byteOffset, v.byteOffset + n * 16));
-          for (let i = 0; i < n; i++) {
-            const pair = this.pairs[nums[2 * i] as number];
-            const value = nums[2 * i + 1] as number;
-            if (pair === undefined) return badOutput();
-            if (Number.isFinite(value)) writes.push({ target: pair.target, channel: pair.channel, value: value === 0 ? 0 : value });
-          }
-        } finally {
-          bytes.dispose();
-        }
-      } finally {
-        handle.dispose();
+      // Read where the prelude wrote them: the buffer the host made (`useOut`), which holds every write a call may make.
+      const out = this.wire.out as WireBuffer;
+      const nums = this.wire.doubles();
+      const at = out.ptr >>> 3;
+      for (let i = 0; i < n; i++) {
+        const pair = this.pairs[nums[at + 2 * i] as number];
+        const value = nums[at + 2 * i + 1] as number;
+        if (pair === undefined) return badOutput();
+        if (Number.isFinite(value)) writes.push({ target: pair.target, channel: pair.channel, value: value === 0 ? 0 : value });
       }
     }
     if (rest === undefined) return { ok: true, writes, logs: [], marks: [] };
@@ -546,19 +550,18 @@ class QuickJsInstance implements ScriptInstance {
         if (!r.ok) return r;
         this.layoutId = frame.layout.id;
       }
-      const n = frame.numbers;
-      // Copied into the sandbox's own memory: exactly the numbers' bytes, even when they are a view of a bigger buffer.
-      const buf = ctx.newArrayBuffer(n.byteOffset === 0 && n.byteLength === n.buffer.byteLength ? n.buffer : n.slice().buffer);
+      // Copied into the sandbox's own memory, into buffers kept from call to call (`Wire`): after the layout, since a
+      // part the layout dropped keeps what it read in the last call's numbers.
+      const wire = this.wire;
+      const buf = wire.put('numbers', frame.numbers);
       // The extras text this script was sent last call, again: none is sent (the prelude keeps the last).
       const extras = frame.extras === this.sentExtras ? undefined : ctx.newString(frame.extras);
       this.sentExtras = undefined;
       const c = frame.contacts;
-      const contacts = c === undefined ? undefined : ctx.newArrayBuffer(c.byteOffset === 0 && c.byteLength === c.buffer.byteLength ? c.buffer : c.slice().buffer);
-      const r = run(ctx, this.meter, () => ctx.callFunction(entry, ctx.undefined, buf, extras ?? ctx.undefined, contacts ?? ctx.undefined), 'number');
+      const contacts = c === undefined ? 0 : wire.put('contacts', c);
+      const r = runWired(ctx, this.meter, wire, entry, buf, extras === undefined ? 0 : (extras.value as number), contacts, 0);
       if (this.meter.used > this.peak) this.peak = this.meter.used;
-      buf.dispose();
       extras?.dispose();
-      contacts?.dispose();
       if (!r.ok) return r;
       this.sentExtras = frame.extras;
       return this.readOut(r.code);
@@ -571,6 +574,162 @@ class QuickJsInstance implements ScriptInstance {
 }
 
 const badOutput = (): ScriptResult => ({ ok: false, error: { kind: 'throw', message: 'the script broke its own output (did it replace JSON or a built-in?)' } });
+
+/** What the wire reads off quickjs-emscripten's context: its FFI, the context pointer and the wasm module. Not public API. */
+interface ContextInternals {
+  ffi: {
+    QTS_NewArrayBuffer(ctx: number, buffer: number, length: number): number;
+    QTS_Call(ctx: number, fn: number, thisVal: number, argc: number, argv: number): number;
+    QTS_ResolveException(ctx: number, value: number): number;
+    QTS_GetFloat64(ctx: number, value: number): number;
+    QTS_FreeValuePointer(ctx: number, value: number): void;
+    QTS_GetUndefined(): number;
+  };
+  ctx: { value: number };
+  module: { HEAPU8: Uint8Array; _malloc(bytes: number): number; _free(ptr: number): void };
+  memory: { heapValueHandle(ptr: number): QuickJSHandle };
+}
+
+/** An ArrayBuffer in the sandbox whose bytes the host made, at `ptr` in the wasm memory, and its value pointer. */
+interface WireBuffer {
+  ptr: number;
+  bytes: number;
+  value: number;
+}
+
+/**
+ * The host's side of a call, without quickjs-emscripten's handles: each of those is an object, and a call made a dozen
+ * (its arguments, its result, a property read, a copy of the writes), about a third of a small script's call. The
+ * numbers and contacts are written into ArrayBuffers kept from call to call (QuickJS takes a buffer the host made
+ * as it is, `QTS_NewArrayBuffer`), the writes are read where the prelude put them, and the entry is called through
+ * the FFI. A buffer is made again only when a call needs more room than it has; the prelude reads only as far as the
+ * numbers it was sent go, so what lies past them is never seen.
+ */
+class Wire {
+  out: WireBuffer | undefined;
+  private readonly c: ContextInternals;
+  private readonly argv: number;
+  private readonly undef: number;
+  private readonly kept = new Map<'numbers' | 'contacts', WireBuffer>();
+  private f64: Float64Array | undefined;
+  private u8: Uint8Array | undefined;
+
+  constructor(ctx: QuickJSContext) {
+    this.c = ctx as unknown as ContextInternals;
+    this.argv = this.c.module._malloc(16);
+    this.undef = this.c.ffi.QTS_GetUndefined();
+  }
+
+  /** A new buffer of `bytes` (at least 8), zeroed. */
+  buffer(bytes: number): WireBuffer {
+    const size = Math.max(8, bytes);
+    const ptr = this.c.module._malloc(size);
+    if (!ptr) throw new Error('out of memory');
+    // Read as doubles in place, so on an 8-byte boundary (malloc's always are).
+    if ((ptr & 7) !== 0) throw new Error('the script sandbox got a buffer it cannot read as numbers');
+    this.bytes().fill(0, ptr, ptr + size);
+    // QuickJS frees the bytes with the buffer.
+    const value = this.c.ffi.QTS_NewArrayBuffer(this.c.ctx.value, ptr, size);
+    return { ptr, bytes: size, value };
+  }
+
+  /** Copies `nums` into the kept buffer of that name (a new one when it has too little room); its value pointer. */
+  put(name: 'numbers' | 'contacts', nums: Float64Array): number {
+    let b = this.kept.get(name);
+    if (!b || b.bytes < nums.byteLength) {
+      if (b) this.c.ffi.QTS_FreeValuePointer(this.c.ctx.value, b.value);
+      b = this.buffer(nums.byteLength);
+      this.kept.set(name, b);
+    }
+    this.bytes().set(new Uint8Array(nums.buffer, nums.byteOffset, nums.byteLength), b.ptr);
+    return b.value;
+  }
+
+  /** The wasm memory as doubles (its buffer is replaced when it grows). */
+  doubles(): Float64Array {
+    const buffer = this.c.module.HEAPU8.buffer;
+    if (this.f64?.buffer !== buffer) this.f64 = new Float64Array(buffer);
+    return this.f64;
+  }
+
+  /** Calls `fn` with up to three arguments (0 for undefined); the result's value pointer, never 0. */
+  call(fn: QuickJSHandle, a: number, b: number, c: number): number {
+    const words = new Int32Array(this.c.module.HEAPU8.buffer, this.argv, 3);
+    words[0] = a === 0 ? this.undef : a;
+    words[1] = b === 0 ? this.undef : b;
+    words[2] = c === 0 ? this.undef : c;
+    return this.c.ffi.QTS_Call(this.c.ctx.value, fn.value as unknown as number, this.undef, 3, this.argv);
+  }
+
+  /** The thrown value's pointer when `result` is an exception (then the caller frees `result`), else 0. */
+  error(result: number): number {
+    return this.c.ffi.QTS_ResolveException(this.c.ctx.value, result);
+  }
+
+  number(value: number): number {
+    return this.c.ffi.QTS_GetFloat64(this.c.ctx.value, value);
+  }
+
+  free(value: number): void {
+    this.c.ffi.QTS_FreeValuePointer(this.c.ctx.value, value);
+  }
+
+  /** A handle owning `value`, for reading an error the usual way. */
+  handle(value: number): QuickJSHandle {
+    return this.c.memory.heapValueHandle(value);
+  }
+
+  /** Before the context is freed: the kept buffers' values (QuickJS frees their bytes) and the argument words. */
+  dispose(): void {
+    for (const b of this.kept.values()) this.free(b.value);
+    this.kept.clear();
+    if (this.out) this.free(this.out.value);
+    this.out = undefined;
+    this.c.module._free(this.argv);
+  }
+
+  private bytes(): Uint8Array {
+    const buffer = this.c.module.HEAPU8.buffer;
+    if (this.u8?.buffer !== buffer) this.u8 = new Uint8Array(buffer);
+    return this.u8;
+  }
+}
+
+/**
+ * `run` for a prelude entry called through the wire (`Wire.call`): the same checks in the same order, with a result
+ * read as a number (`read` 0: setup and tick) or not at all (1).
+ */
+function runWired(ctx: QuickJSContext, meter: Meter, wire: Wire, fn: QuickJSHandle, a: number, b: number, c: number, read: 0 | 1): RunResult {
+  const guard = meter.guard;
+  if (guard.base.usedUp) return { ok: false, error: { kind: 'stack', message: 'too many scripts ran the stack out in this session: reload to run scripts again' } };
+  guard.arm();
+  let result: number;
+  let thrown: number;
+  try {
+    result = wire.call(fn, a, b, c);
+    thrown = wire.error(result);
+    if (thrown) wire.free(result);
+  } catch (e) {
+    // As in `run`: only an engine-level failure reaches here, and it moved the wasm stack pointer.
+    const message = e instanceof Error ? e.message : String(e);
+    const stack = /call stack/i.test(message);
+    safely(() => guard.base.moved());
+    return { ok: false, error: stack || guard.touched() ? stackError() : { kind: 'memory', message } };
+  }
+  if (guard.touched()) {
+    safely(() => wire.free(thrown || result));
+    return { ok: false, error: stackError() };
+  }
+  if (thrown) {
+    const handle = wire.handle(thrown);
+    const err = dumpError(ctx, handle);
+    handle.dispose();
+    return { ok: false, error: classify(err, meter, false) };
+  }
+  const code = read === 0 ? wire.number(result) : 0;
+  wire.free(result);
+  return { ok: true, text: '', code };
+}
 
 interface Entries {
   /** The prelude's entry object: its `out` is the buffer of the last call's writes (`__binWrites`). */
