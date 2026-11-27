@@ -484,6 +484,7 @@ export class World {
   private readonly scannedParts = new WeakMap<readonly ScannedPart[], PartInstance[]>();
   /** Each robot's `ScriptServices` (`servicesFor`), kept while the robot object lives. Derived, never hashed. */
   private readonly scriptServices = new WeakMap<Robot, ScriptServices>();
+  private readonly framers = new WeakMap<Robot, () => ScriptFrame>();
   private pendingClearDebris = false;
   /** M16: robots to remove at the start of the next tick, by id. */
   private readonly pendingRemove = new Set<number>();
@@ -3002,7 +3003,7 @@ export class World {
       const services = this.servicesFor(robot);
       if (this.scriptProbe) this.scriptProbe(robotId, () => this.scriptInput(robot, controller.keyState()));
       let ran: ScriptTickOutput | undefined;
-      const frame = (): ScriptFrame => this.scriptFrame(robot, controller.keyState());
+      const frame = this.framerFor(robot);
       if (this.scriptWatch) {
         const run = (): void => {
           ran ??= runner.tick(frame, services);
@@ -3028,6 +3029,20 @@ export class World {
       }
       this.applyScriptOutput(robotId, controller, out);
     }
+  }
+
+  /**
+   * What a robot's scripts see this tick, as `ScriptRunner.tick` asks for it (built only when a script runs), made once
+   * per robot: a closure per robot per tick was a few percent of the script time of a 31-robot swarm (tsx names each).
+   * The robot's controller is looked up when it is called, as it was when the closure was made each tick.
+   */
+  private framerFor(robot: Robot): () => ScriptFrame {
+    let framer = this.framers.get(robot);
+    if (!framer) {
+      framer = () => this.scriptFrame(robot, (this.controllers.get(robot.id) as Controller).keyState());
+      this.framers.set(robot, framer);
+    }
+    return framer;
   }
 
   /** What a robot's scripts may ask of the world, made once per robot (its closures only hold the robot). */
@@ -3241,21 +3256,11 @@ export class World {
     const n = feed.numbers;
     // The chunk's pool, added up on first use from the containers the feed kept, in id order (the same parts as a walk
     // over the chunk finds, as long as the feed matches the robot, which this checks part by part).
-    let totals: { stored: number; capacity: number } | undefined;
-    const pool = (): { stored: number; capacity: number } => (totals ??= this.asRead(heldTotals(feed.pool)));
-    const bodies: (BodyPose | undefined)[] = [];
-    const bodyOf = (group: number): BodyPose => {
-      let b = bodies[group];
-      if (!b) {
-        const id = robot.groups[group]?.bodyId ?? 0;
-        const s = this.bodyState(id);
-        const { c, n: sn } = this.physics.turn(id);
-        b = { s, c, n: sn };
-        bodies[group] = b;
-      }
-      return b;
-    };
-    const reads: OutputReads = { robot, spin: (group) => (robot.groups[group] ? bodyOf(group).s.w : 0) };
+    // (`feedPool`, set up here: no closure per call.) A body's state and turn are the physics' readings, kept per step.
+    this.feedTotals = undefined;
+    this.feedContainers = feed.pool;
+    const pool = this.feedPool;
+    const reads = this.outputReads(robot);
     const whole = feed.map === robot.parts && feed.size === robot.parts.size;
     let ok = true;
     if (whole) {
@@ -3275,13 +3280,15 @@ export class World {
       for (let i = 0; i < at.length; i++) {
         const g = groups[i] as number;
         if (g !== group) {
-          const b = bodyOf(g);
+          const id = robot.groups[g]?.bodyId ?? 0;
+          const st = this.bodyState(id);
+          const tn = this.physics.turn(id);
           group = g;
-          bx = b.s.x;
-          by = b.s.y;
-          ba = b.s.angle;
-          bc = b.c;
-          bn = b.n;
+          bx = st.x;
+          by = st.y;
+          ba = st.angle;
+          bc = tn.c;
+          bn = tn.n;
         }
         const k = at[i] as number;
         const lx = lxs[i] as number;
@@ -3320,7 +3327,7 @@ export class World {
         }
         if (j !== fp.out.length) return false;
       }
-      return this.fillHead(robot, feed, ok, bodyOf, pool);
+      return this.fillHead(robot, feed, ok);
     }
     let k = HEADER + SELF;
     // The body of the last part, read once for the run of parts on it (parts on one body mostly come together).
@@ -3334,13 +3341,15 @@ export class World {
       const part = fp.part;
       if (!whole && (robot.parts.get(fp.id) !== part || !robot.groups[part.group])) return false;
       if (part.group !== group) {
-        const b = bodyOf(part.group);
+        const id = robot.groups[part.group]?.bodyId ?? 0;
+        const st = this.bodyState(id);
+        const tn = this.physics.turn(id);
         group = part.group;
-        bx = b.s.x;
-        by = b.s.y;
-        ba = b.s.angle;
-        bc = b.c;
-        bn = b.n;
+        bx = st.x;
+        by = st.y;
+        ba = st.angle;
+        bc = tn.c;
+        bn = tn.n;
       }
       const lx = part.localX;
       const ly = part.localY;
@@ -3372,20 +3381,22 @@ export class World {
       }
       if (j !== fp.out.length) return false;
     }
-    return this.fillHead(robot, feed, ok, bodyOf, pool);
+    return this.fillHead(robot, feed, ok);
   }
 
   /** The header and `self` of a feed (`fillFeed`), after its parts: `ok`, whether every number so far was finite. */
-  private fillHead(robot: Robot, feed: ScriptFeed, ok: boolean, bodyOf: (group: number) => BodyPose, pool: () => { stored: number; capacity: number }): boolean {
+  private fillHead(robot: Robot, feed: ScriptFeed, ok: boolean): boolean {
     const n = feed.numbers;
     let k = HEADER;
     const coreId = robot.primaryCoreId ?? robot.rootId;
     const core = robot.parts.get(coreId);
-    const { s, c, n: sn } = bodyOf(core?.group ?? 0);
+    const body = robot.groups[core?.group ?? 0]?.bodyId ?? 0;
+    const s = this.bodyState(body);
+    const { c, n: sn } = this.physics.turn(body);
     const lx = core?.localX ?? 0;
     const ly = core?.localY ?? 0;
     // The energy of the chunk the robot is controlled through (`energy()`): the core's, which is the feed's chunk.
-    const energy = robot.primaryCoreId === undefined ? this.asRead(poolTotals(poolContainers(robot, 0))) : pool();
+    const energy = robot.primaryCoreId === undefined ? this.asRead(poolTotals(poolContainers(robot, 0))) : this.feedPool();
     ok = put(n, 1, this.tickCount) && ok;
     ok = put(n, 2, this.dt) && ok;
     ok = put(n, 3, this.tickCount * this.dt) && ok;
@@ -3405,14 +3416,29 @@ export class World {
 
   /** What a behavior's output reads of the robot (`OutputReads`), straight from the physics. */
   private outputReads(robot: Robot): OutputReads {
-    return {
-      robot,
-      spin: (group) => {
-        const g = robot.groups[group];
-        return g ? this.bodyState(g.bodyId).w : 0;
-      },
-    };
+    let reads = this.readsOf.get(robot);
+    if (!reads) {
+      reads = {
+        robot,
+        spin: (group) => {
+          const g = robot.groups[group];
+          return g ? this.bodyState(g.bodyId).w : 0;
+        },
+      };
+      this.readsOf.set(robot, reads);
+    }
+    return reads;
   }
+
+  /**
+   * The pool of the feed `fillFeed` is filling, added up on first use from the containers the feed kept, in id order
+   * (the same parts as a walk over the chunk finds, as long as the feed matches the robot, which it checks part by part).
+   */
+  private readonly feedPool = (): { stored: number; capacity: number } => (this.feedTotals ??= this.asRead(heldTotals(this.feedContainers)));
+  private feedTotals: { stored: number; capacity: number } | undefined;
+  private feedContainers: readonly PartInstance[] = [];
+  /** `outputReads`, made once per robot: it reads the physics when asked. */
+  private readonly readsOf = new WeakMap<Robot, OutputReads>();
 
   /** A chunk's energy totals, added up on first use. */
   private lazyPool(robot: Robot, chunk: number): () => { stored: number; capacity: number } {
