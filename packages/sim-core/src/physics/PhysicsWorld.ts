@@ -987,7 +987,11 @@ export class PhysicsWorld {
    * `only`: `skip` can be true only for colliders of this owner, and never for a whole box, so no other collider needs
    * looking at (a gun's sight is asked a thousand times a tick, and every collider its ray meets was asked after).
    */
-  /** What the cast running now skips (`castRay`): its filter is made once and reads it from here. */
+  /**
+   * What the cast running now skips (`castRay`): its filter is made once and reads it from here. Not re-entrant: a
+   * `skip` callback must never cast a ray itself. It keeps the last cast's `skip` (and what that closes over) until the
+   * next cast; clearing it on every return would cost more than it saves on the hottest call in the engine.
+   */
   private readonly cast: { skip: ((body: BodyId, owner: string | undefined) => boolean) | undefined; only: string | undefined; walked: Set<number> | undefined } = { skip: undefined, only: undefined, walked: undefined };
   private castFilter: ((handle: number) => boolean | undefined) | undefined;
 

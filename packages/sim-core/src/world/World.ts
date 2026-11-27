@@ -4215,7 +4215,9 @@ export class World {
           h.addInt(part.built ?? 0);
           h.addString(part.holds ?? '');
           // Held idle by `make` (2026-11-26): only when it is, so hashes from before it are unchanged.
-          if (part.paused === true) h.addString('paused');
+          // Not while holding a copy: idle or not means nothing then (`building` reads 0 either way), and `paused` is not
+          // recomputed until the copy goes (review 2026-11-27).
+          if (part.paused === true && part.holding !== true) h.addString('paused');
         }
         // A loose copy's part (M12). Other parts add nothing.
         if (part.loose === true) h.addString('loose');
