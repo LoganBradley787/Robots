@@ -27,6 +27,12 @@ The working notes (`docs/START-HERE.md`, `docs/status.md`, `docs/ideas.md`, `doc
 - Every part has health from day one. Every resource (energy now, fuel later) goes through the generic resource system.
 - Keep the AI-facing hooks alive: blueprint validator with actionable errors, ASCII grid layout, headless runner. If a change breaks them, fix them in the same change.
 
+## Running duels on Logan's machines
+
+- Many duels (a matrix, a judging run, a before and after): use `robots-fleet <ref> <pairs-file> <out-dir> [-- extra duel args]`. It hands them to every machine (this laptop, squad-mint, squad-xps, the Mac, the desktop) through one fair-share queue and waits for the results. Commit first: machines get the code from git. Full guide: `robots-fleet help`. Live page: http://100.91.244.73:5191/.
+- One duel, a test run, or anything else heavy on the laptop: prefix it with `robots-heavy` (shared first come, first served CPU slots).
+- These tools live in `~/.local/bin` on Logan's Ubuntu laptop only. Elsewhere, run duels directly.
+
 ## Conventions
 
 - Package manager: pnpm workspace. Tests: Vitest, focused on `sim-core`. TypeScript 7 (strict by default, `types` must be listed explicitly).
