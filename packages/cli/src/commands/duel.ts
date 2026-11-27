@@ -342,15 +342,31 @@ function restingY(world: World, raw: unknown): number {
   return -lowest;
 }
 
-/** Where the entry's main core goes: its own height, or the lowest the world takes it at from resting on the ground up. */
+/**
+ * Where the entry's main core goes: its own height when the world takes it there, or the lowest the world takes it at
+ * from resting on the ground up. A height too low for the robot (`--ya 0` for a titan: its lowest part would be under
+ * the ground) puts it on the ground, as leaving the height out does; a height the world refuses above that is refused.
+ */
 function spawnSpot(world: World, entry: Pick<DuelEntry, 'name' | 'y'>, raw: unknown, x: number, maxY = MAX_SPAWN_Y): { x: number; y: number } {
-  if (entry.y !== undefined) {
-    if (entry.y > maxY) throw new SpawnRefused(`${entry.name} cannot spawn with its core at height ${entry.y}: the highest allowed is ${MAX_SPAWN_Y} m`);
-    const at = { x, y: entry.y };
-    const can = world.canPlace(raw, at);
-    if (!can.ok) throw new SpawnRefused(`${entry.name} cannot spawn with its core at (${x}, ${entry.y}): ${can.reason ?? 'the world refused the spot'}`);
-    return at;
+  if (entry.y === undefined) return groundSpot(world, entry.name, raw, x);
+  if (entry.y > maxY) throw new SpawnRefused(`${entry.name} cannot spawn with its core at height ${entry.y}: the highest allowed is ${MAX_SPAWN_Y} m`);
+  const at = { x, y: entry.y };
+  const can = world.canPlace(raw, at);
+  if (can.ok) return at;
+  const refused = `${entry.name} cannot spawn with its core at (${x}, ${entry.y}): ${can.reason ?? 'the world refused the spot'}`;
+  let ground: { x: number; y: number };
+  try {
+    ground = groundSpot(world, entry.name, raw, x);
+  } catch (e) {
+    if (e instanceof SpawnRefused) throw new SpawnRefused(`${refused}, and ${e.message}`);
+    throw e;
   }
+  if (ground.y > entry.y) return ground;
+  throw new SpawnRefused(`${refused}. On the ground its core is at height ${ground.y}: leave the height out for that, or give one with room around the robot`);
+}
+
+/** The lowest core height at x the world takes the blueprint at, from its lowest part resting on the ground up 1 m. */
+function groundSpot(world: World, name: string, raw: unknown, x: number): { x: number; y: number } {
   const rest = restingY(world, raw);
   let reason = '';
   // The placing check wants a little air under a part, so try a few heights from touching the ground up.
@@ -360,7 +376,7 @@ function spawnSpot(world: World, entry: Pick<DuelEntry, 'name' | 'y'>, raw: unkn
     if (can.ok) return at;
     reason = can.reason ?? 'the world refused the spot';
   }
-  throw new SpawnRefused(`${entry.name} cannot spawn on the ground with its core at x ${x} (height ${rest.toFixed(2)}): ${reason}`);
+  throw new SpawnRefused(`${name} cannot spawn on the ground with its core at x ${x} (height ${rest.toFixed(2)}): ${reason}`);
 }
 
 const pct = (share: number): string => `${(share * 100).toFixed(1)}%`;
