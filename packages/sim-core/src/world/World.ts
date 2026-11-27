@@ -16,7 +16,7 @@ import type { Arena } from './arena';
 import { groundOf, type Ground } from './ground';
 import { contactFrame, extrasJson, HEADER, layoutJson, layoutPatch, numberCount, put, sameNames, SELF, type LayoutPart, type ScriptFrame, type ScriptLayout } from '../script/frame';
 import { partSpec, partSpecsJson } from '../script/partSpec';
-import { readScanOptions, scanAsks, scanFilter, selectScanned, type ScanOptions } from '../script/scanOptions';
+import { readScanOptions, scanAsks, scanFilter, scanIndex, selectScanned, type ScanIndex, type ScanOptions } from '../script/scanOptions';
 import { sees, type SensorPose } from '../sensors/sight';
 import { jammed, jamNear, type JamBubble } from '../sensors/jam';
 import { SMOKE_DRIFT, smokeBlocks, type SmokeCloud } from '../sensors/smoke';
@@ -482,6 +482,8 @@ export class World {
   private readonly channels = new Map<number, Map<string, Map<string, number>>>();
   /** The part objects a scan's list was made from, in its order (`scanned`). Derived, never hashed. */
   private readonly scannedParts = new WeakMap<readonly ScannedPart[], PartInstance[]>();
+  /** `scanIndex` of a scanned list, made the first time a script scans it with `of` (`pick`). */
+  private readonly scanIndexes = new WeakMap<readonly ScannedPart[], ScanIndex>();
   /** Each robot's `ScriptServices` (`servicesFor`), kept while the robot object lives. Derived, never hashed. */
   private readonly scriptServices = new WeakMap<Robot, ScriptServices>();
   private readonly framers = new WeakMap<Robot, () => ScriptFrame>();
@@ -3873,7 +3875,18 @@ export class World {
     const { robot, list } = seen;
     // The part objects the list was made from, in its order (the same ones robot.parts holds while scripts run).
     const parts = this.scannedParts.get(list);
-    return selectScanned(list, parts ? (i) => parts[i] : (i) => robot.parts.get((list[i] as ScannedPart).id), opts);
+    const info = parts ? (i: number): PartInstance | undefined => parts[i] : (i: number): PartInstance | undefined => robot.parts.get((list[i] as ScannedPart).id);
+    // An index by name for `of`, made once for a list (a robot's list is the same for every script that scans it this
+    // tick): a swarm's scans of a 3000-part titan, all on one tick, each tested every part.
+    let index: ScanIndex | undefined;
+    if (opts?.of !== undefined && list.length > SCAN_INDEX_FROM) {
+      index = this.scanIndexes.get(list);
+      if (!index) {
+        index = scanIndex(list.length, (i) => (list[i] as ScannedPart).id, (i) => (list[i] as ScannedPart).type, info);
+        this.scanIndexes.set(list, index);
+      }
+    }
+    return selectScanned(list, info, opts as ScanOptions, index);
   }
 
   /** Everything `scan(id)` sees of a robot, and whose parts they are. */
@@ -4594,6 +4607,9 @@ function gunOutput(part: PartInstance, name: string): number | undefined {
   if (name === 'aim') return part.sight?.aim ?? 0;
   return undefined;
 }
+
+/** Scanned lists longer than this get an index by name for `of` (`pick`): a small robot is quicker to walk. */
+const SCAN_INDEX_FROM = 200;
 
 /** The chunk of a part with no pool to draw on: one in a copy a bay holds (`sealedParts`). */
 const NO_CHUNK = -1;

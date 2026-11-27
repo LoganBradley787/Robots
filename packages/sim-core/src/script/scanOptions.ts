@@ -117,14 +117,19 @@ export interface ScanPartInfo {
  * `has` or `acts` is given. A line saying what is wrong (`COVER_TOO_MUCH`) instead of parts when `cover` would test
  * more than `COVER_TESTS_MAX` pairs. Pure and deterministic: no clocks, a fixed order.
  */
-export function selectScanned(parts: readonly ScannedPart[], info: (i: number) => ScanPartInfo | undefined, opts: ScanOptions): ScannedPart[] | string {
+export function selectScanned(parts: readonly ScannedPart[], info: (i: number) => ScanPartInfo | undefined, opts: ScanOptions, index?: ScanIndex): ScannedPart[] | string {
   let sel: number[] = [];
   // The names as sets: a part is let through when its id, its type or one of its tags is one of `of`, and when one of
   // its inputs or outputs is one of `has` (the same parts as asking each name in turn).
   const of = opts.of ? new Set(opts.of) : undefined;
   const has = opts.has ? new Set(opts.has) : undefined;
   const hurt = opts.hurt === true;
-  for (let i = 0; i < parts.length; i++) {
+  // With an index of these parts (`scanIndex`), only the parts it lists under the `of` names are tested, in order: every
+  // part `of` lets through is among them, and each still passes the whole test below.
+  const only = of && index ? indexed(index, of) : undefined;
+  const count = only ? only.length : parts.length;
+  for (let k = 0; k < count; k++) {
+    const i = only ? (only[k] as number) : k;
     const p = parts[i] as ScannedPart;
     if (hurt && !(p.health < p.maxHealth)) continue;
     if (of || has) {
@@ -161,6 +166,49 @@ export function selectScanned(parts: readonly ScannedPart[], info: (i: number) =
   const cover = coverAlong(parts, sel, opts.from, opts.wide ?? COVER_WIDE, COVER_TESTS_MAX);
   if (typeof cover === 'string') return cover;
   return sel.map((i, k) => ({ ...way(i, parts[i] as ScannedPart), cover: cover.health[k] as number, coverParts: cover.count[k] as number }));
+}
+
+/** Each name a scanned list's parts go by (id, type, tag) with the indexes of the parts that do, ascending. */
+export type ScanIndex = ReadonlyMap<string, readonly number[]>;
+
+/**
+ * The index `selectScanned` takes for `of`: worth making for a list that is asked many times (a titan the whole swarm
+ * scans on the same tick). A part `info` knows nothing about is left out, as `selectScanned` leaves it out.
+ */
+export function scanIndex(count: number, ids: (i: number) => string, types: (i: number) => string, info: (i: number) => ScanPartInfo | undefined): ScanIndex {
+  const index = new Map<string, number[]>();
+  const add = (name: string, i: number): void => {
+    const list = index.get(name);
+    if (!list) index.set(name, [i]);
+    else if (list[list.length - 1] !== i) list.push(i);
+  };
+  for (let i = 0; i < count; i++) {
+    const about = info(i);
+    if (!about) continue;
+    add(ids(i), i);
+    add(types(i), i);
+    const tags = about.tags;
+    for (let j = 0; j < tags.length; j++) add(tags[j] as string, i);
+  }
+  return index;
+}
+
+/** The parts listed under any of `names`, ascending, each once. */
+function indexed(index: ScanIndex, names: ReadonlySet<string>): number[] {
+  const lists: (readonly number[])[] = [];
+  for (const name of names) {
+    const list = index.get(name);
+    if (list && list.length > 0) lists.push(list);
+  }
+  if (lists.length === 0) return [];
+  if (lists.length === 1) return lists[0] as number[];
+  const out: number[] = [];
+  for (const list of lists) for (let k = 0; k < list.length; k++) out.push(list[k] as number);
+  out.sort((a, b) => a - b);
+  let n = 0;
+  for (let k = 0; k < out.length; k++) if (k === 0 || out[k] !== out[k - 1]) out[n++] = out[k] as number;
+  out.length = n;
+  return out;
 }
 
 /**

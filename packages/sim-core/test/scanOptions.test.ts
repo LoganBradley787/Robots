@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import variant from '@jitl/quickjs-wasmfile-release-sync';
 import { createQuickJsHost } from '../src/script/quickjs';
-import { COVER_TESTS_MAX, COVER_TOO_MUCH, coverAlong, readScanOptions, selectScanned, WIDE_MAX, type ScanPartInfo } from '../src/script/scanOptions';
+import { COVER_TESTS_MAX, COVER_TOO_MUCH, coverAlong, readScanOptions, scanIndex, selectScanned, WIDE_MAX, type ScanOptions, type ScanPartInfo } from '../src/script/scanOptions';
 import type { ScannedPart, ScriptHost } from '../src/script/types';
 import { Prng } from '../src/rng/Prng';
 import { parseWorldFile } from '../src/world/WorldFile';
@@ -269,5 +269,39 @@ describe('scan(id, opts) in a script (M16)', () => {
     const a = await look(src, 20);
     expect(a.length).toBeGreaterThan(5);
     expect(await look(src, 20)).toEqual(a);
+  });
+});
+
+describe('scan options, the index by name (xps speed pass 2)', () => {
+  it('picks the same parts in the same order with the index as by walking every part', () => {
+    const rng = new Prng(7);
+    const types = ['frame', 'gun', 'laser', 'core', 'booster', 'rotator'];
+    const tagsOf = [[], ['a'], ['b', 'a'], ['gun'], ['c'], ['frame', 'b']];
+    const n = 600;
+    const parts: ScannedPart[] = [];
+    const infos: (ScanPartInfo | undefined)[] = [];
+    for (let i = 0; i < n; i++) {
+      const type = types[Math.floor(rng.next() * types.length)] as string;
+      parts.push(part(`${type}@${i},0`, type, rng.next() * 40 - 20, rng.next() * 40 - 20, rng.next() < 0.3 ? 5 : 10));
+      parts[i] = { ...(parts[i] as ScannedPart), maxHealth: 10 };
+      const tags = tagsOf[Math.floor(rng.next() * tagsOf.length)] as string[];
+      const io = type === 'gun' || type === 'laser' ? [{ name: 'fire' }] : type === 'booster' ? [{ name: 'throttle' }] : [];
+      // A few parts the world knows nothing about: left out either way.
+      infos.push(i % 97 === 5 ? undefined : { tags, def: { inputs: io, outputs: [] } });
+    }
+    const info = (i: number): ScanPartInfo | undefined => infos[i];
+    const index = scanIndex(n, (i) => (parts[i] as ScannedPart).id, (i) => (parts[i] as ScannedPart).type, info);
+    const asks: ScanOptions[] = [
+      { of: ['gun'] },
+      { of: ['laser', 'gun'] },
+      { of: ['a', 'core', 'frame@3,0', 'nothing'] },
+      { of: ['frame'], hurt: true },
+      { of: ['b'], has: ['fire'] },
+      { of: ['gun', 'laser'], near: { x: 0, y: 0 }, most: 8 },
+      { of: ['core'], near: { x: 3, y: 3 }, most: 1, from: { x: -30, y: 5 }, wide: 0.6 },
+      { of: ['gun'], near: { x: 1, y: 1 }, most: 60, acts: true },
+      { of: ['nothing'] },
+    ];
+    for (const opts of asks) expect(selectScanned(parts, info, opts, index)).toEqual(selectScanned(parts, info, opts));
   });
 });
