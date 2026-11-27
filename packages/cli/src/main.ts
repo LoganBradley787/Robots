@@ -73,14 +73,15 @@ commands
                      a match between two robots that run themselves (the rules: tournaments/README.md), in
                      worlds/arena.json: <a> with its main core at x -400 on team 0, <b> at x 400 on team 1 and
                      flipped, every script on, no keys. --ya and --yb are the main cores' heights (default: on
-                     the ground; at most 150). A side loses when its main core is destroyed, or goes out of
-                     bounds: past x -1000 or 1000 or above y 250 (--bounds 800,200 for others, --bounds off
-                     for none: then, without --world, the arena's ground is 80 km wide, not 4, so no one falls
-                     off its end). Other cores, and copies its fabricator bays make, do not count. Runs --seconds
-                     (default 240) or until 2 s after a loss; both lost by then is a draw, and so is time
-                     running out. Prints a row every 10 s (starting cores alive, starting parts left, robots
-                     with a core per team), who won and why, every script that stopped (which, on which robot,
-                     when, why), and ms per tick as bench does; exit 1 when a spawn spot is refused.
+                     the ground; at most 150; one too low for the robot, like 0, puts it on the ground). A side
+                     loses when its main core is destroyed, or goes out of bounds: past x -1000 or 1000 or above
+                     y 250 (--bounds 800,200 for others, --bounds off for none: then, without --world, the
+                     arena's ground is 80 km wide, not 4, so no one falls off its end). Other cores, and copies
+                     its fabricator bays make, do not count. Runs --seconds (default 240) or until 2 s after a
+                     loss; both lost by then is a draw, and so is time running out. Prints a row every 10 s
+                     (starting cores alive, starting parts left, robots with a core per team), who won and why,
+                     every script that stopped (which, on which robot, when, why), and ms per tick as bench
+                     does; exit 1 when a spawn spot is refused.
                      Scripts read the bounds as the global arena ({ x, y }; null with --bounds off), and
                      where the ground ends as the global ground ({ x, y }: its top at y, from -x to x).
                      --add places another robot for side a (team 0) or b (team 1, the default) with its core

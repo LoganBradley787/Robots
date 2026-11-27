@@ -136,9 +136,24 @@ describe('duel', () => {
     expect(p.samples).toEqual(q.samples);
   });
 
+  it('a height too low for the robot (0 included) puts it on the ground, the same match as leaving the height out', async () => {
+    const ground = await duel(car, car, { seed: 1, seconds: 2 });
+    for (const y of [0, 0.2, -3]) {
+      const r = await duel({ ...car, y }, { ...car, y }, { seed: 1, seconds: 2 });
+      expect(r.a.at).toEqual({ x: -400, y: 1.45 });
+      expect(r.b.at).toEqual({ x: 400, y: 1.45 });
+      expect(r.finalHash).toBe(ground.finalHash);
+    }
+    // A height the world takes is kept as it is.
+    expect((await duel({ ...car, y: 1.6 }, car, { seed: 1, seconds: 0.1 })).a.at).toEqual({ x: -400, y: 1.6 });
+  });
+
   it('says why a spawn spot is refused', async () => {
-    await expect(duel({ ...car, y: 0.2 }, car, { seed: 1, seconds: 1 })).rejects.toThrow(/car cannot spawn with its core at \(-400, 0\.2\): below the ground/);
-    await expect(duel({ ...car, y: 0.2 }, car, { seed: 1, seconds: 1 })).rejects.toBeInstanceOf(SpawnRefused);
+    // Above the ground, but a robot added at 0 is in the way: refused, with where the ground would put it.
+    const block = { name: 'block', raw: car.raw, side: 'a' as const, x: 400, y: 10, at: 0 };
+    const high = duel(car, { ...car, y: 10 }, { seed: 1, seconds: 1, add: [block] });
+    await expect(high).rejects.toThrow(/car cannot spawn with its core at \(400, 10\): overlaps something already in the world\. On the ground its core is at height 1\.45: leave the height out/);
+    await expect(high).rejects.toBeInstanceOf(SpawnRefused);
     await expect(duel(car, { ...car, y: 151 }, { seed: 1, seconds: 1 })).rejects.toThrow(/car cannot spawn with its core at height 151: the highest allowed is 150 m/);
     // Main cores 2 m apart: b's wheels land in a's.
     await expect(duel(car, car, { seed: 1, seconds: 1, x: 1 })).rejects.toThrow(/overlaps something already in the world/);

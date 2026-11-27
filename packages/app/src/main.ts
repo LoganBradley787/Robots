@@ -53,8 +53,8 @@ async function boot(): Promise<void> {
     return;
   }
   // `?duel=a,b` (the titans tournament): the two blueprints fight on the arena (the flat world without its boxes), as
-  // `pnpm sim duel` sets them up. `&ya=` and `&yb=` are their cores' heights (resting on the ground when left out),
-  // `&xa=` and `&xb=` their x (-400 and 400 when left out).
+  // `pnpm sim duel` sets them up. `&ya=` and `&yb=` are their cores' heights (resting on the ground when left out or
+  // too low for the robot, like 0), `&xa=` and `&xb=` their x (-400 and 400 when left out).
   const query = new URLSearchParams(window.location.search);
   const duel = (query.get('duel') ?? '').split(',').map((n) => n.trim()).filter((n) => n !== '');
   // `?replay=name` (2026-11): a replay saved in replays/ played in the world as it went, the world made from it (its
@@ -718,11 +718,16 @@ async function boot(): Promise<void> {
       if (!bp) throw new Error(store.get().notice ?? `${name}.json could not be loaded`);
       return orientRaw(toFileJson({ ...bp, scripts: (bp.scripts ?? []).map((sc) => ({ ...sc, enabled: true })) }, registry, { inlineScripts: true }), { flip }, registry);
     };
-    // The lowest core height the world takes it at, from the ground up, unless the page address gives one.
+    // The lowest core height the world takes it at, from the ground up, unless the page address gives one. A given
+    // height too low for it (`&ya=0` for a titan: its lowest part would be under the ground) puts it on the ground, as
+    // `pnpm sim duel --ya 0` does; one the world refuses above that is refused, as there.
     const height = (name: string, raw: unknown, x: number, given: string | null): number => {
-      if (given !== null && Number.isFinite(Number(given))) return Number(given);
+      const want = given !== null && Number.isFinite(Number(given)) ? Number(given) : undefined;
+      const can = want === undefined ? undefined : worldScreen.world.canPlace(raw, { x, y: want });
+      if (want !== undefined && can?.ok) return want;
       const r = worldScreen.world.lowestPlace(raw, x);
       if (!r.ok) throw new Error(`No room to put ${name} on the ground at x ${x}: ${r.reason}.`);
+      if (want !== undefined && r.y <= want) throw new Error(`${name} cannot go with its core at (${x}, ${want}): ${can?.reason ?? 'the world refused the spot'}. On the ground its core is at height ${r.y.toFixed(2)}: leave the height out of the address for that, or give one with room around the robot.`);
       return r.y;
     };
     const go = async (): Promise<void> => {
