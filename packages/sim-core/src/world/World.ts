@@ -353,6 +353,9 @@ interface ScriptFeed {
   lx: Float64Array;
   ly: Float64Array;
   valued: Int32Array;
+  /** `fillFeed`: each valued part's map of input values (undefined for none), and the robot's channels they were read from. */
+  vals: (ReadonlyMap<string, number> | undefined)[];
+  valsOf: unknown;
 }
 
 /** Where a robot is for sensors, whoever looks (`World.reference`). */
@@ -487,6 +490,8 @@ export class World {
   /** Each robot's `ScriptServices` (`servicesFor`), kept while the robot object lives. Derived, never hashed. */
   private readonly scriptServices = new WeakMap<Robot, ScriptServices>();
   private readonly framers = new WeakMap<Robot, () => ScriptFrame>();
+  /** `markBusy`: each busy part's map of input values, with the busy list and channels they were read for. */
+  private readonly busyVals = new WeakMap<Robot, { busy: readonly PartInstance[]; chans: unknown; vals: (ReadonlyMap<string, number> | undefined)[] }>();
   private pendingClearDebris = false;
   /** M16: robots to remove at the start of the next tick, by id. */
   private readonly pendingRemove = new Set<number>();
@@ -1420,6 +1425,14 @@ export class World {
       const busy = partLists(robot).busy;
       if (busy.length === 0) continue;
       const chans = this.channels.get(robot.id);
+      // Each busy part's map of input values, looked up once while the robot's channels and busy parts are the same
+      // (as in `fillFeed`): a titan's thousand boosters were two lookups by id each, every tick.
+      let kept = this.busyVals.get(robot);
+      if (!kept || kept.busy !== busy || kept.chans !== chans) {
+        kept = { busy, chans, vals: busy.map((p) => chans?.get(p.id)) };
+        this.busyVals.set(robot, kept);
+      }
+      const vals = kept.vals;
       let reads: OutputReads | undefined;
       for (let b = 0; b < busy.length; b++) {
         const part = busy[b] as PartInstance;
@@ -1427,7 +1440,7 @@ export class World {
         for (let i = 0; i < plan.length; i++) {
           const step = plan[i] as BusyStep;
           let v: number;
-          if (step.input !== undefined) v = chans?.get(part.id)?.get(step.name) ?? step.input.default;
+          if (step.input !== undefined) v = vals[b]?.get(step.name) ?? step.input.default;
           else {
             reads ??= this.outputReads(robot);
             v = this.outputOf(part, step.name, () => this.lazyPool(robot, chunkIndex(robot, part.id))(), reads) ?? 0;
@@ -3243,7 +3256,7 @@ export class World {
       k += 3 + fp.in.length + fp.out.length;
       if (fp.part.def.inputs.length > 0 || fp.part.def.outputs.length > 0) valued.push(i);
     }
-    const feed: ScriptFeed = { version: robot.version, coreId, map: robot.parts, size: robot.parts.size, chunk, scope, mass, layout: handed, rows: layout, pool: containers, parts, numbers: new Float64Array(numberCount(layout)), at: places, group, lx, ly, valued: Int32Array.from(valued) };
+    const feed: ScriptFeed = { version: robot.version, coreId, map: robot.parts, size: robot.parts.size, chunk, scope, mass, layout: handed, rows: layout, pool: containers, parts, numbers: new Float64Array(numberCount(layout)), at: places, group, lx, ly, valued: Int32Array.from(valued), vals: [], valsOf: NOT_READ };
     this.feeds.set(robot, feed);
     return feed;
   }
@@ -3300,16 +3313,29 @@ export class World {
         ok = put(n, k + 2, ba) && ok;
       }
       const valued = feed.valued;
+      // Each valued part's map of input values, looked up once while the robot's channels are the same map: a
+      // controller's per-part maps are made with it and only change in place (`Controller.values`); a new controller or
+      // latched values come as another map, and a rebuild makes a new feed. Two lookups by id per part every tick
+      // were half of this loop on a titan.
+      if (feed.valsOf !== chans) {
+        for (let v = 0; v < valued.length; v++) {
+          const fp = feed.parts[valued[v] as number] as ScriptFeed['parts'][number];
+          feed.vals[v] = fp.part.def.inputs.length === 0 ? undefined : chans?.get(fp.id);
+        }
+        feed.valsOf = chans;
+      }
+      const vals = feed.vals;
       for (let v = 0; v < valued.length; v++) {
         const i = valued[v] as number;
         const fp = feed.parts[i] as ScriptFeed['parts'][number];
         const part = fp.part;
         let k = (at[i] as number) + 3;
-        const values = part.def.inputs.length === 0 ? undefined : chans?.get(fp.id);
+        const values = vals[v];
         if ((values?.size ?? 0) !== fp.in.length) return false;
         if (values) {
           if (fp.seen === values) {
-            for (const name of fp.in) ok = put(n, k++, values.get(name) as number) && ok;
+            const names = fp.in;
+            for (let q = 0; q < names.length; q++) ok = put(n, k++, values.get(names[q] as string) as number) && ok;
           } else {
             let j = 0;
             for (const [name, x] of values) {
@@ -4053,6 +4079,13 @@ export class World {
       // Each chunk's requests, summed in planned order from 0 (as a filter and a reduce would), so the floats match.
       const sums: number[] = new Array<number>(robot.chunks.length).fill(0);
       const chans = this.channels.get(robot.id);
+      // Each behavior part's map of input values (`own`), looked up once while the robot's channels are the same map
+      // (as in `fillFeed`): not by id for every part every pass.
+      if (list.ownOf !== chans) {
+        for (const e of list.early) e.own = chans?.get(e.part.id);
+        for (const e of list.late) e.own = chans?.get(e.part.id);
+        list.ownOf = chans;
+      }
       const controlled = this.controllers.has(robot.id);
       // M15: energy parts pour back this tick (a charged gun draining), by chunk, poured once the grants are settled.
       list.back = undefined;
@@ -4060,7 +4093,6 @@ export class World {
         const group = robot.groups[entry.part.group];
         if (!group) continue;
         const ctx = entry.ctx;
-        entry.own = chans?.get(entry.part.id);
         ctx.group = group;
         ctx.controlled = controlled;
         ctx.free = this.unlimited;
@@ -4104,7 +4136,7 @@ export class World {
   private behaviorList(robot: Robot): BehaviorList {
     const had = this.behaviorLists.get(robot);
     if (had && had.version === robot.version && had.chunks === robot.chunks && had.parts === robot.parts && had.size === robot.parts.size) return had;
-    const list: BehaviorList = { version: robot.version, chunks: robot.chunks, parts: robot.parts, size: robot.parts.size, early: [], late: [], back: undefined };
+    const list: BehaviorList = { version: robot.version, chunks: robot.chunks, parts: robot.parts, size: robot.parts.size, early: [], late: [], back: undefined, ownOf: NOT_READ };
     const { sealed } = partLists(robot);
     for (const part of robot.parts.values()) {
       const behavior = part.def.behavior === undefined ? undefined : BEHAVIORS.get(part.def.behavior);
@@ -4608,6 +4640,9 @@ function gunOutput(part: PartInstance, name: string): number | undefined {
   return undefined;
 }
 
+/** `ScriptFeed.valsOf` before the first fill: no robot's channels are this. */
+const NOT_READ = Symbol('not read');
+
 /** Scanned lists longer than this get an index by name for `of` (`pick`): a small robot is quicker to walk. */
 const SCAN_INDEX_FROM = 200;
 
@@ -4697,6 +4732,8 @@ interface BehaviorList {
   early: BehaviorEntry[];
   late: BehaviorEntry[];
   back: Map<number, number> | undefined;
+  /** The robot's channels the entries' `own` maps were read from (`runBehaviors`). */
+  ownOf: unknown;
   /** Each chunk's energy parts in id order, found on first use (`energyParts`). */
   pools?: PartInstance[][];
   /** This tick, per chunk with live reactors (a sparse array): what they made and may make (`runReactors`). */
