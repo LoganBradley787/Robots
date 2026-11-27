@@ -625,8 +625,21 @@ export const PRELUDE = String.raw`
   function lazyValues(r, o, names, off) {
     for (var j = 0; j < names.length; j++) defineProperty(o, names[j], valueProp(r, off + j));
   }
+  // The getters below are readX, readY, readA and readV written out (and num), one call per read instead of three: a
+  // titan's pilot reads thousands of places on some ticks.
   function valueProp(r, j) {
-    return { get: function () { return readV(r, j); }, set: function (v) { writeV(r, j, v); }, enumerable: true, configurable: true };
+    return {
+      get: function () {
+        var at = r.ovAt;
+        if (at !== null && at[j] === calls) return r.ov[j];
+        if (r.gen !== gen) return r.sv === null ? 0 : r.sv[j];
+        var v = F[r.at + 3 + j];
+        return v - v === 0 ? v : null;
+      },
+      set: function (v) { writeV(r, j, v); },
+      enumerable: true,
+      configurable: true
+    };
   }
   /** A row the layout drops keeps what it read on the last call it was current in. */
   function drop(r) {
@@ -668,14 +681,29 @@ export const PRELUDE = String.raw`
       if (l[5].length > 0) lazyValues(r, outO, l[5], l[4].length);
     }
     var pos = !lazyPoses ? { x: 0, y: 0 } : {
-      get x() { return readX(r); },
+      get x() {
+        if (r.oxAt === calls) return r.ox;
+        if (r.gen !== gen) return r.sx;
+        var v = F[r.at];
+        return v - v === 0 ? v : null;
+      },
       set x(v) { if (r.gen !== gen) r.sx = v; else { r.ox = v; r.oxAt = calls; } },
-      get y() { return readY(r); },
+      get y() {
+        if (r.oyAt === calls) return r.oy;
+        if (r.gen !== gen) return r.sy;
+        var v = F[r.at + 1];
+        return v - v === 0 ? v : null;
+      },
       set y(v) { if (r.gen !== gen) r.sy = v; else { r.oy = v; r.oyAt = calls; } },
     };
     r.pos = pos;
     var angle = !lazyPoses ? null : {
-      get: function () { return readA(r); },
+      get: function () {
+        if (r.oaAt === calls) return r.oa;
+        if (r.gen !== gen) return r.sa;
+        var v = F[r.at + 2];
+        return v - v === 0 ? v : null;
+      },
       set: function (v) { if (r.gen !== gen) r.sa = v; else { r.oa = v; r.oaAt = calls; } },
       enumerable: true,
       configurable: false,
