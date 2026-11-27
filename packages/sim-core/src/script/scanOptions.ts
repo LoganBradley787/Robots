@@ -26,6 +26,12 @@ export interface ScanOptions {
    * Tells a lifter from a thruster that pushes sideways or down, and which way a fixed gun points.
    */
   acts?: boolean;
+  /**
+   * Only parts below their full health (`health < maxHealth`), as `of` and `has` are applied: before `most`. A
+   * repair script that heals only what is hurt asks for exactly what it reads (a titan's 300 plates came back every
+   * look, and parsing them was most of its look).
+   */
+  hurt?: boolean;
 }
 
 /** What a part must be to count as in front of another: this much nearer along the line (its neighbours at the same depth do not count). */
@@ -43,7 +49,7 @@ export const COVER_TESTS_MAX = 250_000;
 /** What `selectScanned` says when `cover` would be too much work: one line, so the script logs it once. */
 export const COVER_TOO_MUCH = `scan(): cover from there would test more than ${COVER_TESTS_MAX} pairs of parts; ask about fewer (most, of, has) or from further off`;
 const NAMES_MAX = 64;
-const KNOWN = ['near', 'most', 'of', 'has', 'from', 'wide', 'acts'];
+const KNOWN = ['near', 'most', 'of', 'has', 'from', 'wide', 'acts', 'hurt'];
 /** A face as radians counterclockwise from the x axis. */
 const FACE_RAD: Readonly<Record<Face, number>> = { E: 0, N: Math.PI / 2, W: Math.PI, S: (3 * Math.PI) / 2 };
 
@@ -83,12 +89,16 @@ export function readScanOptions(raw: unknown): ScanOptions | string {
     if (typeof o.acts !== 'boolean') return 'scan(): acts must be true or false';
     if (o.acts) out.acts = true;
   }
+  if (o.hurt !== undefined) {
+    if (typeof o.hurt !== 'boolean') return 'scan(): hurt must be true or false';
+    if (o.hurt) out.hurt = true;
+  }
   return out;
 }
 
 /** Whether `opts` asks for anything: `{}` is a plain scan. */
 export function scanAsks(opts: ScanOptions | undefined): opts is ScanOptions {
-  return opts !== undefined && (opts.most !== undefined || opts.of !== undefined || opts.has !== undefined || opts.from !== undefined || opts.acts === true);
+  return opts !== undefined && (opts.most !== undefined || opts.of !== undefined || opts.has !== undefined || opts.from !== undefined || opts.acts === true || opts.hurt === true);
 }
 
 /** What `of`, `has` and `acts` read of a scanned part, besides its id and type. */
@@ -109,15 +119,19 @@ export interface ScanPartInfo {
  */
 export function selectScanned(parts: readonly ScannedPart[], info: (i: number) => ScanPartInfo | undefined, opts: ScanOptions): ScannedPart[] | string {
   let sel: number[] = [];
-  const of = opts.of;
-  const has = opts.has;
+  // The names as sets: a part is let through when its id, its type or one of its tags is one of `of`, and when one of
+  // its inputs or outputs is one of `has` (the same parts as asking each name in turn).
+  const of = opts.of ? new Set(opts.of) : undefined;
+  const has = opts.has ? new Set(opts.has) : undefined;
+  const hurt = opts.hurt === true;
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i] as ScannedPart;
+    if (hurt && !(p.health < p.maxHealth)) continue;
     if (of || has) {
       const about = info(i);
       if (!about) continue;
-      if (of && !of.some((n) => n === p.id || n === p.type || about.tags.includes(n))) continue;
-      if (has && !has.some((n) => about.def.inputs.some((c) => c.name === n) || about.def.outputs.some((c) => c.name === n))) continue;
+      if (of && !of.has(p.id) && !of.has(p.type) && !anyIn(about.tags, of)) continue;
+      if (has && !anyNamed(about.def.inputs, has) && !anyNamed(about.def.outputs, has)) continue;
     }
     sel.push(i);
   }
@@ -150,6 +164,34 @@ export function selectScanned(parts: readonly ScannedPart[], info: (i: number) =
 }
 
 /**
+ * The test `of`, `has` and `hurt` put a part to in `selectScanned`, for a caller that wants to leave parts out before it lists
+ * them (undefined when the options have none of them). Without `most` and `from`, the parts this lets through, listed and
+ * handed to `selectScanned` with the same options, come back exactly as the whole list would.
+ */
+export function scanFilter(opts: ScanOptions): ((id: string, type: string, about: ScanPartInfo, health: number, maxHealth: number) => boolean) | undefined {
+  if (!opts.of && !opts.has && opts.hurt !== true) return undefined;
+  const of = opts.of ? new Set(opts.of) : undefined;
+  const has = opts.has ? new Set(opts.has) : undefined;
+  const hurt = opts.hurt === true;
+  return (id, type, about, health, maxHealth) => {
+    if (hurt && !(health < maxHealth)) return false;
+    if (of && !of.has(id) && !of.has(type) && !anyIn(about.tags, of)) return false;
+    if (has && !anyNamed(about.def.inputs, has) && !anyNamed(about.def.outputs, has)) return false;
+    return true;
+  };
+}
+
+function anyIn(names: readonly string[], set: ReadonlySet<string>): boolean {
+  for (let j = 0; j < names.length; j++) if (set.has(names[j] as string)) return true;
+  return false;
+}
+
+function anyNamed(list: readonly { name: string }[], set: ReadonlySet<string>): boolean {
+  for (let j = 0; j < list.length; j++) if (set.has((list[j] as { name: string }).name)) return true;
+  return false;
+}
+
+/**
  * For each part `sel[k]`: the summed health and the count of the other parts whose middle is within `wide` m of the
  * straight line from `from` to that part's middle, and between them (more than 0 and less than its distance minus
  * `COVER_GAP` along the line). Sums are added in blueprint order, so the answer does not depend on how the candidates
@@ -161,6 +203,9 @@ export function coverAlong(parts: readonly ScannedPart[], sel: readonly number[]
   const n = parts.length;
   const rx = new Float64Array(n);
   const ry = new Float64Array(n);
+  // Sorting pays only when many parts are asked about, more than 2 log2(n + 1) + 8; either way the same parts are found.
+  const sorted = manyAsked(sel.length, n + 1);
+  // The nearest part's distance is only needed for the sorted search's window.
   let rmin = Infinity;
   for (let i = 0; i < n; i++) {
     const p = parts[i] as ScannedPart;
@@ -168,8 +213,10 @@ export function coverAlong(parts: readonly ScannedPart[], sel: readonly number[]
     const y = p.pos.y - from.y;
     rx[i] = x;
     ry[i] = y;
-    const r = hypot(x, y);
-    if (r > 0 && r < rmin) rmin = r;
+    if (sorted) {
+      const r = hypot(x, y);
+      if (r > 0 && r < rmin) rmin = r;
+    }
   }
   const health: number[] = [];
   const count: number[] = [];
@@ -183,8 +230,6 @@ export function coverAlong(parts: readonly ScannedPart[], sel: readonly number[]
     if (along <= 0 || along >= d - COVER_GAP) return;
     if (Math.abs(qx * uy - qy * ux) < wide) hits.push(q);
   };
-  // Sorting pays only when many parts are asked about, more than 2 log2(n + 1) + 8; either way the same parts are found.
-  const sorted = manyAsked(sel.length, n + 1);
   let order: Int32Array | undefined;
   let ang: Float64Array | undefined;
   let half = Math.PI / 2;

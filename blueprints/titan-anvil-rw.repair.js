@@ -94,6 +94,8 @@ const tiesCore = param('tiesCore', 8, { min: 1, max: 30 }); // paths sharing no 
 const tiesLaser = param('tiesLaser', 3, { min: 1, max: 10 }); // and from each laser's mount
 
 const GROUPS = ['la', 'lb', 'pa', 'pb', 'ra', 'rb'];
+const LASER_KIT = ['laser', 'piston', 'rotator', 'decoupler']; // a laser and what brings it out
+const FACES = ['armorplate', 'frame', 'densebattery'];
 
 // A part's cell, read off its id once: a look reads it for thousands of parts.
 const CELLS = new Map();
@@ -220,11 +222,23 @@ function frontNow() {
 
 /** How square a cell faces the front, -1 to 1: where it is in the brick, as a share of its half sizes, toward it. */
 function facing(x, y, f) {
-  const m = state.mid;
-  const ux = (x - m.x) / m.hw;
-  const uy = (y - m.y) / m.hh;
-  const n = Math.hypot(ux, uy);
-  return n < 1e-6 ? 0 : (ux * f.x + uy * f.y) / n;
+  const u = placeOf(x, y);
+  return u.n < 1e-6 ? 0 : (u.x * f.x + u.y * f.y) / u.n;
+}
+
+// Where each cell is in the brick, worked out once: the middle and half sizes are fixed at setup.
+const PLACES = new Map();
+function placeOf(x, y) {
+  const k = key(x, y);
+  let u = PLACES.get(k);
+  if (u === undefined) {
+    const m = state.mid;
+    const ux = (x - m.x) / m.hw;
+    const uy = (y - m.y) / m.hh;
+    u = { x: ux, y: uy, n: Math.hypot(ux, uy) };
+    PLACES.set(k, u);
+  }
+  return u;
 }
 
 /** How square a gun built at `rot` points at the front: its barrel is north unturned (gun.json, `acts`). */
@@ -248,6 +262,49 @@ function groups() {
   return g;
 }
 
+/**
+ * One walk over its parts for a look, as `groups`, `liftKg` and `stuck` would each read them: each booster group
+ * (`g`), the sum of each lift half's throttles in parts order (`throttle`), and its dense batteries not sold (`dense`).
+ * Five walks over 3000 parts were a quarter of a look. With parts the very list of the last walk, part for part (a part
+ * keeps its object while unchanged), only the lift boosters' throttles and the batteries are read again, from its lists.
+ */
+let CENSUS = null; // the last walk: { parts, now, lift, cells }
+function census() {
+  const g = {};
+  for (const k of GROUPS) g[k] = { now: 0, had: Math.max(1, state.had[k]) };
+  const throttle = { la: 0, lb: 0 };
+  let dense = 0;
+  const last = CENSUS;
+  let same = last !== null && last.parts.length === parts.length;
+  for (let i = 0; same && i < parts.length; i++) if (parts[i] !== last.parts[i]) same = false;
+  if (same) {
+    for (const k of GROUPS) g[k].now = last.now[k];
+    for (const p of last.lift) throttle[p.tags[0]] += p.in.throttle || 0;
+    for (const p of last.cells) if (!state.sold[p.id]) dense++;
+    return { g, throttle, dense };
+  }
+  const lift = []; // its lift boosters, in parts order
+  const cells = []; // its dense batteries, in parts order
+  for (const p of parts) {
+    const type = p.type;
+    if (type === 'booster') {
+      const k = p.tags[0];
+      if (k === 'la' || k === 'lb') {
+        g[k].now++;
+        throttle[k] += p.in.throttle || 0;
+        lift.push(p);
+      } else if (k === 'pa' || k === 'pb' || k === 'ra' || k === 'rb') g[k].now++;
+    } else if (type === 'densebattery') {
+      cells.push(p);
+      if (!state.sold[p.id]) dense++;
+    }
+  }
+  const now = {};
+  for (const k of GROUPS) now[k] = g[k].now;
+  CENSUS = { parts, now, lift, cells };
+  return { g, throttle, dense };
+}
+
 /** Cells with a part in them now (each part's own cell). */
 function cells() {
   const at = new Set();
@@ -259,7 +316,7 @@ function cells() {
 }
 
 /** What the look wants, most wanted first: `{ id, cost, why, hard }`. */
-function wants(gone, g, at, front, lean, grounded, liftShort) {
+function wants(gone, g, front, lean, grounded, liftShort) {
   const list = [];
   const open = new Set();
   // `to`: the booster group what it makes is for (a booster's own, or the group a bridge leads to).
@@ -330,19 +387,30 @@ function wants(gone, g, at, front, lean, grounded, liftShort) {
   for (const k of GROUPS.filter((k) => !order.includes(k)).sort((a, b) => share(a) - share(b))) bridge(k);
   for (const k of later) for (const p of reach.filter((q) => q.type === 'booster' && q.tags[0] === k && calm(q.x, q.y))) add(p, 'boosters', false);
   // 3: the lasers and what brings them out.
-  for (const p of reach.filter((q) => ['laser', 'piston', 'rotator', 'decoupler'].includes(q.type) && calm(q.x, q.y))) add(p, 'lasers', false);
+  for (const p of reach.filter((q) => LASER_KIT.includes(q.type) && calm(q.x, q.y))) add(p, 'lasers', false);
   // Its guns, those pointing at the front first; lean, only those that point its way, and ahead of the faces.
   const guns = reach.filter((q) => q.type === 'gun' && calm(q.x, q.y) && !(lean && front && aims(q.rot, front) < backAt));
   if (front) guns.sort((a, b) => aims(b.rot, front) - aims(a.rot, front));
   if (lean) for (const p of guns) add(p, 'gun', false);
   // 4: the faces: what closes a hole first, and a plate facing the front ahead of one that does not; lean, no plate
   // facing away from it.
-  const around = (p) => [[1, 0], [-1, 0], [0, 1], [0, -1]].reduce((n, [dx, dy]) => n + (at.has(key(p.x + dx, p.y + dy)) ? 1 : 0), 0);
-  const faces = reach.filter((q) => ['armorplate', 'frame', 'densebattery'].includes(q.type) && calm(q.x, q.y));
-  const plate = (p) => (front && p.type === 'armorplate' ? facing(p.x, p.y, front) : 0);
-  const score = (p) => around(p) + 2 * plate(p);
-  faces.sort((a, b) => score(b) - score(a));
-  for (const p of faces) if (!(lean && front && p.type === 'armorplate' && plate(p) < backAt)) add(p, 'face', false);
+  // The cells filled now (`cells`) only when there is a face to score: a walk over every part.
+  let at = null;
+  const around = (p) => {
+    if (at === null) at = cells();
+    let n = 0;
+    for (const [dx, dy] of SIDES) if (at.has(key(p.x + dx, p.y + dy))) n++;
+    return n;
+  };
+  const faces = [];
+  for (const q of reach) {
+    if (!FACES.includes(q.type) || !calm(q.x, q.y)) continue;
+    const plate = front && q.type === 'armorplate' ? facing(q.x, q.y, front) : 0;
+    faces.push({ p: q, plate, score: around(q) + 2 * plate });
+  }
+  // Each face scored once, not twice a comparison.
+  faces.sort((a, b) => b.score - a.score);
+  for (const { p, plate } of faces) if (!(lean && front && p.type === 'armorplate' && plate < backAt)) add(p, 'face', false);
   // 5: the rest.
   // Not jammers: they are the first thing it sells.
   for (const p of guns) add(p, 'gun', false);
@@ -364,7 +432,10 @@ function offers(short, hard, peace) {
   const side = { pa: 0, pb: 0 };
   for (const p of parts) {
     if (state.sold[p.id]) continue;
-    for (const c0 of cellsOfPart(p)) at.add(key(c0.x, c0.y));
+    // Its cells, as `cellsOfPart` lists them, with no list made for each part.
+    const c0 = cellOf(p.id);
+    if (p.type !== 'reactor') at.add(key(c0.x, c0.y));
+    else for (let dx = 0; dx < 3; dx++) for (let dy = 0; dy < 3; dy++) at.add(key(c0.x + dx, c0.y + dy));
     if (p.type === 'jammer') {
       // Never a lit one: since 2026-11-10 a lit pod gives back only the burn it has left (a pod sold as it burned out
       // gave its whole worth), so counted at 2 it came short of what it sold for, and its bubble went early. Selling
@@ -386,14 +457,15 @@ function offers(short, hard, peace) {
   // its faces, and Anvil-r broke it to 60 parts).
   // A battery goes only with three sides or more filled, and only if each of its neighbors keeps two sides or more: the
   // holes spread out like a sieve and never join into a cut.
-  const sides = (x, y) => SIDES.reduce((n, [dx, dy]) => n + (at.has(key(x + dx, y + dy)) ? 1 : 0), 0);
+  const sides = (x, y) => (at.has(key(x + 1, y)) ? 1 : 0) + (at.has(key(x - 1, y)) ? 1 : 0) + (at.has(key(x, y + 1)) ? 1 : 0) + (at.has(key(x, y - 1)) ? 1 : 0);
+  const thin = (x, y) => at.has(key(x, y)) && sides(x, y) - 1 < 2; // a neighbor left with under two sides
   let sold = 0;
   for (const id of SELL) {
     if (dense <= 0 || out.length >= most) break;
     if (!live.has(id)) continue;
     const c = cellOf(id);
     if (sides(c.x, c.y) < 3) continue;
-    if (SIDES.some(([dx, dy]) => at.has(key(c.x + dx, c.y + dy)) && sides(c.x + dx, c.y + dy) - 1 < 2)) continue;
+    if (thin(c.x + 1, c.y) || thin(c.x - 1, c.y) || thin(c.x, c.y + 1) || thin(c.x, c.y - 1)) continue;
     out.push({ id, gives: 3 });
     at.delete(key(c.x, c.y));
     dense--;
@@ -439,22 +511,19 @@ function liftKg() {
  * at 1.2 times its weight it skimmed the ground at 20 m/s under an enemy, read as stuck, and shed and built back 500 kg
  * twice in 20 s (2026-11-05).
  */
-function stuck(lift) {
-  const sum = { la: 0, lb: 0 };
-  const n = { la: 0, lb: 0 };
-  for (const p of parts) {
-    if (!isLift(p)) continue;
-    sum[p.tags[0]] += p.in.throttle || 0;
-    n[p.tags[0]]++;
-  }
-  const a = n.la > 0 ? sum.la / n.la : 0;
-  const b = n.lb > 0 ? sum.lb / n.lb : 0;
+function stuck(lift, now) {
+  const a = now.g.la.now > 0 ? now.throttle.la / now.g.la.now : 0;
+  const b = now.g.lb.now > 0 ? now.throttle.lb / now.g.lb.now : 0;
   const still = Math.hypot(self.vel.x, self.vel.y) < stillAt;
   const full = Math.min(a, b) >= 0.9 || (Math.max(a, b) >= 0.9 && still);
   state.throttle = `${a.toFixed(2)} ${b.toFixed(2)}`;
-  let low = Infinity;
-  for (const p of parts) low = Math.min(low, p.pos.y);
-  if (full && Math.abs(self.vel.y) < 0.5 && low < 2.5) {
+  // Its lowest part, read only when the rest holds: a part's place is read off the tick's numbers, a call each.
+  const lowest = () => {
+    let low = Infinity;
+    for (const p of parts) low = Math.min(low, p.pos.y);
+    return low;
+  };
+  if (full && Math.abs(self.vel.y) < 0.5 && lowest() < 2.5) {
     if (state.strainAt < 0) state.strainAt = time;
   } else state.strainAt = -1;
   return lift < self.mass || (state.strainAt >= 0 && time - state.strainAt >= climbAt);
@@ -764,12 +833,13 @@ function think() {
   for (const j of work.jobs) if (j.kind === 'scrap') money += state.due[j.part] ?? 0;
   const busy = new Set(work.jobs.map((j) => j.part));
   let free = work.free;
-  const g = groups();
+  const now = census();
+  const g = now.g;
   // Grounded: shed down to `liftMargin`, counting what is being shed already; still stuck past that, 3 percent each
   // half second (it was a look, when a look was half a second: at a look every few ticks it sold a third of itself a
   // second).
-  const lift = liftKg();
-  const stuckNow = stuck(lift);
+  const lift = (2 * Math.min(g.la.now, g.lb.now) * BOOST_N) / 9.81; // liftKg()
+  const stuckNow = stuck(lift, now);
   let going = 0;
   for (const j of work.jobs) if (j.kind === 'scrap' && state.shed[j.part]) going += MASS[(parts.find((p) => p.id === j.part) ?? {}).type] ?? 0;
   const over = self.mass - going - lift / liftMargin; // kg to shed to get to `liftMargin`
@@ -806,8 +876,7 @@ function think() {
     if (p.type === 'armorplate') plateKg += MASS.armorplate ?? 20;
     if (['armorplate', 'frame', 'densebattery', 'gun'].includes(p.type)) faceCost += p.create;
   }
-  let dense = 0;
-  for (const p of parts) if (p.type === 'densebattery' && !state.sold[p.id]) dense++;
+  const dense = now.dense; // nothing since the census sold a part (`shed` and `lastResort` only scrap)
   const lean = (plateKg > 0 && plateKg > room) || (faceCost > 0 && faceCost > money + 3 * Math.max(0, dense - minDense));
   if (lean !== state.lean) log(lean ? `lean: what it lost weighs ${plateKg.toFixed(0)} kg in plates to ${Math.max(0, room).toFixed(0)} of room, costs ${faceCost.toFixed(0)}: armor and guns only toward the enemy` : 'not lean: it makes every face again');
   state.lean = lean;
@@ -816,7 +885,7 @@ function think() {
   // Can't steer (a push side under `steerAt`, in the air): it sells the keep's plates for its push sides, so it makes
   // none of them past `keepRing` (it sold one and made another with it, a look at a time).
   const cantSteer = !grounded && push < steerAt;
-  const wish = wants(gone, g, cells(), front, lean, grounded, lift < Math.max(liftEnough, margin) * self.mass)
+  const wish = wants(gone, g, front, lean, grounded, lift < Math.max(liftEnough, margin) * self.mass)
     .filter((w) => !busy.has(w.id) && (!grounded || w.lift || (w.why === 'keep' && !w.shed) || w.why === 'bridge'))
     .filter((w) => !(cantSteer && w.why === 'keep' && w.type === 'armorplate' && w.far > (front ? armorRing : keepRing)));
   const made = {};
@@ -859,19 +928,24 @@ function think() {
   make(wish.filter((w) => w.hard));
   // About to ram: the plates facing the front healed to full, most square to it first, with what is over the float;
   // what it cannot pay for yet it sells for.
+  // Only its hurt plates: both uses below skip a plate at full health (`plateAt` is at most 1), and parsing all of them
+  // each look was most of the look.
   let ownPlates = null;
   const plates = () => {
-    if (ownPlates === null) ownPlates = own({ of: 'armorplate' }) ?? [];
+    if (ownPlates === null) ownPlates = own({ of: 'armorplate', hurt: true }) ?? [];
     return ownPlates;
   };
   // Only for a ram or under fire: finishing a gutted Mirage 44 m off for 40 s, it healed whatever face pointed at it,
   // sold its batteries and jammers for that, and had nothing left to rebuild with (Logan, 2026-11-05).
   if (front && front.d < ramR && (front.closing > ramClose || underFire) && !grounded && need <= 60) {
-    const face = plates()
-      .filter((q) => q.health < q.maxHealth && !busy.has(q.id) && !(q.busy > 0))
-      .map((q) => ({ q, f: facing(cellOf(q.id).x, cellOf(q.id).y, front) }))
-      .filter((h) => h.f >= frontAt)
-      .sort((a, b) => b.f - a.f || a.q.health - b.q.health);
+    const face = [];
+    for (const q of plates()) {
+      if (!(q.health < q.maxHealth) || busy.has(q.id) || q.busy > 0) continue;
+      const c = cellOf(q.id);
+      const f = facing(c.x, c.y, front);
+      if (f >= frontAt) face.push({ q, f });
+    }
+    face.sort((a, b) => b.f - a.f || a.q.health - b.q.health);
     let n = 0;
     for (const { q } of face) {
       if (need > 60) break;
@@ -976,9 +1050,19 @@ function think() {
   } else if (need === 0 && free > 0 && money > float) {
     // Plates worn thin, the most worn first, with what is over the float.
     let spareMoney = money - float;
-    const worn = plates().filter((q) => q.health < plateAt * q.maxHealth && !busy.has(q.id) && !(q.busy > 0));
-    const toward = (q) => (front ? facing(cellOf(q.id).x, cellOf(q.id).y, front) : 0);
-    for (const p of worn.filter((q) => !(lean && front && toward(q) < backAt)).sort((a, b) => toward(b) - toward(a) || a.health - b.health)) {
+    // Each plate's facing worked out once, not twice a comparison in the sort.
+    const worn = [];
+    for (const q of plates()) {
+      if (!(q.health < plateAt * q.maxHealth) || busy.has(q.id) || q.busy > 0) continue;
+      let f = 0;
+      if (front) {
+        const c = cellOf(q.id);
+        f = facing(c.x, c.y, front);
+      }
+      if (!(lean && front && f < backAt)) worn.push({ q, f });
+    }
+    worn.sort((a, b) => b.f - a.f || a.q.health - b.q.health);
+    for (const { q: p } of worn) {
       if (free <= 0 || spareMoney < 0.05) break;
       const pay = Math.min(p.heal, spareMoney);
       const share = p.health / p.maxHealth;

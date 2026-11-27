@@ -28,6 +28,13 @@ export interface ScriptPeak {
 export function timedHost(host: ScriptHost, now: () => number = () => performance.now(), label?: (source: string, name: string) => string): { host: ScriptHost; clock: ScriptClock } {
   /** Peaks of scripts already disposed, by name; live ones are read when asked. */
   const done = new Map<string, ScriptPeak>();
+  /** ROBOTS_SCRIPT_TOTALS=1: total time and calls per script file, printed to stderr at exit (profiling only). */
+  const totals = process.env.ROBOTS_SCRIPT_TOTALS ? new Map<string, { ms: number; calls: number }>() : undefined;
+  /** ROBOTS_SLOW_CALL=<ms>: every call that took at least that long, printed to stderr as it happens (profiling only). */
+  const slowCall = process.env.ROBOTS_SLOW_CALL ? Number(process.env.ROBOTS_SLOW_CALL) : undefined;
+  if (totals) process.on('exit', () => {
+    for (const [k, v] of [...totals].sort((p, q) => q[1].ms - p[1].ms)) process.stderr.write(`script total ${v.ms.toFixed(0).padStart(7)} ms ${String(v.calls).padStart(7)} calls  ${(v.ms / v.calls).toFixed(3)} ms/call  ${k}\n`);
+  });
   const live = new Set<{ name: string; inner: ScriptInstance; ms: number }>();
   const fold = (name: string, units: number | undefined, ms: number): void => {
     const p = done.get(name) ?? { name, ms: 0 };
@@ -66,6 +73,14 @@ export function timedHost(host: ScriptHost, now: () => number = () => performanc
             const ms = now() - t;
             clock.ms += ms;
             clock.calls++;
+            if (slowCall !== undefined && ms >= slowCall) process.stderr.write(`slow call ${ms.toFixed(1)} ms ${entry.name}\n`);
+            if (totals) {
+              const k = entry.name;
+              const tt = totals.get(k) ?? { ms: 0, calls: 0 };
+              tt.ms += ms;
+              tt.calls++;
+              totals.set(k, tt);
+            }
             if (ms > entry.ms) entry.ms = ms;
           }
         };

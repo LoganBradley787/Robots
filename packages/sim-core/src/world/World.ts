@@ -16,7 +16,7 @@ import type { Arena } from './arena';
 import { groundOf, type Ground } from './ground';
 import { contactFrame, extrasJson, HEADER, layoutJson, layoutPatch, numberCount, put, sameNames, SELF, type LayoutPart, type ScriptFrame, type ScriptLayout } from '../script/frame';
 import { partSpec, partSpecsJson } from '../script/partSpec';
-import { readScanOptions, scanAsks, selectScanned, type ScanOptions } from '../script/scanOptions';
+import { readScanOptions, scanAsks, scanFilter, selectScanned, type ScanOptions } from '../script/scanOptions';
 import { sees, type SensorPose } from '../sensors/sight';
 import { jammed, jamNear, type JamBubble } from '../sensors/jam';
 import { SMOKE_DRIFT, smokeBlocks, type SmokeCloud } from '../sensors/smoke';
@@ -343,6 +343,16 @@ interface ScriptFeed {
   /** `seen`: the map of input values last read for the part. A map keeps its keys, so its names need no second look. */
   parts: { id: string; part: PartInstance; in: readonly string[]; out: readonly string[]; seen?: ReadonlyMap<string, number> }[];
   numbers: Float64Array;
+  /**
+   * Each part's place in the numbers, body group and place on its body, read off the parts when the feed is made (a
+   * part's group and place change only in a rebuild, which makes a new feed), and the parts with values (inputs or
+   * outputs in their def), in part order: `fillFeed` writes every place in one tight loop, then the values.
+   */
+  at: Int32Array;
+  group: Int32Array;
+  lx: Float64Array;
+  ly: Float64Array;
+  valued: Int32Array;
 }
 
 /** Where a robot is for sensors, whoever looks (`World.reference`). */
@@ -470,6 +480,10 @@ export class World {
    * (headless, or a piece that broke off) keeps its values frozen here: that is latching (`04`).
    */
   private readonly channels = new Map<number, Map<string, Map<string, number>>>();
+  /** The part objects a scan's list was made from, in its order (`scanned`). Derived, never hashed. */
+  private readonly scannedParts = new WeakMap<readonly ScannedPart[], PartInstance[]>();
+  /** Each robot's `ScriptServices` (`servicesFor`), kept while the robot object lives. Derived, never hashed. */
+  private readonly scriptServices = new WeakMap<Robot, ScriptServices>();
   private pendingClearDebris = false;
   /** M16: robots to remove at the start of the next tick, by id. */
   private readonly pendingRemove = new Set<number>();
@@ -1397,14 +1411,30 @@ export class World {
   private markBusy(): void {
     let readsFor: Robot | undefined;
     let reads: OutputReads | undefined;
+    // The robot's channels, looked up once per robot; the part an output's pool is for, read by one closure.
+    let chansFor: Robot | undefined;
+    let chans: Map<string, Map<string, number>> | undefined;
+    let poolRobot: Robot | undefined;
+    let poolPart: PartInstance | undefined;
+    const pool = (): { stored: number; capacity: number } => this.lazyPool(poolRobot as Robot, chunkIndex(poolRobot as Robot, (poolPart as PartInstance).id))();
     markBusy(this.robots, this.tickCount, (robot, part, name) => {
-      const input = part.def.inputs.find((c) => c.name === name);
-      if (input) return this.channels.get(robot.id)?.get(part.id)?.get(name) ?? input.default;
+      const inputs = part.def.inputs;
+      for (let i = 0; i < inputs.length; i++) {
+        const input = inputs[i] as (typeof inputs)[number];
+        if (input.name !== name) continue;
+        if (chansFor !== robot) {
+          chansFor = robot;
+          chans = this.channels.get(robot.id);
+        }
+        return chans?.get(part.id)?.get(name) ?? input.default;
+      }
       if (readsFor !== robot) {
         readsFor = robot;
         reads = this.outputReads(robot);
       }
-      return this.outputOf(part, name, () => this.lazyPool(robot, chunkIndex(robot, part.id))(), reads as OutputReads) ?? 0;
+      poolRobot = robot;
+      poolPart = part;
+      return this.outputOf(part, name, pool, reads as OutputReads) ?? 0;
     });
   }
 
@@ -1418,6 +1448,36 @@ export class World {
    * S3: a body that touches nothing feels its robot's velocity change instead of its own, so a fast-spinning robot does
    * not set off its own wheels' fuzes. Every part takes crash damage from what it touched (`contactCrash`).
    */
+  /** A body's velocity change this step, gravity aside (`checkImpacts`): undefined for no such body, or one just kicked. */
+  private ownHit(robot: Robot, index: number): { dv: number; ux: number; uy: number } | undefined {
+    const group = robot.groups[index];
+    if (!group || this.unsettled.has(group.bodyId)) return undefined;
+    const s = this.physics.state(group.bodyId);
+    const p = this.physics.prevState(group.bodyId);
+    return crashHit(s.vx - p.vx, s.vy - p.vy - this.gravityY * this.dt);
+  }
+
+  /**
+   * Review S3: the robot's velocity change, its bodies' weighted by mass, gravity aside. What its joints do between
+   * its own bodies cancels out of it, so a wheel or a turret swung round by a spinning robot (`w * w * r * dt` a
+   * step, with nothing touching it) feels only what the whole robot does. Undefined while any body is unsettled.
+   */
+  private wholeHit(robot: Robot): { dv: number; ux: number; uy: number } | undefined {
+    let mass = 0;
+    let mx = 0;
+    let my = 0;
+    for (const g of robot.groups) {
+      if (this.unsettled.has(g.bodyId)) return undefined;
+      const m = this.physics.massProperties(g.bodyId).mass;
+      const s = this.physics.state(g.bodyId);
+      const p = this.physics.prevState(g.bodyId);
+      mass += m;
+      mx += m * (s.vx - p.vx);
+      my += m * (s.vy - p.vy - this.gravityY * this.dt);
+    }
+    return mass > 0 ? crashHit(mx / mass, my / mass) : undefined;
+  }
+
   private checkImpacts(): void {
     for (const [body, until] of this.unsettled) if (until < this.tickCount) this.unsettled.delete(body);
     for (const [body, until] of this.kicked) if (until < this.tickCount) this.kicked.delete(body);
@@ -1426,33 +1486,8 @@ export class World {
       const lists = partLists(robot);
       // Each body's velocity change this step (gravity aside), read once: undefined for a body that was just kicked.
       const hits: ({ dv: number; ux: number; uy: number } | undefined)[] = [];
-      const ownHit = (index: number): { dv: number; ux: number; uy: number } | undefined => {
-        const group = robot.groups[index];
-        if (!group || this.unsettled.has(group.bodyId)) return undefined;
-        const s = this.physics.state(group.bodyId);
-        const p = this.physics.prevState(group.bodyId);
-        return crashHit(s.vx - p.vx, s.vy - p.vy - this.gravityY * this.dt);
-      };
-      // Review S3: the robot's velocity change, its bodies' weighted by mass, gravity aside. What its joints do between
-      // its own bodies cancels out of it, so a wheel or a turret swung round by a spinning robot (`w * w * r * dt` a
-      // step, with nothing touching it) feels only what the whole robot does. Undefined while any body is unsettled.
+      // The robot's own (`wholeHit`), worked out when first needed: null until then.
       let whole: { dv: number; ux: number; uy: number } | undefined | null = null;
-      const wholeHit = (): { dv: number; ux: number; uy: number } | undefined => {
-        if (whole !== null) return whole;
-        let mass = 0;
-        let mx = 0;
-        let my = 0;
-        for (const g of robot.groups) {
-          if (this.unsettled.has(g.bodyId)) return (whole = undefined);
-          const m = this.physics.massProperties(g.bodyId).mass;
-          const s = this.physics.state(g.bodyId);
-          const p = this.physics.prevState(g.bodyId);
-          mass += m;
-          mx += m * (s.vx - p.vx);
-          my += m * (s.vy - p.vy - this.gravityY * this.dt);
-        }
-        return (whole = mass > 0 ? crashHit(mx / mass, my / mass) : undefined);
-      };
       // The hit a body's parts feel: its own when it touches something (terrain, another robot, debris, its own
       // robot's other bodies), so a wheel landing or driven into a wall still takes its crash; else the robot's. A
       // single body is its robot, and a step that jolted nothing past `CRASH_FLOOR` either way breaks nothing.
@@ -1460,12 +1495,13 @@ export class World {
       // Whether a hit could set off a fuze of this robot: the usual tick it cannot, and no part is looked at.
       let felt = false;
       for (const index of lists.groups) {
-        const own = ownHit(index);
+        const own = this.ownHit(robot, index);
         hits[index] = own;
         let hit = own;
         const group = robot.groups[index];
         if (own && group && robot.groups.length > 1) {
-          const all = wholeHit();
+          if (whole === null) whole = this.wholeHit(robot);
+          const all = whole;
           if (Math.max(own.dv, all?.dv ?? Infinity) > CRASH_FLOOR && this.physics.contactPoints(group.bodyId).length === 0) hit = all;
         }
         chosen[index] = hit;
@@ -2584,6 +2620,9 @@ export class World {
    */
   private flyShells(bodies: Map<BodyId, Robot>, old: Set<Shell>): void {
     const flying: Shell[] = [];
+    // One skip test for every shell (the shell it asks about is `cur`), not a closure made for each shell each tick.
+    let cur: Shell | undefined;
+    const skip = (b: BodyId, owner: string | undefined): boolean => owner === cur?.gun && bodies.get(b)?.id === cur?.robot;
     for (const sh of this.shells) {
       sh.px = sh.x;
       sh.py = sh.y;
@@ -2595,13 +2634,20 @@ export class World {
       const dx = mx / len;
       const dy = my / len;
       const back = old.has(sh) ? SHELL_SWEEP * this.dt : 0;
-      const skip = (b: BodyId, owner: string | undefined): boolean => owner === sh.gun && bodies.get(b)?.id === sh.robot;
+      cur = sh;
       const hits = this.physics.rayHits(sh.x - dx * back, sh.y - dy * back, dx, dy, len + back, skip);
-      const hit = hits.find((h) => {
-        if (h.distance >= back) return true;
+      let hit: (typeof hits)[number] | undefined;
+      for (const h of hits) {
+        if (h.distance >= back) {
+          hit = h;
+          break;
+        }
         const v = this.bodyState(h.body);
-        return -(v.vx * dx + v.vy * dy) * this.dt >= back - h.distance;
-      });
+        if (-(v.vx * dx + v.vy * dy) * this.dt >= back - h.distance) {
+          hit = h;
+          break;
+        }
+      }
       if (hit) {
         sh.x += dx * (hit.distance - back);
         sh.y += dy * (hit.distance - back);
@@ -2860,11 +2906,16 @@ export class World {
     if (typeof read === 'string') return `!${read.replace('scan()', 'own()')}`;
     const poseOf = this.poser(robot);
     const list: ScannedPart[] = [];
+    const parts: PartInstance[] = [];
+    // Without `most` and `from` only the parts `of`, `has` and `hurt` let through matter: the rest are not listed at all.
+    const keep = read.most === undefined && read.from === undefined ? scanFilter(read) : undefined;
     for (const p of robot.parts.values()) {
+      if (keep && !keep(p.id, p.def.id, p, p.health, p.def.health)) continue;
       const pose = poseOf(p);
       list.push({ id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health });
+      parts.push(p);
     }
-    const picked = scanAsks(read) ? selectScanned(list, (i) => robot.parts.get((list[i] as ScannedPart).id), read) : list;
+    const picked = scanAsks(read) ? selectScanned(list, (i) => parts[i], read) : list;
     if (typeof picked === 'string') return `!${picked.replace('scan()', 'own()')}`;
     return JSON.stringify(
       picked.map((e) => {
@@ -2949,15 +3000,18 @@ export class World {
         this.applyScriptOutput(robotId, controller, runner.repeat());
         continue;
       }
-      const services: ScriptServices = { scan: (id, opts) => this.scan(robot, id, opts), scanJson: (id, opts) => this.scanJson(robot, id, opts), send: (to, json) => this.send(robot, to, json), repair: (op, text) => repairCall(this.rh(), robot, op, text) };
+      const services = this.servicesFor(robot);
       if (this.scriptProbe) this.scriptProbe(robotId, () => this.scriptInput(robot, controller.keyState()));
       let ran: ScriptTickOutput | undefined;
-      const run = (): void => {
-        ran ??= runner.tick(() => this.scriptFrame(robot, controller.keyState()), services);
-      };
-      // The host may time the call (`watchScripts`); it runs exactly once either way.
-      this.scriptWatch?.(robotId, run);
-      run();
+      const frame = (): ScriptFrame => this.scriptFrame(robot, controller.keyState());
+      if (this.scriptWatch) {
+        const run = (): void => {
+          ran ??= runner.tick(frame, services);
+        };
+        // The host may time the call (`watchScripts`); it runs exactly once either way.
+        this.scriptWatch(robotId, run);
+        run();
+      } else ran = runner.tick(frame, services);
       const out = ran as unknown as ScriptTickOutput;
       if (out.ran) {
         // Its scripts have seen the messages sent before this tick; this tick's own sends stay for next tick.
@@ -2975,6 +3029,16 @@ export class World {
       }
       this.applyScriptOutput(robotId, controller, out);
     }
+  }
+
+  /** What a robot's scripts may ask of the world, made once per robot (its closures only hold the robot). */
+  private servicesFor(robot: Robot): ScriptServices {
+    let services = this.scriptServices.get(robot);
+    if (!services) {
+      services = { scan: (id, opts) => this.scan(robot, id, opts), scanJson: (id, opts) => this.scanJson(robot, id, opts), send: (to, json) => this.send(robot, to, json), repair: (op, text) => repairCall(this.rh(), robot, op, text) };
+      this.scriptServices.set(robot, services);
+    }
+    return services;
   }
 
   /** A robot's script writes for this tick, in order, then its crashes and logs. */
@@ -3147,7 +3211,23 @@ export class World {
         : {}),
     };
     containers.sort(byPartId);
-    const feed: ScriptFeed = { version: robot.version, coreId, map: robot.parts, size: robot.parts.size, chunk, scope, mass, layout: handed, rows: layout, pool: containers, parts, numbers: new Float64Array(numberCount(layout)) };
+    const count = parts.length;
+    const places = new Int32Array(count);
+    const group = new Int32Array(count);
+    const lx = new Float64Array(count);
+    const ly = new Float64Array(count);
+    const valued: number[] = [];
+    let k = HEADER + SELF;
+    for (let i = 0; i < count; i++) {
+      const fp = parts[i] as ScriptFeed['parts'][number];
+      places[i] = k;
+      group[i] = fp.part.group;
+      lx[i] = fp.part.localX;
+      ly[i] = fp.part.localY;
+      k += 3 + fp.in.length + fp.out.length;
+      if (fp.part.def.inputs.length > 0 || fp.part.def.outputs.length > 0) valued.push(i);
+    }
+    const feed: ScriptFeed = { version: robot.version, coreId, map: robot.parts, size: robot.parts.size, chunk, scope, mass, layout: handed, rows: layout, pool: containers, parts, numbers: new Float64Array(numberCount(layout)), at: places, group, lx, ly, valued: Int32Array.from(valued) };
     this.feeds.set(robot, feed);
     return feed;
   }
@@ -3179,14 +3259,95 @@ export class World {
     const reads: OutputReads = { robot, spin: (group) => (robot.groups[group] ? bodyOf(group).s.w : 0) };
     const whole = feed.map === robot.parts && feed.size === robot.parts.size;
     let ok = true;
+    if (whole) {
+      // Every part is the one the feed was made with: its group and place are the feed's. The same numbers as the walk
+      // below, by the same operations; the checks there can only fail for a part with values, which the second loop
+      // makes in the same order.
+      const at = feed.at;
+      const groups = feed.group;
+      const lxs = feed.lx;
+      const lys = feed.ly;
+      let group = -1;
+      let bx = 0;
+      let by = 0;
+      let ba = 0;
+      let bc = 0;
+      let bn = 0;
+      for (let i = 0; i < at.length; i++) {
+        const g = groups[i] as number;
+        if (g !== group) {
+          const b = bodyOf(g);
+          group = g;
+          bx = b.s.x;
+          by = b.s.y;
+          ba = b.s.angle;
+          bc = b.c;
+          bn = b.n;
+        }
+        const k = at[i] as number;
+        const lx = lxs[i] as number;
+        const ly = lys[i] as number;
+        ok = put(n, k, bx + bc * lx - bn * ly) && ok;
+        ok = put(n, k + 1, by + bn * lx + bc * ly) && ok;
+        ok = put(n, k + 2, ba) && ok;
+      }
+      const valued = feed.valued;
+      for (let v = 0; v < valued.length; v++) {
+        const i = valued[v] as number;
+        const fp = feed.parts[i] as ScriptFeed['parts'][number];
+        const part = fp.part;
+        let k = (at[i] as number) + 3;
+        const values = part.def.inputs.length === 0 ? undefined : chans?.get(fp.id);
+        if ((values?.size ?? 0) !== fp.in.length) return false;
+        if (values) {
+          if (fp.seen === values) {
+            for (const name of fp.in) ok = put(n, k++, values.get(name) as number) && ok;
+          } else {
+            let j = 0;
+            for (const [name, x] of values) {
+              if (fp.in[j++] !== name) return false;
+              ok = put(n, k++, x) && ok;
+            }
+            fp.seen = values;
+          }
+        }
+        let j = 0;
+        for (const o of part.def.outputs) {
+          const x = this.outputOf(part, o.name, pool, reads);
+          if ((x !== undefined) !== (fp.out[j] === o.name)) return false;
+          if (x === undefined) continue;
+          j++;
+          ok = put(n, k++, x) && ok;
+        }
+        if (j !== fp.out.length) return false;
+      }
+      return this.fillHead(robot, feed, ok, bodyOf, pool);
+    }
     let k = HEADER + SELF;
+    // The body of the last part, read once for the run of parts on it (parts on one body mostly come together).
+    let group = -1;
+    let bx = 0;
+    let by = 0;
+    let ba = 0;
+    let bc = 0;
+    let bn = 0;
     for (const fp of feed.parts) {
       const part = fp.part;
       if (!whole && (robot.parts.get(fp.id) !== part || !robot.groups[part.group])) return false;
-      const { s, c, n: sn } = bodyOf(part.group);
-      ok = put(n, k++, s.x + c * part.localX - sn * part.localY) && ok;
-      ok = put(n, k++, s.y + sn * part.localX + c * part.localY) && ok;
-      ok = put(n, k++, s.angle) && ok;
+      if (part.group !== group) {
+        const b = bodyOf(part.group);
+        group = part.group;
+        bx = b.s.x;
+        by = b.s.y;
+        ba = b.s.angle;
+        bc = b.c;
+        bn = b.n;
+      }
+      const lx = part.localX;
+      const ly = part.localY;
+      ok = put(n, k++, bx + bc * lx - bn * ly) && ok;
+      ok = put(n, k++, by + bn * lx + bc * ly) && ok;
+      ok = put(n, k++, ba) && ok;
       // Only a part with inputs has values (a controller keeps none for the others).
       const values = part.def.inputs.length === 0 ? undefined : chans?.get(fp.id);
       if ((values?.size ?? 0) !== fp.in.length) return false;
@@ -3212,6 +3373,13 @@ export class World {
       }
       if (j !== fp.out.length) return false;
     }
+    return this.fillHead(robot, feed, ok, bodyOf, pool);
+  }
+
+  /** The header and `self` of a feed (`fillFeed`), after its parts: `ok`, whether every number so far was finite. */
+  private fillHead(robot: Robot, feed: ScriptFeed, ok: boolean, bodyOf: (group: number) => BodyPose, pool: () => { stored: number; capacity: number }): boolean {
+    const n = feed.numbers;
+    let k = HEADER;
     const coreId = robot.primaryCoreId ?? robot.rootId;
     const core = robot.parts.get(coreId);
     const { s, c, n: sn } = bodyOf(core?.group ?? 0);
@@ -3222,7 +3390,6 @@ export class World {
     ok = put(n, 1, this.tickCount) && ok;
     ok = put(n, 2, this.dt) && ok;
     ok = put(n, 3, this.tickCount * this.dt) && ok;
-    k = HEADER;
     ok = put(n, k++, s.x + c * lx - sn * ly) && ok;
     ok = put(n, k++, s.y + sn * lx + c * ly) && ok;
     ok = put(n, k++, s.vx) && ok;
@@ -3679,7 +3846,9 @@ export class World {
     if (!seen) return null;
     if (!scanAsks(opts)) return seen.list;
     const { robot, list } = seen;
-    return selectScanned(list, (i) => robot.parts.get((list[i] as ScannedPart).id), opts);
+    // The part objects the list was made from, in its order (the same ones robot.parts holds while scripts run).
+    const parts = this.scannedParts.get(list);
+    return selectScanned(list, parts ? (i) => parts[i] : (i) => robot.parts.get((list[i] as ScannedPart).id), opts);
   }
 
   /** Everything `scan(id)` sees of a robot, and whose parts they are. */
@@ -3693,12 +3862,15 @@ export class World {
     if (known) return { robot: r, list: known };
     const poseOf = this.poser(r);
     const out: ScannedPart[] = [];
+    const parts: PartInstance[] = [];
     for (const bp of r.blueprint.parts) {
       const p = r.parts.get(bp.id);
       if (!p || (decoy && p.id !== decoy.partId)) continue;
       const pose = poseOf(p);
       out.push({ id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health });
+      parts.push(p);
     }
+    this.scannedParts.set(out, parts);
     if (!decoy) this.pass?.scans.set(r, out);
     return { robot: r, list: out };
   }

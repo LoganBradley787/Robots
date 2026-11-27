@@ -81,27 +81,37 @@ const prop = (p) => p.type === 'propeller';
 function body() {
   const c = Math.cos(self.angle);
   const s = Math.sin(self.angle);
-  const along = (p) => (p.pos.x - self.pos.x) * c + (p.pos.y - self.pos.y) * s;
-  const across = (p) => -(p.pos.x - self.pos.x) * s + (p.pos.y - self.pos.y) * c;
+  // Each part along and across the robot, read once (not once per loop below).
+  const n = parts.length;
+  const us = [];
+  const vs = [];
   let mass = 0;
   let mu = 0;
   let mv = 0;
-  for (const p of parts) {
+  for (let i = 0; i < n; i++) {
+    const p = parts[i];
+    const dx = p.pos.x - self.pos.x;
+    const dy = p.pos.y - self.pos.y;
+    const u = dx * c + dy * s;
+    const v = -dx * s + dy * c;
+    us[i] = u;
+    vs[i] = v;
     mass += p.mass;
-    mu += p.mass * along(p);
-    mv += p.mass * across(p);
+    mu += p.mass * u;
+    mv += p.mass * v;
   }
   const cu = mass > 0 ? mu / mass : 0;
   const cv = mass > 0 ? mv / mass : 0;
   let inertia = 0;
-  for (const p of parts) inertia += p.mass * ((along(p) - cu) ** 2 + (across(p) - cv) ** 2 + 1 / 6);
+  for (let i = 0; i < n; i++) inertia += parts[i].mass * ((us[i] - cu) ** 2 + (vs[i] - cv) ** 2 + 1 / 6);
   let sum = 0; // equal throttle on every propeller turns it by lift * throttle * sum
   let split = 0; // rprop minus lprop: a throttle difference d turns it by lift * d * split
   let right = 0; // lever arms of the propellers right of the center of mass: all at full is the hardest ccw turn
   let left = 0;
-  for (const p of parts) {
+  for (let i = 0; i < n; i++) {
+    const p = parts[i];
     if (!prop(p)) continue;
-    const u = along(p) - cu;
+    const u = us[i] - cu;
     sum += u;
     split += p.tags.includes('rprop') ? u : -u;
     if (u > 0) right += u;
@@ -153,9 +163,12 @@ function fly(vx, height, vy) {
 
 /** The lowest height its core may be asked for: `floor` plus how far its lowest part hangs below its core. */
 function lowestOk() {
+  if (state.lowAt === frame) return state.low;
   let low = self.pos.y;
   for (const p of parts) if (p.pos.y < low) low = p.pos.y;
-  return floor + (self.pos.y - low);
+  state.lowAt = frame;
+  state.low = floor + (self.pos.y - low);
+  return state.low;
 }
 
 /** Gives a part up, remembering it was given up and not shot off. */

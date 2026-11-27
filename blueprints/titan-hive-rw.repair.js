@@ -126,8 +126,22 @@ const inKeep = (c) => Math.abs(c.x - state.c.x) <= keepR && c.y - state.c.y >= -
 const regionOf = (x) => Math.floor((x - state.c.x) / region);
 const calm = (x) => time - (state.heat[regionOf(x)] ?? -1000) > quiet;
 const mine = (p) => state.base[p.id] === true;
-// Its own parts of a type, less those it is selling: a sale is a few ticks, and it looks again before it lands.
-const kept = (type) => parts.filter((p) => p.type === type && !state.sold[p.id]);
+// Its own parts of a type, less those it is selling: a sale is a few ticks, and it looks again before it lands. One walk
+// of `parts` a look for every type (a look asks for these ten times), walked again once it sells. Read only.
+let KEPT = null;
+const kept = (type) => {
+  if (KEPT === null || KEPT.parts !== parts) {
+    const by = new Map();
+    for (const p of parts) {
+      if (state.sold[p.id]) continue;
+      const list = by.get(p.type);
+      if (list === undefined) by.set(p.type, [p]);
+      else list.push(p);
+    }
+    KEPT = { parts, by };
+  }
+  return KEPT.by.get(type) ?? [];
+};
 const darts = () => kept('fabbay').filter((p) => mine(p) && p.tags.length > 0 && p.tags[0].startsWith('bay')).length;
 
 /**
@@ -140,7 +154,16 @@ const darts = () => kept('fabbay').filter((p) => mine(p) && p.tags.length > 0 &&
 function liftNow() {
   let m = 0;
   let mx = 0;
+  // The propellers counted below, met on this walk: their column and first tag, in the order of `parts`. A propeller
+  // it is selling counts as gone: it looks every few ticks, and counted until it went, the same excess lift sold
+  // propellers again each look.
+  const px = [];
+  const pt = [];
   for (const p of parts) {
+    if (p.type === 'propeller' && p.tags.length > 0 && !state.sold[p.id]) {
+      px.push(cellOf(p.id).x);
+      pt.push(p.tags[0]);
+    }
     if (!mine(p)) continue;
     m += p.mass;
     mx += p.mass * cellOf(p.id).x;
@@ -152,15 +175,12 @@ function liftNow() {
   let nr = 0;
   let sl = 0;
   let sr = 0;
-  // A propeller it is selling counts as gone: it looks every few ticks, and counted until it went, the same excess lift
-  // sold propellers again each look.
-  for (const p of parts) {
-    if (p.type !== 'propeller' || p.tags.length === 0 || state.sold[p.id]) continue;
-    const a = cellOf(p.id).x - cx;
-    if (p.tags[0] === 'lprop') {
+  for (let i = 0; i < px.length; i++) {
+    const a = px[i] - cx;
+    if (pt[i] === 'lprop') {
       nl++;
       sl -= a;
-    } else if (p.tags[0] === 'rprop') {
+    } else if (pt[i] === 'rprop') {
       nr++;
       sr += a;
     }
@@ -186,11 +206,18 @@ function liftNow() {
   return { times: (held * LIFT) / (self.mass * G), waste: whole > 0 ? 1 - held / whole : 0, short, props: whole };
 }
 
+// The lost cells a route may go through, by cell: made once a look (`gone` is new every look), for every route it asks.
+let ROUTES = { gone: null, cells: null };
+
 /** The parts to make to reach `target` from the living robot, nearest the robot first, or null. */
 function route(target, gone) {
   if (target.touching) return [target];
-  const cells = new Map();
-  for (const p of gone) if (p.type === 'frame' || p.type === 'densebattery' || p.type === 'armorplate') cells.set(key(p.x, p.y), p);
+  if (ROUTES.gone !== gone) {
+    const map = new Map();
+    for (const p of gone) if (p.type === 'frame' || p.type === 'densebattery' || p.type === 'armorplate') map.set(key(p.x, p.y), p);
+    ROUTES = { gone, cells: map };
+  }
+  const cells = ROUTES.cells;
   const from = new Map();
   const queue = [];
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -480,6 +507,7 @@ function think() {
       // and could sell what held up a part it kept.
       if (!done.ok) break;
       state.sold[s.id] = true;
+      KEPT = null;
       state.due[s.id] = s.gives;
       got += s.gives;
       n++;

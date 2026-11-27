@@ -65,14 +65,41 @@ function setup() {
 
 /** The turrets still on the robot, by name, from their charged guns' tags. */
 function turrets() {
+  return layout().names;
+}
+
+/**
+ * The turrets' names (from their cannons' tags) and the first part with each tag, worked out again only when the
+ * robot's parts change: a part keeps its object while it stays on, so the same objects in the same order are the same
+ * parts.
+ */
+function layout() {
+  const had = state.layout;
+  if (had !== undefined && had.at === frame) return had;
+  if (had !== undefined && had.parts.length === parts.length) {
+    let same = true;
+    for (let i = 0; i < parts.length; i++) {
+      if (had.parts[i] !== parts[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) {
+      had.at = frame;
+      return had;
+    }
+  }
   const names = [];
+  const by = Object.create(null);
   for (const p of parts) {
     for (const t of p.tags) {
+      if (by[t] === undefined) by[t] = p;
       const m = /^(.*)\.cannon$/.exec(t);
       if (m && !names.includes(m[1])) names.push(m[1]);
     }
   }
-  return names;
+  state.layout = { parts, names, by, at: frame };
+  return state.layout;
 }
 
 function wrap(a) {
@@ -81,12 +108,29 @@ function wrap(a) {
   return a;
 }
 
+/**
+ * This tick's contacts the turrets look through, sorted out once for all of them: robots on the other side with a
+ * core, and friends, each in contacts order.
+ */
+function sides() {
+  if (state.sidesAt !== frame) {
+    const foes = [];
+    const friends = [];
+    for (const c of contacts) {
+      if (c.side === 'friend') friends.push(c);
+      else if (c.side === 'enemy' && c.core) foes.push(c);
+    }
+    state.sidesAt = frame;
+    state.sides = { foes, friends };
+  }
+  return state.sides;
+}
+
 /** A friend the radar tracks within `clear` meters of the line from `from` toward `angle`, nearer than `distance`. */
 function friendOnPath(from, angle, distance) {
   const ux = Math.cos(angle);
   const uy = Math.sin(angle);
-  for (const c of contacts) {
-    if (c.side !== 'friend') continue;
+  for (const c of sides().friends) {
     const rx = c.center.x - from.x;
     const ry = c.center.y - from.y;
     const along = rx * ux + ry * uy;
@@ -98,8 +142,7 @@ function friendOnPath(from, angle, distance) {
 
 /** The part with this tag, or undefined. */
 function tagged(tag) {
-  for (const p of parts) if (p.tags.includes(tag)) return p;
-  return undefined;
+  return layout().by[tag];
 }
 
 /** A robot's parts as the radar scans them, once per tick however many turrets ask. */
@@ -152,14 +195,17 @@ function bestPart(target, from, carries) {
   if (!list || list.length === 0) return undefined;
   if (list.length > huge || big) {
     let near = Infinity;
-    for (const p of list) {
+    const ds = [];
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
       const d = Math.hypot(p.pos.x - from.x, p.pos.y - from.y);
+      ds[i] = d;
       if (d < near) near = d;
     }
     const cut = [];
-    for (const p of list) {
-      if (Math.hypot(p.pos.x - from.x, p.pos.y - from.y) > near + band) continue;
-      cut[cut.length] = p;
+    for (let i = 0; i < list.length; i++) {
+      if (ds[i] > near + band) continue;
+      cut[cut.length] = list[i];
       if (cut.length >= most) break;
     }
     list = cut;
@@ -168,30 +214,60 @@ function bestPart(target, from, carries) {
   // (Logan: it cut through four missiles on the rack and left the robot flying).
   const worth = (p) => (p.type === 'core' && Math.hypot(p.pos.x - target.pos.x, p.pos.y - target.pos.y) > 0.75 ? spareCore : (WORTH[p.type] ?? 1));
   // Best first by worth; stop once none left can beat the best.
-  const order = list.map((p) => ({ p, bound: worth(p) }));
-  order.sort((a, b) => b.bound - a.bound);
+  // Each part's place from here, worked out once, not once per part it may be in front of.
+  const n = list.length;
+  const xs = [];
+  const ys = [];
+  const bs = [];
+  for (let i = 0; i < n; i++) {
+    const p = list[i];
+    xs[i] = p.pos.x - from.x;
+    ys[i] = p.pos.y - from.y;
+    bs[i] = worth(p);
+  }
   let best;
-  for (const { p, bound } of order) {
-    if (best && bound <= best.score) break;
-    const rx = p.pos.x - from.x;
-    const ry = p.pos.y - from.y;
-    const d = Math.hypot(rx, ry);
-    if (d < 0.1) continue;
-    const ux = rx / d;
-    const uy = ry / d;
-    let cost = Math.max(1, p.health);
-    if (big) cost += p.cover;
-    else for (const q of list) {
-      if (q === p) continue;
-      const qx = q.pos.x - from.x;
-      const qy = q.pos.y - from.y;
-      const along = qx * ux + qy * uy;
-      if (along <= 0 || along >= d - 0.3) continue;
-      if (Math.abs(qx * uy - qy * ux) < wide) cost += q.health;
+  // Best first in the order a stable sort by bound gives (equal bounds in list order), one bound at a time: there are
+  // few different ones, and a pass over them costs less than a sort's calls to compare.
+  let top = Infinity;
+  let first = true;
+  walk: for (;;) {
+    let bound = -Infinity;
+    for (let j = 0; j < n; j++) {
+      const b = bs[j];
+      if ((first || b < top) && b > bound) bound = b;
     }
-    // Out of one bolt's reach: still worth its share, since the next bolt down the same line finishes the job.
-    const score = cost <= carries ? bound : (bound * carries) / cost;
-    if (!best || score > best.score) best = { p, score };
+    if (bound === -Infinity) break;
+    first = false;
+    top = bound;
+    for (let i = 0; i < n; i++) {
+      if (bs[i] !== bound) continue;
+      if (best && bound <= best.score) break walk;
+      const p = list[i];
+      const rx = xs[i];
+      const ry = ys[i];
+      const d = Math.hypot(rx, ry);
+      if (d < 0.1) continue;
+      const ux = rx / d;
+      const uy = ry / d;
+      const end = d - 0.3;
+      let cost = Math.max(1, p.health);
+      if (big) cost += p.cover;
+      else for (let j = 0; j < n; j++) {
+        if (j === i) continue;
+        const qx = xs[j];
+        const qy = ys[j];
+        const along = qx * ux + qy * uy;
+        if (along <= 0 || along >= end) continue;
+        if (Math.abs(qx * uy - qy * ux) < wide) {
+          cost += list[j].health;
+          // More in front only costs more: once it cannot beat the best, the rest need not be counted.
+          if (best && cost > carries && (bound * carries) / cost <= best.score) break;
+        }
+      }
+      // Out of one bolt's reach: still worth its share, since the next bolt down the same line finishes the job.
+      const score = cost <= carries ? bound : (bound * carries) / cost;
+      if (!best || score > best.score) best = { p, score };
+    }
   }
   return best && best.p;
 }
@@ -233,9 +309,9 @@ function aimTurret(name, powered) {
   // breaks and flies 2 s, so a friend is looked for all the way out, not only as far as the sight's first thing.
   const ours = side === SIGHT.own || side === SIGHT.friend || friendOnPath(from, aim, speed * 2);
   let best;
-  for (const c of contacts) {
+  for (const c of sides().foes) {
     // Not missiles and drone bombs: a shot that takes seconds to charge is for the robot that sent them.
-    if (c.side !== 'enemy' || !c.core || c.distance > track || c.mass < light) continue;
+    if (c.distance > track || c.mass < light) continue;
     const l = lead(c.pos, c.vel, from);
     if (Math.abs(wrap(l.angle - rest)) > swing) continue;
     const d = l.distance - (c.id === st.id ? 20 : 0);

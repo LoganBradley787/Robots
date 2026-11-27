@@ -96,13 +96,32 @@ const restSide = param('restSide', 0, { min: 0, max: 1 }); // 1: side boosters t
 
 const bayWeight = param('bayWeight', 10, { min: 0, max: 600 }); // s under its own weight before its bays are sold for weight too
 
+// A part's cell from its id, read once an id: a look asks it of most of its parts, often more than once. The same
+// object every time: never written to.
+const CELLS = new Map();
 const cellOf = (id) => {
-  const m = id.match(/@(-?\d+),(-?\d+)/);
-  return { x: Number(m[1]), y: Number(m[2]) };
+  let c = CELLS.get(id);
+  if (c === undefined) {
+    const m = id.match(/@(-?\d+),(-?\d+)/);
+    c = { x: Number(m[1]), y: Number(m[2]) };
+    CELLS.set(id, c);
+  }
+  return c;
 };
 const key = (x, y) => x * 4096 + y;
+// What a first tag says, read once a tag (the same few tags, on every part, every look): a lift strip's (`l0` to `l7`),
+// or a held ghost's (`ga0` and on).
+const TAGS = new Map();
+const tagOf = (t) => {
+  let r = TAGS.get(t);
+  if (r === undefined) {
+    r = { strip: /^l\d$/.test(t), ghost: /^g.\d/.test(t) };
+    TAGS.set(t, r);
+  }
+  return r;
+};
 /** One of the lift strips (`l0` to `l7`): not a copy a bay holds. */
-const lifter = (p) => (p.type === 'propeller' || p.type === 'booster') && p.tags.length > 0 && /^l\d$/.test(p.tags[0]);
+const lifter = (p) => (p.type === 'propeller' || p.type === 'booster') && p.tags.length > 0 && tagOf(p.tags[0]).strip;
 
 function setup() {
   const core = parts.find((p) => p.type === 'core');
@@ -148,31 +167,77 @@ function say(text) {
   log(text);
 }
 
+// What `liftNow` reads of the parts, read into arrays on its second call in a tick (`parts` is new every tick): a look
+// asks it for its lift with this part or that one gone, once a part it might sell for weight, but most ticks ask once.
+// `LIFTS.L` is null until then.
+let LIFTS = null;
+function liftParts() {
+  const L = { id: [], mass: [], x: [], lid: [], lf: [], lk: [], lx: [] };
+  for (const p of parts) {
+    L.id.push(p.id);
+    L.mass.push(p.mass);
+    L.x.push(p.pos.x);
+    if (!lifter(p)) continue;
+    L.lid.push(p.id);
+    L.lf.push(p.type === 'propeller' ? lift1 : lift2);
+    L.lk.push(p.tags[0]);
+    L.lx.push(p.pos.x);
+  }
+  return L;
+}
+
 /**
  * Lift it can hold level, as times its weight, and which end is short: 1 the bow, -1 the stern, 0 neither. Every strip
- * at full leaves a turn one way; cutting the strips furthest out that way undoes it for the least lift lost.
+ * at full leaves a turn one way; cutting the strips furthest out that way undoes it for the least lift lost. Without
+ * the parts in `without`, and the part `also`. The first call in a tick reads the parts, later ones the arrays: the
+ * same numbers summed in the same order.
  */
-function liftNow(without) {
+function liftNow(without, also) {
+  let L = null;
+  if (LIFTS !== null && LIFTS.parts === parts) {
+    if (LIFTS.L === null) LIFTS.L = liftParts();
+    L = LIFTS.L;
+  } else LIFTS = { parts, L: null };
   let m = 0;
   let mx = 0;
   let off = 0;
-  for (const p of parts) {
-    if (without && without.has(p.id)) {
-      off += p.mass;
-      continue;
-    }
-    m += p.mass;
-    mx += p.mass * p.pos.x;
-  }
-  const cx = mx / m;
   const cap = {};
   const arm = {};
-  for (const p of parts) {
-    if (!lifter(p) || (without && without.has(p.id))) continue;
-    const f = p.type === 'propeller' ? lift1 : lift2;
-    const k = p.tags[0];
-    cap[k] = (cap[k] ?? 0) + f;
-    arm[k] = (arm[k] ?? 0) + f * (p.pos.x - cx) * state.dir;
+  let cx;
+  if (L === null) {
+    for (const p of parts) {
+      if ((without && without.has(p.id)) || p.id === also) {
+        off += p.mass;
+        continue;
+      }
+      m += p.mass;
+      mx += p.mass * p.pos.x;
+    }
+    cx = mx / m;
+    for (const p of parts) {
+      if (!lifter(p) || (without && without.has(p.id)) || p.id === also) continue;
+      const f = p.type === 'propeller' ? lift1 : lift2;
+      const k = p.tags[0];
+      cap[k] = (cap[k] ?? 0) + f;
+      arm[k] = (arm[k] ?? 0) + f * (p.pos.x - cx) * state.dir;
+    }
+  } else {
+    for (let i = 0; i < L.id.length; i++) {
+      if ((without && without.has(L.id[i])) || L.id[i] === also) {
+        off += L.mass[i];
+        continue;
+      }
+      m += L.mass[i];
+      mx += L.mass[i] * L.x[i];
+    }
+    cx = mx / m;
+    for (let i = 0; i < L.lid.length; i++) {
+      if ((without && without.has(L.lid[i])) || L.lid[i] === also) continue;
+      const f = L.lf[i];
+      const k = L.lk[i];
+      cap[k] = (cap[k] ?? 0) + f;
+      arm[k] = (arm[k] ?? 0) + f * (L.lx[i] - cx) * state.dir;
+    }
   }
   const strips = Object.keys(cap).map((k) => ({ cap: cap[k], arm: arm[k] / cap[k] }));
   let held = 0;
@@ -201,12 +266,12 @@ function hull() {
   const dense = [];
   let end = 0;
   for (const p of parts) {
-    if (p.tags.length > 0 && /^g.\d/.test(p.tags[0])) continue;
+    if (p.tags.length > 0 && tagOf(p.tags[0]).ghost) continue;
     const c = cellOf(p.id);
-    c.x = colOf(p.type, c.x);
-    at.add(key(c.x, c.y));
-    if (fore(c.x) > end) end = fore(c.x);
-    if (p.type === 'propeller') props.add(key(c.x, c.y));
+    const x = colOf(p.type, c.x);
+    at.add(key(x, c.y));
+    if (fore(x) > end) end = fore(x);
+    if (p.type === 'propeller') props.add(key(x, c.y));
     if (p.type === 'densebattery') dense.push(p);
   }
   let worst = Infinity;
@@ -266,6 +331,9 @@ function sell(need, h, l, hard, real, mending) {
     const f = fore(cellOf(p.id).x);
     return (f < spar ? 1000 : 0) - l.short * f;
   };
+  // Each list below is sorted by a number worked out once a part (`by`), not once a comparison: the same numbers, so the
+  // same order.
+  const by = (list, value) => list.map((p) => ({ p, v: value(p) }));
   let left = h.dense.length - minDense;
   // The stern block first, for a want, furthest from the core first. Not the rows level with the core: those are all
   // that joins it to the hull. Not what it has just made there (`keepMade`, in `think`), and not next to a part of the
@@ -278,15 +346,15 @@ function sell(need, h, l, hard, real, mending) {
       const c = cellOf(p.id);
       return mending.some((m) => Math.abs(m.x - c.x) <= 1 && Math.abs(m.y - c.y) <= 1);
     };
-    const stern = h.dense.filter((p) => fromCore(p) <= keepR - 3 && Math.abs(cellOf(p.id).y - state.c.y) > 1 && !state.sold[p.id] && !holds(p)).sort((a, b) => fromCore(b) - fromCore(a));
-    for (const p of stern) {
+    const stern = by(h.dense, fromCore).filter((s) => s.v <= keepR - 3 && Math.abs(cellOf(s.p.id).y - state.c.y) > 1 && !state.sold[s.p.id] && !holds(s.p)).sort((a, b) => b.v - a.v);
+    for (const { p } of stern) {
       if (got >= need || left <= 0) break;
       take(p.id, 2.4);
       left--;
     }
   }
-  const dense = h.dense.filter((p) => holdsNothing(p, h) && !state.sold[p.id]).sort((a, b) => rank(a) - rank(b));
-  for (const p of dense) {
+  const dense = by(h.dense.filter((p) => holdsNothing(p, h) && !state.sold[p.id]), rank).sort((a, b) => a.v - b.v);
+  for (const { p } of dense) {
     if (got >= need || left <= 0) break;
     take(p.id, 2.4);
     left--;
@@ -300,17 +368,18 @@ function sell(need, h, l, hard, real, mending) {
   }
   if (got < need && l.times > sellTo) {
     const spare = Math.ceil(((l.times - sellTo) * self.mass * 9.81) / lift1);
-    const row = parts.filter((p) => p.type === 'propeller' && lifter(p) && cellOf(p.id).y === 2 && !state.sold[p.id]);
-    row.sort((a, b) => (l.short * (b.pos.x - l.cx) - l.short * (a.pos.x - l.cx)) * state.dir);
-    for (const p of row.slice(0, spare)) {
+    const row = by(parts.filter((p) => p.type === 'propeller' && lifter(p) && cellOf(p.id).y === 2 && !state.sold[p.id]), (p) => p.pos.x);
+    row.sort((a, b) => (l.short * (b.v - l.cx) - l.short * (a.v - l.cx)) * state.dir);
+    for (const { p } of row.slice(0, spare)) {
       if (got >= need) break;
       take(p.id, 1);
     }
   }
   if (got < need && hard) {
-    const plates = parts.filter((p) => p.type === 'armorplate' && !state.sold[p.id]);
-    plates.sort((a, b) => Math.abs(cellOf(b.id).x - state.c.x) + Math.abs(cellOf(b.id).y - state.c.y) - Math.abs(cellOf(a.id).x - state.c.x) - Math.abs(cellOf(a.id).y - state.c.y));
-    for (const p of plates) {
+    // Cells from the core, across and up: whole numbers, so the sum is the same in any order.
+    const plates = by(parts.filter((p) => p.type === 'armorplate' && !state.sold[p.id]), (p) => Math.abs(cellOf(p.id).x - state.c.x) + Math.abs(cellOf(p.id).y - state.c.y));
+    plates.sort((a, b) => b.v - a.v);
+    for (const { p } of plates) {
       if (got >= need || Math.abs(cellOf(p.id).x - state.c.x) <= 3) break;
       take(p.id, 5);
     }
@@ -319,17 +388,18 @@ function sell(need, h, l, hard, real, mending) {
     // On the ground a bay does it no good: under its own weight it sells down to none, and bays it made itself too. Up, a
     // bay it just paid 50.5 for sells for 50 at most, and a hurt one for less: a loss.
     const falling = l.times < 1;
-    const bays = parts.filter((p) => p.type === 'fabbay').sort((a, b) => fore(cellOf(b.id).x) - fore(cellOf(a.id).x));
-    const forSale = bays.filter((p) => falling || !state.bayMade[p.id]);
-    for (const p of forSale.slice(0, Math.max(0, bays.length - (falling ? 0 : minBays)))) {
+    const bays = by(parts.filter((p) => p.type === 'fabbay'), (p) => fore(cellOf(p.id).x)).sort((a, b) => b.v - a.v);
+    const forSale = bays.filter((s) => falling || !state.bayMade[s.p.id]);
+    for (const { p } of forSale.slice(0, Math.max(0, bays.length - (falling ? 0 : minBays)))) {
       if (got >= need) break;
       take(p.id, 100);
     }
     // Last, under its own weight: the batteries in the hull, from the far ends, where they are not all that holds it
     // together (`think` leaves those).
     if (got < need && falling) {
-      const rest = h.dense.filter((p) => fore(cellOf(p.id).x) > keepR && !state.sold[p.id] && !out.some((o) => o.id === p.id)).sort((a, b) => fore(cellOf(b.id).x) - fore(cellOf(a.id).x));
-      for (const p of rest) {
+      const taken = new Set(out.map((o) => o.id));
+      const rest = by(h.dense, (p) => fore(cellOf(p.id).x)).filter((s) => s.v > keepR && !state.sold[s.p.id] && !taken.has(s.p.id)).sort((a, b) => b.v - a.v);
+      for (const { p } of rest) {
         if (got >= need) break;
         take(p.id, 2.4);
       }
@@ -362,9 +432,9 @@ const dead = (c) => Math.abs(c.x - state.c.x) > 3 && Math.abs(c.y - state.c.y) >
 function lighten(l, bays, going) {
   const ranked = [];
   for (const p of parts) {
-    if (state.sold[p.id] || (p.tags.length > 0 && /^g.\d/.test(p.tags[0]))) continue;
+    if (state.sold[p.id] || (p.tags.length > 0 && tagOf(p.tags[0]).ghost)) continue;
     if (!(p.type === 'armorplate' && dead(cellOf(p.id))) && !(bays && p.type === 'fabbay')) continue;
-    const gain = liftNow(new Set([...going, p.id])).times - l.times;
+    const gain = liftNow(going, p.id).times - l.times;
     if (gain > 0.002) ranked.push({ p, gain });
   }
   ranked.sort((a, b) => b.gain - a.gain);
@@ -394,7 +464,7 @@ function trim(need, h, hard) {
   const gone = new Set();
   let got = 0;
   const colFore = (p) => fore(colOf(p.type, cellOf(p.id).x));
-  const hullParts = parts.filter((p) => !(p.tags.length > 0 && /^g.\d/.test(p.tags[0])) && colFore(p) > trimMin);
+  const hullParts = parts.filter((p) => !(p.tags.length > 0 && tagOf(p.tags[0]).ghost) && colFore(p) > trimMin);
   if (hullParts.some((p) => state.sold[p.id] && state.trimmed[p.id])) return out;
   for (let column = h.end; column > trimMin && got < need; column--) {
     const here = hullParts.filter((p) => colFore(p) === column && !state.sold[p.id]);
@@ -561,7 +631,7 @@ function mend(free, spare, h, bays0, mine) {
 }
 
 /** A held ghost's part (tags `ga0` and on): not the hull's. */
-const ghostPart = (p) => p.tags !== undefined && p.tags.length > 0 && /^g.\d/.test(p.tags[0]);
+const ghostPart = (p) => p.tags !== undefined && p.tags.length > 0 && tagOf(p.tags[0]).ghost;
 
 /**
  * Mends what is hurt and not in use, all over the hull: the core, reactors (one at 3 health goes off at the first

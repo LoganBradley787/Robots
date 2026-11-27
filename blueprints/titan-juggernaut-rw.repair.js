@@ -104,6 +104,20 @@ const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const tag0 = (p) => (p.tags.length > 0 ? p.tags[0] : '');
 const turretOf = (p) => (TURRET.includes(tag0(p)) ? tag0(p) : null);
 const bankOf = (p) => (p.type === 'booster' && BANKS.includes(tag0(p)) ? tag0(p) : null);
+// What each walk of `parts` asks of a part, worked out once a part id (its id names its type and cell, its tags never
+// change): its cell, the cell's key, its turret and its push bank; and, from what `setup` worked out (the core's cell,
+// the perches, the floor), its cells from the core and whether it is a perch or the floor (`fixed`: never sold).
+const FACTS = new Map();
+const factsOf = (p) => {
+  let f = FACTS.get(p.id);
+  if (f === undefined) {
+    const c = cellOf(p.id);
+    const k = key(c.x, c.y);
+    f = { x: c.x, y: c.y, k, turret: turretOf(p), bank: bankOf(p), far: fromCore(c.x, c.y), fixed: state.perch.has(k) || c.y <= state.floor };
+    FACTS.set(p.id, f);
+  }
+  return f;
+};
 // The cell a part's second cell is in, for a laser (two cells, the second one up unturned).
 const second = (c, rot) => (rot === 90 ? { x: c.x - 1, y: c.y } : rot === 180 ? { x: c.x, y: c.y - 1 } : rot === 270 ? { x: c.x + 1, y: c.y } : { x: c.x, y: c.y + 1 });
 
@@ -144,7 +158,13 @@ function setup() {
   // What each push bank had to start with (and what it had lost before this script ran: swapped in mid fight).
   state.had = { fwd: 0, rev: 0 };
   for (const p of parts) if (bankOf(p)) state.had[bankOf(p)]++;
-  for (const p of lost() ?? []) if (p.type === 'booster' && BANKS.includes(p.tags[0])) state.had[p.tags[0]]++;
+  const had = lost();
+  for (const p of had ?? []) if (p.type === 'booster' && BANKS.includes(p.tags[0])) state.had[p.tags[0]]++;
+  // With nothing lost, `parts` is the whole blueprint in its order (`lostNow`).
+  if (had !== null && had.length === 0) {
+    ORDER = new Map();
+    for (let i = 0; i < parts.length; i++) ORDER.set(parts[i].id, i);
+  }
   // The perches: cells within 2 of a beam turret's rotator. Never sold: they hold the turret to the hull.
   state.perch = new Set();
   for (const p of parts) {
@@ -172,7 +192,17 @@ function setup() {
   }
 }
 
-const regionOf = (x, y) => `${Math.floor(x / region)},${Math.floor(y / region)}`;
+// A cell's region, named once a cell: `calm` asks it for every lost part each look.
+const REGIONS = new Map();
+const regionOf = (x, y) => {
+  const k = key(x, y);
+  let r = REGIONS.get(k);
+  if (r === undefined) {
+    r = `${Math.floor(x / region)},${Math.floor(y / region)}`;
+    REGIONS.set(k, r);
+  }
+  return r;
+};
 const calm = (x, y) => time - (state.heat[regionOf(x, y)] ?? -1000) > quiet;
 const fromCore = (x, y) => Math.max(Math.abs(x - state.c.x), Math.abs(y - state.c.y));
 
@@ -236,11 +266,14 @@ function onRay(x, y, pad) {
 /** Its own parts first on each enemy beam's line, two a line: what the beam burns now, and what it burns next. */
 function hitsNow() {
   const best = state.rays.map(() => []);
+  const rays = state.rays;
   for (const p of parts) {
-    for (let i = 0; i < state.rays.length; i++) {
-      const r = state.rays[i];
-      const ex = p.pos.x - r.x;
-      const ey = p.pos.y - r.y;
+    const px = p.pos.x;
+    const py = p.pos.y;
+    for (let i = 0; i < rays.length; i++) {
+      const r = rays[i];
+      const ex = px - r.x;
+      const ey = py - r.y;
       const along = ex * r.dx + ey * r.dy;
       if (along <= 0 || along > beamR) continue;
       if (Math.abs(ex * r.dy - ey * r.dx) > 0.75) continue;
@@ -345,15 +378,58 @@ function settle(ids, busy) {
 function wants(gone, live, front) {
   const list = [];
   const open = new Set();
+  // What `add` turned down this look: why it was (its build refused lately, in a beam, on a turret) holds all look.
+  const no = new Set();
   const add = (p, why, hard) => {
-    if (open.has(p.id) || time < (state.until[p.id] ?? -1)) return;
-    if (inBeam(p, live) || state.rides.has(key(p.x, p.y))) return;
+    if (open.has(p.id) || no.has(p.id)) return;
+    if (time < (state.until[p.id] ?? -1) || inBeam(p, live) || state.rides.has(key(p.x, p.y))) {
+      no.add(p.id);
+      return;
+    }
     open.add(p.id);
     list.push({ id: p.id, cost: p.create, why, hard, type: p.type });
   };
-  const reach = gone.filter((p) => p.touching);
+  // One walk of what was lost: what touches, by what it is for, each list in the order `lost()` gives.
+  const reach = [];
+  const reachKey = []; // each one's cell key
+  const reachCalm = []; // whether its region is calm
   const lostAt = new Map();
-  for (const p of gone) if (p.type !== 'reactor') lostAt.set(key(p.x, p.y), p);
+  const rots = []; // lost rotators that do not touch
+  const beams = { rotF: [], rotB: [], laserF: [], laserB: [] };
+  const radars = [];
+  const keepIn = []; // within `keepR` of the core: { p, far }
+  const drive = { fwd: [], rev: [] }; // push banks: { p, calm }
+  const reactors = [];
+  const wheels = [];
+  const faces = []; // { p, s }: s its score, below
+  const guns = [];
+  for (const p of gone) {
+    const k = key(p.x, p.y);
+    if (p.type !== 'reactor') lostAt.set(k, p);
+    const t = p.tags[0];
+    if (!p.touching) {
+      if (t === 'rotF' || t === 'rotB') rots.push(p);
+      continue;
+    }
+    const c = calm(p.x, p.y);
+    reach.push(p);
+    reachKey.push(k);
+    reachCalm.push(c);
+    if (t === 'rotF' || t === 'rotB' || t === 'laserF' || t === 'laserB') beams[t].push(p);
+    if (p.type === 'radar') radars.push(p);
+    const far = fromCore(p.x, p.y);
+    if (far <= keepR) keepIn.push({ p, far });
+    if (p.type === 'booster' && (t === 'fwd' || t === 'rev')) drive[t].push({ p, calm: c });
+    if (!c) continue;
+    if (p.type === 'reactor') reactors.push(p);
+    else if (p.type === 'wheel') wheels.push(p);
+    else if (p.type === 'gun') guns.push(p);
+    else if (p.type === 'armorplate' || p.type === 'densebattery' || p.type === 'frame') {
+      // 5, below: what closes a hole first, facing the front first, then the nearest the core.
+      const around = (live.at.has(k + 4096) ? 1 : 0) + (live.at.has(k - 4096) ? 1 : 0) + (live.at.has(k + 1) ? 1 : 0) + (live.at.has(k - 1) ? 1 : 0);
+      faces.push({ p, s: around + 2 * (front ? facing(p.x, p.y, front) : 0) - far / 100 });
+    }
+  }
   // The way to a lost part that does not touch: the lost parts between it and the living robot, the nearest first.
   const way = (targets) => {
     const dist = new Map();
@@ -365,8 +441,10 @@ function wants(gone, live, front) {
     for (let d = 1; d <= bridgeMax && queue.length > 0; d++) {
       const next = [];
       for (const p of queue) {
-        for (const [dx, dy] of SIDES) {
-          const c = key(p.x + dx, p.y + dy);
+        const k = key(p.x, p.y);
+        // SIDES, in its order: x + 1, x - 1, y + 1, y - 1.
+        for (let s = 0; s < 4; s++) {
+          const c = s === 0 ? k + 4096 : s === 1 ? k - 4096 : s === 2 ? k + 1 : k - 1;
           const q = lostAt.get(c);
           if (q === undefined || dist.has(c)) continue;
           dist.set(c, d);
@@ -375,36 +453,43 @@ function wants(gone, live, front) {
       }
       queue = next;
     }
-    return reach.filter((q) => dist.has(key(q.x, q.y)) && dist.get(key(q.x, q.y)) > 0).sort((a, b) => dist.get(key(a.x, a.y)) - dist.get(key(b.x, b.y)));
+    const out = [];
+    for (let i = 0; i < reach.length; i++) {
+      const d = dist.get(reachKey[i]);
+      if (d !== undefined && d > 0) out.push({ p: reach[i], d });
+    }
+    out.sort((a, b) => a.d - b.d);
+    return out;
   };
   // 1: the beams: rotators, then lasers, then the way to a rotator that hangs in the air.
-  for (const t of ['rotF', 'rotB', 'laserF', 'laserB']) for (const p of reach.filter((q) => q.tags[0] === t)) add(p, 'beam', true);
-  const rots = gone.filter((q) => (q.tags[0] === 'rotF' || q.tags[0] === 'rotB') && !q.touching);
-  if (rots.length > 0) for (const p of way(rots)) add(p, 'perch', true);
+  for (const t of ['rotF', 'rotB', 'laserF', 'laserB']) for (const p of beams[t]) add(p, 'beam', true);
+  if (rots.length > 0) for (const w of way(rots)) add(w.p, 'perch', true);
   // 2: the keep and the eyes, nearest the core first.
-  for (const p of reach.filter((q) => q.type === 'radar')) add(p, 'eyes', true);
-  for (const p of reach.filter((q) => fromCore(q.x, q.y) <= keepR).sort((a, b) => fromCore(a.x, a.y) - fromCore(b.x, b.y))) add(p, 'keep', true);
+  for (const p of radars) add(p, 'eyes', true);
+  keepIn.sort((a, b) => a.far - b.far);
+  for (const s of keepIn) add(s.p, 'keep', true);
   // 3: the push banks, the one that lost the larger share first; under `hurtAt`, even under fire.
   const share = (k) => live.bank[k] / Math.max(1, state.had[k]);
   for (const k of BANKS.slice().sort((a, b) => share(a) - share(b))) {
     if (share(k) >= 1) continue;
     const hurt = share(k) < hurtAt;
-    const mine = reach.filter((q) => q.type === 'booster' && q.tags[0] === k && (hurt || calm(q.x, q.y)));
-    for (const p of mine) add(p, 'drive', hurt);
-    if (hurt && mine.length === 0) for (const p of way(gone.filter((q) => q.type === 'booster' && q.tags[0] === k))) add(p, 'drive', false);
+    let mine = 0;
+    for (const s of drive[k]) {
+      if (!hurt && !s.calm) continue;
+      add(s.p, 'drive', hurt);
+      mine++;
+    }
+    if (hurt && mine === 0) for (const w of way(gone.filter((q) => q.type === 'booster' && q.tags[0] === k))) add(w.p, 'drive', false);
   }
   // 4: power and wheels.
-  for (const p of reach.filter((q) => q.type === 'reactor' && calm(q.x, q.y))) add(p, 'power', false);
-  for (const p of reach.filter((q) => q.type === 'wheel' && calm(q.x, q.y))) add(p, 'wheels', false);
-  // 5: its faces: what closes a hole first, facing the front first, then the nearest the core.
-  const around = (p) => SIDES.reduce((n, [dx, dy]) => n + (live.at.has(key(p.x + dx, p.y + dy)) ? 1 : 0), 0);
-  const faces = reach.filter((q) => ['armorplate', 'densebattery', 'frame'].includes(q.type) && calm(q.x, q.y));
-  const score = (p) => around(p) + 2 * (front ? facing(p.x, p.y, front) : 0) - fromCore(p.x, p.y) / 100;
-  faces.sort((a, b) => score(b) - score(a));
-  for (const p of faces) add(p, 'face', false);
+  for (const p of reactors) add(p, 'power', false);
+  for (const p of wheels) add(p, 'wheels', false);
+  // 5: its faces: what closes a hole first, facing the front first, then the nearest the core (scored above).
+  faces.sort((a, b) => b.s - a.s);
+  for (const s of faces) add(s.p, 'face', false);
   // 6: the rest: guns, then anything else.
-  for (const p of reach.filter((q) => q.type === 'gun' && calm(q.x, q.y))) add(p, 'gun', false);
-  for (const p of reach.filter((q) => calm(q.x, q.y))) add(p, 'rest', false);
+  for (const p of guns) add(p, 'gun', false);
+  for (let i = 0; i < reach.length; i++) if (reachCalm[i]) add(reach[i], 'rest', false);
   return list;
 }
 
@@ -417,22 +502,24 @@ function offers(short, hard, live, front, busy) {
   const keepOut = new Set(state.watch);
   // Never what has a job on it (its scrap is refused, and the sale loop stops at the first refusal), nor what it made
   // and has not healed yet: a plate made at the back was the first offered, sold at 1 percent for next to nothing.
-  const ok = (p) => !state.sold[p.id] && !busy.has(p.id) && !keepOut.has(p.id) && !state.fresh[p.id] && p.on === '' && time - (state.held[p.id] ?? -1000) >= heldFor;
   const plates = [];
   const rest = [];
   const keepPlates = [];
+  const at = live.at;
   for (const p of parts) {
-    if (!ok(p)) continue;
-    const c = cellOf(p.id);
-    const far = fromCore(c.x, c.y);
+    const id = p.id;
+    if (state.sold[id] || busy.has(id) || keepOut.has(id) || state.fresh[id] || p.on !== '' || time - (state.held[id] ?? -1000) < heldFor) continue;
+    const c = factsOf(p);
+    const far = c.far;
     if (p.type === 'armorplate') {
-      if (state.perch.has(key(c.x, c.y)) || c.y <= state.floor) continue;
+      if (c.fixed) continue;
       if (far <= keepR) {
         if (far > keepRing) keepPlates.push({ p, far });
         continue;
       }
-      // Off the outside only: sold from the inside, the holes join into a cut.
-      if (SIDES.every(([dx, dy]) => live.at.has(key(c.x + dx, c.y + dy)))) continue;
+      // Off the outside only: sold from the inside, the holes join into a cut. (The cells beside: x + 1, x - 1, y + 1,
+      // y - 1, as keys.)
+      if (at.has(c.k + 4096) && at.has(c.k - 4096) && at.has(c.k + 1) && at.has(c.k - 1)) continue;
       const f = front ? facing(c.x, c.y, front) : -1;
       plates.push({ p, f, far });
     } else if (hard && far > keepR && (p.type === 'frame' || p.type === 'gun')) rest.push({ p, y: c.y });
@@ -505,8 +592,159 @@ function mend(cash, free, busy) {
   return { paid, healed };
 }
 
+// The parts it had at its last look (that look's `parts`), and what it read off them while they stay the same: the
+// answer of `lost()` (and its entries by cell) and what lives (`liveNow`). `PREV`: the look before, once they changed.
+let LOOK = null; // { parts, lost, byCell, live }
+let PREV = null;
+// Where each part is in the blueprint, from `parts` at setup when it had lost nothing: `lost()` lists in that order,
+// and `parts` keeps it. Null when it had lost parts at setup: then a look with parts changed asks `lost()` for all.
+let ORDER = null;
+// Cells from a part's own cell within which a part made or lost may change whether a lost part touches: a footprint
+// reaches 2 cells from a part's cell (a reactor, turned), so two parts whose cells are 5 apart can meet face to face.
+const TOUCH = 5;
+// Parts changed since the last look past which it asks `lost()` for all.
+const CHANGED = 40;
+
+/**
+ * Whether it has the same parts as at its last look, id for id; if not, they are its look's parts from now on. A part
+ * that is as it was is the same object as then, so most need no id read.
+ */
+function sameParts() {
+  const was = LOOK === null ? null : LOOK.parts;
+  if (was !== null && was.length === parts.length) {
+    let i = 0;
+    for (; i < parts.length; i++) {
+      const a = parts[i];
+      const b = was[i];
+      if (a !== b && a.id !== b.id) break;
+    }
+    if (i === parts.length) {
+      LOOK.parts = parts;
+      return true;
+    }
+  }
+  PREV = LOOK;
+  LOOK = { parts, lost: null, byCell: null, live: null };
+  return false;
+}
+
+/**
+ * `lost()`, or its last answer again while the robot has the same parts it had then (`same`): what it lists, and which
+ * of them touch, is its live parts and nothing else (it has no bays, decouplers or parts it made up), and reading
+ * thousands of them back was most of a look. A look still spends its scan on it (`lost({ of: [] })` lists nothing), so
+ * the scans after it give null on the same ticks as before.
+ */
+function lostNow(same) {
+  if (same && LOOK.lost !== null) return lost({ of: [] }) === null ? null : LOOK.lost;
+  const was = !same && PREV !== null && PREV.lost !== null && ORDER !== null ? PREV : null;
+  PREV = null;
+  const list = was !== null ? lostSince(was) : lost();
+  if (list !== null) LOOK.lost = list;
+  return list;
+}
+
+/**
+ * `lost()` worked out from the last look's answer (`was`) and what changed since: the parts it lost and made since
+ * (`parts` then and now, walked in blueprint order), and the lost parts within `TOUCH` cells of one of them (whether
+ * they touch may have changed), asked again with one `lost({ of })`; the rest of the last answer stands as it was. The
+ * same one scan as `lost()`. All of it asked again past `CHANGED` changed parts, or with a part not in `ORDER`.
+ */
+function lostSince(was) {
+  const old = was.parts;
+  const changed = []; // the cells of the parts lost and made since
+  const ask = []; // ids to ask again
+  let i = 0;
+  let j = 0;
+  while (i < old.length || j < parts.length) {
+    const a = i < old.length ? old[i] : null;
+    const b = j < parts.length ? parts[j] : null;
+    if (a !== null && b !== null && (a === b || a.id === b.id)) {
+      i++;
+      j++;
+      continue;
+    }
+    const ia = a === null ? Infinity : ORDER.get(a.id);
+    const ib = b === null ? Infinity : ORDER.get(b.id);
+    if (ia === undefined || ib === undefined || changed.length >= CHANGED) return lost();
+    if (ia < ib) {
+      ask.push(a.id);
+      changed.push(cellOf(a.id));
+      i++;
+    } else {
+      changed.push(cellOf(b.id));
+      j++;
+    }
+  }
+  let byCell = was.byCell;
+  if (byCell === null) {
+    byCell = new Map();
+    for (const e of was.lost) byCell.set(key(e.x, e.y), e);
+  }
+  const asked = new Set(ask);
+  for (const c of changed) {
+    for (let dx = -TOUCH; dx <= TOUCH; dx++) {
+      for (let dy = -TOUCH; dy <= TOUCH; dy++) {
+        const e = byCell.get(key(c.x + dx, c.y + dy));
+        if (e !== undefined && !asked.has(e.id)) {
+          asked.add(e.id);
+          ask.push(e.id);
+        }
+      }
+    }
+  }
+  const got = lost({ of: ask });
+  if (got === null) return null;
+  // The last answer less what was asked again, and what came back, both in blueprint order.
+  const out = [];
+  let k = 0;
+  for (const e of was.lost) {
+    if (asked.has(e.id)) {
+      byCell.delete(key(e.x, e.y));
+      continue;
+    }
+    const at = ORDER.get(e.id);
+    while (k < got.length && ORDER.get(got[k].id) < at) out.push(got[k++]);
+    out.push(e);
+  }
+  while (k < got.length) out.push(got[k++]);
+  for (const e of got) byCell.set(key(e.x, e.y), e);
+  LOOK.byCell = byCell;
+  return out;
+}
+
+/**
+ * What lives now: cells, the core, the rotators, the push banks, and its turrets' parts. The cells, banks and turrets
+ * are kept while it has the same parts (`same`); the core and rotators are this tick's objects, by where they are in
+ * `parts`.
+ */
+function liveNow(same) {
+  let s = same ? LOOK.live : null;
+  if (s === null) {
+    s = { at: new Set(), core: -1, rotF: -1, rotB: -1, bank: { fwd: 0, rev: 0 }, turrets: [] };
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      const f = factsOf(p);
+      s.at.add(f.k);
+      if (p.id === state.coreId) s.core = i;
+      const t = f.turret;
+      if (t) {
+        s.turrets.push(p.id);
+        if (t === 'rotF') s.rotF = i;
+        else if (t === 'rotB') s.rotB = i;
+      }
+      if (f.bank) s.bank[f.bank]++;
+    }
+    LOOK.live = s;
+  }
+  const rot = {};
+  if (s.rotF >= 0) rot.rotF = parts[s.rotF];
+  if (s.rotB >= 0) rot.rotB = parts[s.rotB];
+  return { live: { at: s.at, core: s.core >= 0 ? parts[s.core] : null, rot, bank: s.bank }, turrets: s.turrets };
+}
+
 function think() {
-  const gone = (lost() ?? []).filter((p) => !state.sold[p.id]);
+  const same = sameParts();
+  const gone = (lostNow(same) ?? []).filter((p) => !state.sold[p.id]);
   const seen = {};
   for (const p of gone) {
     seen[p.id] = true;
@@ -526,19 +764,7 @@ function think() {
   // The orders it has left this tick (16 less the medic's), refused ones counted too.
   let free = work.free;
   // What lives now: cells, the core, the rotators, the push banks.
-  const live = { at: new Set(), core: null, rot: {}, bank: { fwd: 0, rev: 0 } };
-  const turrets = [];
-  for (const p of parts) {
-    live.at.add(key(cellOf(p.id).x, cellOf(p.id).y));
-    if (p.id === state.coreId) live.core = p;
-    const t = turretOf(p);
-    if (t) {
-      turrets.push(p.id);
-      if (t === 'rotF' || t === 'rotB') live.rot[t] = p;
-    }
-    const k = bankOf(p);
-    if (k) live.bank[k]++;
-  }
+  const { live, turrets } = liveNow(same);
   // Where it was hit last, in the world (a part's cell from the core's): the place to mend round.
   if (state.hit && live.core) {
     const h = state.hit;

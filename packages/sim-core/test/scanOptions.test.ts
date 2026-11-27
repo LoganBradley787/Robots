@@ -74,6 +74,17 @@ describe('scan options, pick (M16)', () => {
     expect(ids({ of: ['lift', 'frame'], has: ['throttle'] })).toEqual(['c']);
   });
 
+  it('hurt keeps only parts below full health, with of and has, before most', () => {
+    const hurtList = list.map((p, i) => (i === 1 || i === 2 ? { ...p, health: 4 } : p));
+    const ids = (o: Parameters<typeof selectScanned>[2]): string[] => picked(hurtList, info, o).map((p) => p.id);
+    expect(ids({ hurt: true })).toEqual(['b', 'c']);
+    expect(ids({ hurt: true, of: ['frame'] })).toEqual(['b']);
+    expect(ids({ hurt: true, near: { x: 1, y: 0 }, most: 1 })).toEqual(['c']);
+    expect(readScanOptions({ hurt: true })).toEqual({ hurt: true });
+    expect(readScanOptions({ hurt: false })).toEqual({});
+    expect(readScanOptions({ hurt: 1 })).toMatch(/hurt must be true or false/);
+  });
+
   it('most keeps the nearest (ties in blueprint order), returned in blueprint order', () => {
     const ids = (most: number): string[] => picked(list, info, { near: { x: 1, y: 0 }, most }).map((p) => p.id);
     // c and d are both at the point: c comes first in the blueprint.

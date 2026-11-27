@@ -56,41 +56,91 @@ function setup() {
 
 /** The lowest height its core may be asked for: `floor` plus how far its lowest part hangs below its core. */
 function lowestOk() {
+  if (state.lowAt === frame) return state.low;
   let low = self.pos.y;
   for (const p of parts) if (p.pos.y < low) low = p.pos.y;
-  return floor + (self.pos.y - low);
+  state.lowAt = frame;
+  state.low = floor + (self.pos.y - low);
+  return state.low;
 }
 
 /** One of its own propellers (a copy held in the bay may have its own, asleep). */
 const own = (p) => p.type === 'propeller' && (p.tags.includes('lprop') || p.tags.includes('rprop'));
 
+/**
+ * What it reads off its own parts' kinds and tags, worked out again only when its parts change (a part keeps its
+ * object while it stays on, so the same objects in the same order are the same parts): where its own propellers
+ * are in the list and which of them are rprop, and its guns with the rotator each turns on.
+ */
+function kept() {
+  const had = state.kept;
+  if (had !== undefined && had.at === frame) return had;
+  if (had !== undefined && had.parts.length === parts.length) {
+    let same = true;
+    for (let i = 0; i < parts.length; i++) {
+      if (had.parts[i] !== parts[i]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) {
+      had.at = frame;
+      return had;
+    }
+  }
+  const ownAt = [];
+  const rprop = [];
+  const guns = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (own(p)) {
+      ownAt.push(i);
+      rprop.push(p.tags.includes('rprop'));
+    }
+    if (p.type !== 'gun' && p.type !== 'laser') continue;
+    const tag = p.tags.find((t) => t.endsWith('.gun') || t.endsWith('.laser'));
+    guns.push({ p, rot: tag ? tag.slice(0, tag.lastIndexOf('.')) + '.rot' : undefined });
+  }
+  state.kept = { parts, own: ownAt, rprop, guns, at: frame };
+  return state.kept;
+}
+
 /** The drone as a body that turns: moment of inertia and propeller lever arms, from every part still attached. */
 function body() {
   const c = Math.cos(self.angle);
   const s = Math.sin(self.angle);
-  const along = (p) => (p.pos.x - self.pos.x) * c + (p.pos.y - self.pos.y) * s;
-  const across = (p) => -(p.pos.x - self.pos.x) * s + (p.pos.y - self.pos.y) * c;
+  // Each part along and across the robot, read once (not once per loop below).
+  const n = parts.length;
+  const us = [];
+  const vs = [];
   let mass = 0;
   let mu = 0;
   let mv = 0;
-  for (const p of parts) {
+  for (let i = 0; i < n; i++) {
+    const p = parts[i];
+    const dx = p.pos.x - self.pos.x;
+    const dy = p.pos.y - self.pos.y;
+    const u = dx * c + dy * s;
+    const v = -dx * s + dy * c;
+    us[i] = u;
+    vs[i] = v;
     mass += p.mass;
-    mu += p.mass * along(p);
-    mv += p.mass * across(p);
+    mu += p.mass * u;
+    mv += p.mass * v;
   }
   const cu = mass > 0 ? mu / mass : 0;
   const cv = mass > 0 ? mv / mass : 0;
   let inertia = 0;
-  for (const p of parts) inertia += p.mass * ((along(p) - cu) ** 2 + (across(p) - cv) ** 2 + 1 / 6);
+  for (let i = 0; i < n; i++) inertia += parts[i].mass * ((us[i] - cu) ** 2 + (vs[i] - cv) ** 2 + 1 / 6);
   let sum = 0; // equal throttle on every propeller turns it by lift * throttle * sum
   let split = 0; // rprop minus lprop: a throttle difference d turns it by lift * d * split
   let right = 0; // lever arms of the propellers right of the center of mass: all at full is the hardest ccw turn
   let left = 0;
-  for (const p of parts) {
-    if (!own(p)) continue;
-    const u = along(p) - cu;
+  const k = kept();
+  for (let j = 0; j < k.own.length; j++) {
+    const u = us[k.own[j]] - cu;
     sum += u;
-    split += p.tags.includes('rprop') ? u : -u;
+    split += k.rprop[j] ? u : -u;
     if (u > 0) right += u;
     else left -= u;
   }
@@ -101,7 +151,7 @@ function body() {
 function fly(vx, height, vy) {
   const g = 9.81;
   const m = self.mass + (state.load || 0); // what it hangs on the rope counts as weight
-  const props = parts.filter(own).length;
+  const props = kept().own.length;
   const up = props * lift * Math.max(0.3, Math.cos(self.angle));
   const rise = Math.max(0.5, up / m - g);
   let climbing = vy;

@@ -87,27 +87,37 @@ function setup() {
 function body() {
   const c = Math.cos(self.angle);
   const s = Math.sin(self.angle);
-  const along = (p) => (p.pos.x - self.pos.x) * c + (p.pos.y - self.pos.y) * s;
-  const across = (p) => -(p.pos.x - self.pos.x) * s + (p.pos.y - self.pos.y) * c;
+  // Each part along and across the robot, read once (not once per loop below).
+  const n = parts.length;
+  const us = [];
+  const vs = [];
   let mass = 0;
   let mu = 0;
   let mv = 0;
-  for (const p of parts) {
+  for (let i = 0; i < n; i++) {
+    const p = parts[i];
+    const dx = p.pos.x - self.pos.x;
+    const dy = p.pos.y - self.pos.y;
+    const u = dx * c + dy * s;
+    const v = -dx * s + dy * c;
+    us[i] = u;
+    vs[i] = v;
     mass += p.mass;
-    mu += p.mass * along(p);
-    mv += p.mass * across(p);
+    mu += p.mass * u;
+    mv += p.mass * v;
   }
   const cu = mass > 0 ? mu / mass : 0;
   const cv = mass > 0 ? mv / mass : 0;
   let inertia = 0;
-  for (const p of parts) inertia += p.mass * ((along(p) - cu) ** 2 + (across(p) - cv) ** 2 + 1 / 6);
+  for (let i = 0; i < n; i++) inertia += parts[i].mass * ((us[i] - cu) ** 2 + (vs[i] - cv) ** 2 + 1 / 6);
   let sum = 0; // equal throttle on every propeller turns it by lift * throttle * sum
   let split = 0; // rprop minus lprop: a throttle difference d turns it by lift * d * split
   let right = 0; // lever arms of the propellers right of the center of mass
   let left = 0;
-  for (const p of parts) {
+  for (let i = 0; i < n; i++) {
+    const p = parts[i];
     if (p.type !== 'propeller') continue;
-    const u = along(p) - cu;
+    const u = us[i] - cu;
     sum += u;
     split += p.tags.includes('rprop') ? u : -u;
     if (u > 0) right += u;
@@ -191,31 +201,62 @@ function extremes(t) {
 function bestPart(target, from, floorY) {
   const list = target.parts > huge ? scan(target.id, { near: from, most }) : scanned(target.id);
   if (!list || list.length === 0) return undefined;
-  const shells = (p) => Math.ceil(p.health / (damage * (SHELL[p.type] ?? 1)));
-  const order = list.map((p) => ({ p, bound: (WORTH[p.type] ?? 1) / shells(p) }));
-  order.sort((a, b) => b.bound - a.bound);
+  // Each part's place from here and the shells it takes, worked out once, not once per part it may be in front of.
+  const n = list.length;
+  const xs = [];
+  const ys = [];
+  const cs = [];
+  const bs = [];
+  for (let i = 0; i < n; i++) {
+    const p = list[i];
+    xs[i] = p.pos.x - from.x;
+    ys[i] = p.pos.y - from.y;
+    cs[i] = Math.ceil(p.health / (damage * (SHELL[p.type] ?? 1)));
+    bs[i] = (WORTH[p.type] ?? 1) / cs[i];
+  }
   let best;
-  for (const { p, bound } of order) {
-    if (best && bound <= best.score) break;
-    if (p.pos.y < floorY) continue; // too low for the gun to get a line to
-    const worth = WORTH[p.type] ?? 1;
-    const rx = p.pos.x - from.x;
-    const ry = p.pos.y - from.y;
-    const d = Math.hypot(rx, ry);
-    if (d < 0.1) continue;
-    const ux = rx / d;
-    const uy = ry / d;
-    let cost = shells(p);
-    for (const q of list) {
-      if (q === p) continue;
-      const qx = q.pos.x - from.x;
-      const qy = q.pos.y - from.y;
-      const along = qx * ux + qy * uy;
-      if (along <= 0 || along >= d - 0.3) continue;
-      if (Math.abs(qx * uy - qy * ux) < 0.6) cost += shells(q);
+  // Best first in the order a stable sort by bound gives (equal bounds in list order), one bound at a time: there are
+  // few different ones, and a pass over them costs less than a sort's calls to compare.
+  let top = Infinity;
+  let first = true;
+  walk: for (;;) {
+    let bound = -Infinity;
+    for (let j = 0; j < n; j++) {
+      const b = bs[j];
+      if ((first || b < top) && b > bound) bound = b;
     }
-    const score = worth / cost;
-    if (!best || score > best.score) best = { p, score };
+    if (bound === -Infinity) break;
+    first = false;
+    top = bound;
+    for (let i = 0; i < n; i++) {
+      if (bs[i] !== bound) continue;
+      if (best && bound <= best.score) break walk;
+      const p = list[i];
+      if (p.pos.y < floorY) continue; // too low for the gun to get a line to
+      const worth = WORTH[p.type] ?? 1;
+      const rx = xs[i];
+      const ry = ys[i];
+      const d = Math.hypot(rx, ry);
+      if (d < 0.1) continue;
+      const ux = rx / d;
+      const uy = ry / d;
+      const end = d - 0.3;
+      let cost = cs[i];
+      for (let j = 0; j < n; j++) {
+        if (j === i) continue;
+        const qx = xs[j];
+        const qy = ys[j];
+        const along = qx * ux + qy * uy;
+        if (along <= 0 || along >= end) continue;
+        if (Math.abs(qx * uy - qy * ux) < 0.6) {
+          cost += cs[j];
+          // More in front only costs more: once it cannot beat the best, the rest need not be counted.
+          if (best && worth / cost <= best.score) break;
+        }
+      }
+      const score = worth / cost;
+      if (!best || score > best.score) best = { p, score };
+    }
   }
   return best && best.p;
 }

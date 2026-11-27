@@ -122,9 +122,17 @@ const cellOf = (id) => {
 };
 const key = (x, y) => x * 4096 + y;
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-// A plain tag from `lost()`'s tags (`g3.lp` as well as `lp`).
-const hasTag = (tags, t) => tags.some((q) => q === t || q.endsWith('.' + t));
-const sideOf = (tags) => (hasTag(tags, 'lp') ? 'lp' : hasTag(tags, 'rp') ? 'rp' : '');
+// A plain tag from `lost()`'s tags (`g3.lp` as well as `lp`). One pass with no closure: it runs for every propeller on
+// every look of 31 robots, and in sort comparators.
+const sideOf = (tags) => {
+  let rp = false;
+  for (let i = 0; i < tags.length; i++) {
+    const q = tags[i];
+    if (q === 'lp' || q.endsWith('.lp')) return 'lp';
+    if (!rp && (q === 'rp' || q.endsWith('.rp'))) rp = true;
+  }
+  return rp ? 'rp' : '';
+};
 const podOf = (tags) => {
   for (const t of tags) {
     const m = t.match(/(?:^|\.)jam(\d+)$/);
@@ -208,8 +216,8 @@ function wayTo(target, gone) {
   for (let d = 1; d <= wayMax && queue.length > 0; d++) {
     const next = [];
     for (const p of queue) {
-      for (const [dx, dy] of SIDES) {
-        const k = key(p.x + dx, p.y + dy);
+      for (let s = 0; s < 4; s++) {
+        const k = key(p.x + SIDES[s][0], p.y + SIDES[s][1]);
         if (seen.has(k)) continue;
         seen.add(k);
         const q = gone.get(k);
@@ -233,15 +241,39 @@ function wants(gone, now) {
     open.add(p.id);
     list.push({ id: p.id, cost: p.create, why, hard, keep, type: p.type });
   };
-  const all = [...gone.values()].filter((q) => !state.sold[q.id]);
-  const reach = all.filter((q) => q.touching);
+  // Every lost part not sold, and those it can reach, sorted out by type in one pass (each list in lost() order).
+  const sold = state.sold;
+  const reach = [];
+  const reactors = [];
+  const cover = [];
+  const jammers = [];
+  const propellers = [];
+  const radars = [];
+  const rotators = [];
+  const lasers = [];
+  for (const q of gone.values()) {
+    if (sold[q.id]) continue;
+    const type = q.type;
+    if (type === 'smallreactor') reactors.push(q);
+    else if (type === 'radar') radars.push(q);
+    else if (type === 'rotator') rotators.push(q);
+    else if (type === 'laser') lasers.push(q);
+    if (!q.touching) continue;
+    reach.push(q);
+    if (type === 'jammer') jammers.push(q);
+    else if (type === 'propeller') propellers.push(q);
+    if (state.inCover.has(q.id)) cover.push(q);
+  }
   const calm = time - state.hitAt > quiet;
   if (state.king) {
-    for (const p of all.filter((q) => q.type === 'smallreactor')) add(wayTo(p, gone), 'power', true, 0);
-    for (const p of reach.filter((q) => state.inCover.has(q.id))) add(p, 'cover', true, 0);
-    // Pods: from all it holds while it has few left (its bubble is what hides it), else over its reserve.
+    for (const p of reactors) add(wayTo(p, gone), 'power', true, 0);
+    for (const p of cover) add(p, 'cover', true, 0);
+    // Pods: from all it holds while it has few left (its bubble is what hides it), else over its reserve. Each pod's
+    // number is read once, not in every comparison.
     const podKeep = now.pods < podsLow ? 0 : reserve;
-    const pods = reach.filter((q) => q.type === 'jammer').sort((a, b) => (state.ties[b.id] ? 1 : 0) - (state.ties[a.id] ? 1 : 0) || podOf(a.tags) - podOf(b.tags));
+    const podNo = new Map();
+    for (const q of jammers) podNo.set(q, podOf(q.tags));
+    const pods = jammers.sort((a, b) => (state.ties[b.id] ? 1 : 0) - (state.ties[a.id] ? 1 : 0) || podNo.get(a) - podNo.get(b));
     for (const p of pods) add(p, 'pod', true, podKeep);
     // Lift: short of `kingLift` times its weight, or a side under `kingSide` of what it had (one side's lift alone
     // rolls it over: stripped of its left propellers by hand it had 1.9 times its weight and fell), the weaker first.
@@ -249,20 +281,20 @@ function wants(gone, now) {
     const rpShare = now.rp / Math.max(1, state.had.rp);
     const short = now.lift < kingLift * now.weight || Math.min(lpShare, rpShare) < kingSide;
     const weak = lpShare <= rpShare ? 'lp' : 'rp';
-    const props = reach.filter((q) => q.type === 'propeller' && (short || calm)).sort((a, b) => (sideOf(a.tags) === weak ? 0 : 1) - (sideOf(b.tags) === weak ? 0 : 1));
+    const props = short || calm ? propellers.sort((a, b) => (sideOf(a.tags) === weak ? 0 : 1) - (sideOf(b.tags) === weak ? 0 : 1)) : [];
     for (const p of props) add(p, 'lift', short, reserve);
     if (calm) for (const p of reach) if (p.type !== 'propeller' || now.lift < kingSell * now.weight) add(p, p.type, false, reserve);
     return list;
   }
   // A gunship: lift first, the weaker side first.
   const weak = now.lp / Math.max(1, state.had.lp) <= now.rp / Math.max(1, state.had.rp) ? 'lp' : 'rp';
-  const props = reach.filter((q) => q.type === 'propeller').sort((a, b) => (sideOf(a.tags) === weak ? 0 : 1) - (sideOf(b.tags) === weak ? 0 : 1));
+  const props = propellers.sort((a, b) => (sideOf(a.tags) === weak ? 0 : 1) - (sideOf(b.tags) === weak ? 0 : 1));
   for (const p of props) add(p, 'lift', true, 0);
-  for (const p of all.filter((q) => q.type === 'radar')) add(wayTo(p, gone), 'eyes', now.radar === 0, 0);
+  for (const p of radars) add(wayTo(p, gone), 'eyes', now.radar === 0, 0);
   const bare = now.lasers === 0;
   if (calm || bare) {
-    for (const p of all.filter((q) => q.type === 'rotator')) add(wayTo(p, gone), 'turret', bare, 0);
-    for (const p of all.filter((q) => q.type === 'laser')) add(wayTo(p, gone), 'turret', bare, 0);
+    for (const p of rotators) add(wayTo(p, gone), 'turret', bare, 0);
+    for (const p of lasers) add(wayTo(p, gone), 'turret', bare, 0);
   }
   if (calm) for (const p of reach) if (p.type !== 'densebattery' && p.type !== 'decoupler') add(p, p.type, false, float);
   return list;
@@ -274,7 +306,7 @@ function offers(why, live, now, busy, wanted, gap) {
   // Never what a lost part it wants would hang on (the welder refuses a part that touches only one being sold).
   const holds = (id) => {
     const c = cellOf(id);
-    for (const [dx, dy] of SIDES) if (wanted.has(key(c.x + dx, c.y + dy))) return true;
+    for (let s = 0; s < 4; s++) if (wanted.has(key(c.x + SIDES[s][0], c.y + SIDES[s][1]))) return true;
     return false;
   };
   const ok = (id) => live.has(id) && !busy.has(id) && !state.sold[id] && !state.fresh[id] && time - (state.held[id] ?? -1000) >= heldFor && id !== state.coreId && !state.inCover.has(id) && !state.mounts.has(id) && !holds(id);
@@ -354,19 +386,24 @@ function medic() {
 function think() {
   const live = new Set();
   const now = { lift: 0, lp: 0, rp: 0, weight: self.mass * 9.81, dense: 0, reactors: 0, radar: 0, lasers: 0, pods: 0 };
-  for (const p of parts) {
-    live.add(p.id);
+  const selling = state.sold;
+  const ps = parts;
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i];
+    const id = p.id;
+    live.add(id);
     // What it is selling counts as gone already, for lift and the battery floors.
-    if (state.sold[p.id]) continue;
-    if (p.type === 'propeller') {
+    if (selling[id]) continue;
+    const type = p.type;
+    if (type === 'propeller') {
       now.lift += LIFT;
       const side = sideOf(p.tags);
       if (side !== '') now[side]++;
-    } else if (p.type === 'densebattery') now.dense++;
-    else if (p.type === 'smallreactor') now.reactors++;
-    else if (p.type === 'radar') now.radar++;
-    else if (p.type === 'laser') now.lasers++;
-    else if (p.type === 'jammer') now.pods++;
+    } else if (type === 'densebattery') now.dense++;
+    else if (type === 'smallreactor') now.reactors++;
+    else if (type === 'radar') now.radar++;
+    else if (type === 'laser') now.lasers++;
+    else if (type === 'jammer') now.pods++;
   }
   // What went since the last look that it did not sell, nor burnt out (a pod): fire.
   if (state.live) {
@@ -388,7 +425,8 @@ function think() {
   // a lost part it wants.
   for (const p of lost() ?? []) gone.set(key(p.x, p.y), p);
   const work = jobs();
-  const busy = new Set(work.jobs.map((j) => j.part));
+  const busy = new Set();
+  for (const j of work.jobs) busy.add(j.part);
   // What the sales under way will bring: not money yet, but taken off what it still sells for.
   let due = 0;
   for (const id of Object.keys(state.due)) {
@@ -446,7 +484,8 @@ function think() {
   if (mendNow) state.mendAt = time;
   const fresh = Object.keys(state.fresh).slice(0, 40);
   const kit = (mendNow ? own() : own({ of: fresh.concat(state.king ? [state.coreId].concat(state.cover) : ['propeller']) })) ?? [];
-  const alive = new Set(kit.map((q) => q.id));
+  const alive = new Set();
+  for (const q of kit) alive.add(q.id);
   if (state.king) {
     let hp = 0;
     for (const q of kit) if (q.id === state.coreId || state.inCover.has(q.id)) hp += q.health;

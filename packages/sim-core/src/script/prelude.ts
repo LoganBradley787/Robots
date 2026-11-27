@@ -5,10 +5,13 @@
  * handle to, so reassigning globals (`__tick = 5`, `JSON.stringify = ...`) can only break the script itself.
  * `Math.random` becomes a seeded sfc32 and cannot be redefined; `Date` is not created (no Date intrinsic).
  * `__seed`, `__params`, `__inspect`, `__arena`, and `__ground` are defined by the host just before this runs and are read once here.
- * `__lazyPoses` (QuickJS): parts' places and angles are read when a script reads them, not copied into every part each call.
+ * `__lazyPoses` (QuickJS): parts' places and angles, and their in and out values, are read when a script reads them, not
+ * copied into every part each call.
+ * `__binWrites` (QuickJS): `set()` calls go back as numbers (`out` on the entry object) and each target and channel as
+ * text once, not as JSON text every call (see `result`).
  */
 export const PRELUDE = String.raw`
-(function (seed, given, hostScan, hostSend, inspecting, arena, hostRepair, ground, lazyPoses) {
+(function (seed, given, hostScan, hostSend, inspecting, arena, hostRepair, ground, lazyPoses, binWrites) {
   delete globalThis.__scan;
   delete globalThis.__send;
   delete globalThis.__repair;
@@ -17,6 +20,20 @@ export const PRELUDE = String.raw`
   var newFunction = Function;
   var hasOwn = Object.prototype.hasOwnProperty;
   var writes = [];
+  // With binWrites: each target and channel pair set() was called with gets a number the first time (pairs), sent to the
+  // host once (newPairs); a call's writes are that number and the value, in order, in wbuf (wcount of them).
+  var pairs = Object.create(null);
+  var pairList = [];
+  var pairCount = 0;
+  // What JSON.stringify looks up a toJSON on: a script that puts one there gets the JSON result it always got (below).
+  var probeO = {};
+  var probeA = [];
+  var newPairs = [];
+  var wcount = 0;
+  var ABuf = ArrayBuffer;
+  var wout = binWrites ? new ABuf(64 * 8) : null;
+  var wbuf = binWrites ? new Float64Array(wout) : null;
+  var entry = null;
   var logs = [];
   var specs = {};
   var keyState = { down: [], pressed: [], released: [] };
@@ -166,7 +183,37 @@ export const PRELUDE = String.raw`
       nanWarned = true;
       return;
     }
-    if (writes.length < 1000) writes[writes.length] = [String(target), String(channel), value];
+    if (!binWrites) {
+      if (writes.length < 1000) writes[writes.length] = [String(target), String(channel), value];
+      return;
+    }
+    if (wcount >= 1000) return;
+    var t = String(target);
+    var c = String(channel);
+    var byT = pairs[t];
+    if (byT === undefined) {
+      byT = create(null);
+      pairs[t] = byT;
+    }
+    var at = byT[c];
+    if (at === undefined) {
+      at = pairCount++;
+      byT[c] = at;
+      newPairs[newPairs.length] = [t, c];
+      pairList[at] = [t, c];
+    }
+    if (2 * wcount + 2 > wbuf.length) {
+      var size = 2 * wbuf.length;
+      var bigger = new ABuf(size * 8);
+      var more = new F64(bigger);
+      for (var j = 0; j < 2 * wcount; j++) more[j] = wbuf[j];
+      wbuf = more;
+      wout = bigger;
+      entry.out = bigger;
+    }
+    wbuf[2 * wcount] = at;
+    wbuf[2 * wcount + 1] = value;
+    wcount++;
   };
   // The first part, in parts order, of that type or with that tag that has the value: looked up in the parts kept per
   // type and tag (below), not by walking every part. A part's in and out cannot be replaced, so reading them off the
@@ -273,10 +320,10 @@ export const PRELUDE = String.raw`
     widths = nw;
     for (var g = G - 1; g >= 0; g--) {
       copyWithin(objs, gaps[g][0], gaps[g][1]);
-      copyWithin(poses, gaps[g][0], gaps[g][1]);
+      if (poses !== null) copyWithin(poses, gaps[g][0], gaps[g][1]);
     }
     objs.length = oldN - gone;
-    poses.length = oldN - gone;
+    if (poses !== null) poses.length = oldN - gone;
     for (var c = 0; c < shapes.length; c++) {
       var sh = shapes[c];
       var srows = sh.rows;
@@ -298,8 +345,25 @@ export const PRELUDE = String.raw`
   function refillLists() {
     var n = rows.length;
     objs = parse(nulls);
-    poses = parse(nulls);
     widths = new Int32Array(n);
+    plainObjs = false;
+    if (lazyPoses) {
+      // Places and values are read when asked (readX, readV), so there are no pos list and no shapes to fill: only the
+      // part objects in order and where each row's numbers start.
+      shapes = [];
+      var at = BASE;
+      for (var i = 0; i < n; i++) {
+        var r = rows[i];
+        objs[i] = r.o;
+        r.at = at;
+        r.gen = gen;
+        var w = r.w;
+        widths[i] = w;
+        at += w;
+      }
+      return;
+    }
+    poses = parse(nulls);
     // Each shape in the rows gets its place in the list and its count.
     mark++;
     var kinds = 0;
@@ -321,7 +385,7 @@ export const PRELUDE = String.raw`
       poses[i] = r.pos;
       r.at = BASE + at;
       r.gen = gen;
-      var w = 3 + r.inN.length + r.outN.length;
+      var w = r.w;
       widths[i] = w;
       var s = r.shape;
       if (s !== null) {
@@ -337,7 +401,6 @@ export const PRELUDE = String.raw`
       }
       at += w;
     }
-    plainObjs = false;
   }
   // One shape per different list of names: its rows while the layout stands, and the refill of their values, made once
   // for each shape: the names are written into the code, so QuickJS sets each value by its name directly instead of
@@ -433,6 +496,13 @@ export const PRELUDE = String.raw`
     var list = parse(nullsFor(n));
     var k = 2;
     var v;
+    if (ok) {
+      // Every number finite (the usual case): straight into the literals, in the same order.
+      for (var i = 0; i < n; i++, k += 13) {
+        list[i] = { id: f[k], side: SIDES[f[k + 1]], core: f[k + 2] === 1, pos: { x: f[k + 3], y: f[k + 4] }, vel: { x: f[k + 5], y: f[k + 6] }, center: { x: f[k + 7], y: f[k + 8] }, mass: f[k + 9], parts: f[k + 10], distance: f[k + 11], by: copyOf(contactBy[f[k + 12]]) };
+      }
+      return list;
+    }
     for (var i = 0; i < n; i++) {
       v = f[k++]; var id = ok || v - v === 0 ? v : null;
       var side = SIDES[f[k++]];
@@ -496,21 +566,63 @@ export const PRELUDE = String.raw`
   function readX(r) { return r.oxAt === calls ? r.ox : r.gen !== gen ? r.sx : num(F[r.at]); }
   function readY(r) { return r.oyAt === calls ? r.oy : r.gen !== gen ? r.sy : num(F[r.at + 1]); }
   function readA(r) { return r.oaAt === calls ? r.oa : r.gen !== gen ? r.sa : num(F[r.at + 2]); }
+  // With lazyPoses a part's in and out values are read the same way (value j: its in values, then its out values, as in
+  // the numbers), with what a script wrote to one lasting until the next call (ov, ovAt), and a dropped row keeping what
+  // it read (sv). Copying them into every part each call was most of a QuickJS call on a big robot (a titan of 2950
+  // parts: 540 of 700 microseconds with nothing in tick()), and a script reads only a few of them.
+  function readV(r, j) {
+    var at = r.ovAt;
+    if (at !== null && at[j] === calls) return r.ov[j];
+    if (r.gen !== gen) return r.sv === null ? 0 : r.sv[j];
+    return num(F[r.at + 3 + j]);
+  }
+  function writeV(r, j, v) {
+    if (r.gen !== gen) {
+      if (r.sv === null) r.sv = parse(zerosFor(r.inN.length + r.outN.length));
+      r.sv[j] = v;
+      return;
+    }
+    if (r.ovAt === null) {
+      var n = r.inN.length + r.outN.length;
+      r.ov = parse(zerosFor(n));
+      r.ovAt = parse(nullsFor(n));
+    }
+    r.ov[j] = v;
+    r.ovAt[j] = calls;
+  }
+  /** '[0,0,...]' with n zeros. */
+  function zerosFor(n) {
+    return n === 0 ? '[]' : '[' + repeat('0,', n - 1) + '0]';
+  }
+  /** Turns each value of a part's in or out object into a getter and setter on its row, in place (the keys keep their order). */
+  function lazyValues(r, o, names, off) {
+    for (var j = 0; j < names.length; j++) defineProperty(o, names[j], valueProp(r, off + j));
+  }
+  function valueProp(r, j) {
+    return { get: function () { return readV(r, j); }, set: function (v) { writeV(r, j, v); }, enumerable: true, configurable: true };
+  }
   /** A row the layout drops keeps what it read on the last call it was current in. */
   function drop(r) {
     if (!lazyPoses || r.gen !== gen) return;
     r.sx = readX(r);
     r.sy = readY(r);
     r.sa = readA(r);
+    var n = r.inN.length + r.outN.length;
+    if (n > 0) {
+      var sv = parse(zerosFor(n));
+      for (var j = 0; j < n; j++) sv[j] = readV(r, j);
+      r.sv = sv;
+    }
     r.gen = -1;
   }
   function dropRows(from, to) {
     for (var j = from; j < to; j++) drop(rows[j]);
   }
   /** After parts only went (a patch that closes up in place): each row's numbers start where the shorter list puts them. */
-  function placeRows() {
-    var at = 0;
-    for (var i = 0; i < rows.length; i++) {
+  function placeRows(from) {
+    // Rows before the first gap are where they were (the lists were current, so every row was placed).
+    var at = from > 0 ? rows[from - 1].at - BASE + widths[from - 1] : 0;
+    for (var i = from; i < rows.length; i++) {
       var r = rows[i];
       r.at = BASE + at;
       r.gen = gen;
@@ -519,9 +631,15 @@ export const PRELUDE = String.raw`
   }
   /** One part from its layout entry: [id, type, tags, mass, in names, out names], then (M16) rot and on when it has them, and its center [x, y] when it is not 0, 0. */
   function makeRow(l) {
-    var inO = parse(zeros(l[4]));
-    var outO = parse(zeros(l[5]));
-    var r = { pos: null, type: l[1], tags: freeze(l[2]), inN: l[4], inO: inO, outN: l[5], outO: outO, o: null, shape: shapeOf(l[4], l[5]), at: 0, gen: -1, sx: 0, sy: 0, sa: 0, ox: 0, oxAt: -1, oy: 0, oyAt: -1, oa: 0, oaAt: -1 };
+    // Without lazyPoses, parse makes each with its keys in order, ready to be filled; with it, each key is a getter put
+    // on an empty object in that order (lazyValues), the same keys with the same attributes.
+    var inO = lazyPoses ? {} : parse(zeros(l[4]));
+    var outO = lazyPoses ? {} : parse(zeros(l[5]));
+    var r = { pos: null, type: l[1], tags: freeze(l[2]), inN: l[4], inO: inO, outN: l[5], outO: outO, o: null, shape: lazyPoses ? null : shapeOf(l[4], l[5]), at: 0, w: 3 + l[4].length + l[5].length, gen: -1, sx: 0, sy: 0, sa: 0, ox: 0, oxAt: -1, oy: 0, oyAt: -1, oa: 0, oaAt: -1, sv: null, ov: null, ovAt: null };
+    if (lazyPoses) {
+      if (l[4].length > 0) lazyValues(r, inO, l[4], 0);
+      if (l[5].length > 0) lazyValues(r, outO, l[5], l[4].length);
+    }
     var pos = !lazyPoses ? { x: 0, y: 0 } : {
       get x() { return readX(r); },
       set x(v) { if (r.gen !== gen) r.sx = v; else { r.ox = v; r.oxAt = calls; } },
@@ -545,20 +663,27 @@ export const PRELUDE = String.raw`
       o = sp === undefined
         ? { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, rot: l[6], on: l[7], center: mid }
         : { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, rot: l[6], on: l[7], center: mid, spec: sp };
-      defineProperty(o, 'rot', lock);
-      defineProperty(o, 'on', lock);
-      defineProperty(o, 'center', lock);
+      if (!lazyPoses) {
+        defineProperty(o, 'rot', lock);
+        defineProperty(o, 'on', lock);
+        defineProperty(o, 'center', lock);
+      }
     } else {
       o = sp === undefined
         ? { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO }
         : { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, spec: sp };
     }
     if (angle !== null) defineProperty(o, 'angle', angle);
-    if (sp !== undefined) defineProperty(o, 'spec', lock);
     // Only the numbers change from tick to tick: nothing can be replaced, added, or deleted, so the refill always
-    // reaches what the script sees and a script's own writes last one tick at most.
-    for (var j = 0; j < fixed.length; j++) defineProperty(o, fixed[j], lock);
-    seal(o);
+    // reaches what the script sees and a script's own writes last one tick at most. With lazyPoses every field is
+    // locked (angle is a getter there), which is what freeze does in one call: each data field read-only and every
+    // field fixed, the object closed. Without, angle stays writable for the refill.
+    if (lazyPoses) freeze(o);
+    else {
+      if (sp !== undefined) defineProperty(o, 'spec', lock);
+      for (var j = 0; j < fixed.length; j++) defineProperty(o, fixed[j], lock);
+      seal(o);
+    }
     seal(pos);
     seal(inO);
     seal(outO);
@@ -625,8 +750,11 @@ export const PRELUDE = String.raw`
       nulls = nullsFor(n);
       // Kept rows stay current (gen unchanged), at the places the shorter list gives them; without the lists they wait
       // for the refill, as every row does after the other kinds of change.
-      if (objs !== null) placeRows();
-      else gen++;
+      if (objs !== null) {
+        var first = rows.length;
+        for (var i = 0; i < ops.length; i++) if (ops[i][0] < first) first = ops[i][0];
+        placeRows(first);
+      } else gen++;
       return;
     }
     objs = null;
@@ -666,6 +794,11 @@ export const PRELUDE = String.raw`
     rows = next;
     nulls = text;
   }
+  var noKeys = { down: [], pressed: [], released: [] };
+  var lastExtras = '';
+  var lastE = null;
+  // The extras text of the last call: with binWrites the host sends none (undefined) when it is the same again.
+  var lastText = '';
   function load(buf, extras, cbuf) {
     var f = new F64(buf);
     F = f;
@@ -708,20 +841,19 @@ export const PRELUDE = String.raw`
           k += W[i];
         }
       }
+      // Every part's values, a shape at a time (with lazyPoses there are no shapes: they are read when a script reads them, readV).
       for (var g = 0; g < shapes.length; g++) {
         var s = shapes[g];
         s.fill(s.rows, s.at, s.n, f, base);
       }
-    } else {
+    } else if (!lazyPoses) {
+      // With lazyPoses there is nothing to write: a part's numbers are read when the script reads them, as null when not finite.
       for (var i = 0; i < rows.length; i++) {
         var r = rows[i];
-        if (lazyPoses) k += 3;
-        else {
-          var pos = r.pos;
-          v = f[k++]; pos.x = v - v === 0 ? v : null;
-          v = f[k++]; pos.y = v - v === 0 ? v : null;
-          v = f[k++]; r.o.angle = v - v === 0 ? v : null;
-        }
+        var pos = r.pos;
+        v = f[k++]; pos.x = v - v === 0 ? v : null;
+        v = f[k++]; pos.y = v - v === 0 ? v : null;
+        v = f[k++]; r.o.angle = v - v === 0 ? v : null;
         var names = r.inN;
         var target = r.inO;
         for (var j = 0; j < names.length; j++) { v = f[k++]; target[names[j]] = v - v === 0 ? v : null; }
@@ -731,7 +863,18 @@ export const PRELUDE = String.raw`
       }
     }
     globalThis.parts = list;
-    var e = extras === '' ? null : parse(extras);
+    // The same text as the last call's (keys and sight lists unchanged, no messages): what it gave then, with a new
+    // empty inbox. Only the inbox reaches the script; the keys and the sight lists are copied before it sees them.
+    if (extras === undefined) extras = lastText;
+    else lastText = extras;
+    var e;
+    if (extras === '') e = null;
+    else if (extras === lastExtras) e = lastE;
+    else {
+      e = parse(extras);
+      lastExtras = e[2].length === 0 ? extras : '';
+      lastE = e;
+    }
     contactNums = cbuf === undefined ? null : cbuf;
     contactBy = e === null ? null : e[1];
     contactMade = false;
@@ -739,11 +882,11 @@ export const PRELUDE = String.raw`
     var d = describe(globalThis, 'contacts');
     if (!d || d.get !== contactsNow) globalThis.contacts = makeContacts();
     if (e === null) {
-      keyState = { down: [], pressed: [], released: [] };
+      keyState = noKeys;
       globalThis.inbox = [];
     } else {
       keyState = e[0];
-      globalThis.inbox = e[2];
+      globalThis.inbox = e === lastE && lastExtras !== '' ? [] : e[2];
     }
     scans = 0;
     sends = 0;
@@ -751,17 +894,41 @@ export const PRELUDE = String.raw`
     nanWarned = false;
     sleepWarned = false;
     sleepFor = 0;
-    marks = [];
-    writes = [];
-    logs = [];
-    asked = [];
+    // The tick's lists of marks, logs and keys asked about: internal (only their contents go back), so emptied, not made again.
+    marks.length = 0;
+    if (!binWrites) writes = [];
+    wcount = 0;
+    logs.length = 0;
+    asked.length = 0;
     // Tests only (the parity test compiles with inspect on): what the script sees, before it runs.
     if (inspecting) seen = stringify({ frame: globalThis.frame, dt: globalThis.dt, time: globalThis.time, self: globalThis.self, parts: globalThis.parts, keys: keyState, contacts: globalThis.contacts, inbox: globalThis.inbox });
   }
   function result() {
     return stringify({ writes: writes, logs: logs, marks: marks, keys: asked, sleep: sleepFor });
   }
-  return {
+  // With binWrites a call hands back a number, so the host reads no text the usual time: the count of its writes when
+  // they are all on pairs the host has and there is nothing else to say, else -1 with JSON in the entry's text: the
+  // count, the pairs numbered since the last JSON, logs, marks, keys and sleep.
+  function resultCode() {
+    // A toJSON a script put on objects or arrays changes the JSON result (and so breaks it, as it always did): that
+    // result, as it was, with the writes made from the numbers. The pairs not sent yet go with a later result.
+    if ('toJSON' in probeO || 'toJSON' in probeA) {
+      writes = [];
+      for (var i = 0; i < wcount; i++) {
+        var pr = pairList[wbuf[2 * i]];
+        writes[i] = [pr[0], pr[1], wbuf[2 * i + 1]];
+      }
+      entry.text = result();
+      return -1;
+    }
+    if (newPairs.length === 0 && logs.length === 0 && marks.length === 0 && asked.length === 0 && sleepFor === 0) return wcount;
+    entry.text = stringify({ n: wcount, pairs: newPairs, logs: logs, marks: marks, keys: asked, sleep: sleepFor });
+    newPairs = [];
+    return -1;
+  }
+  entry = {
+    out: wout,
+    text: '',
     layout: function (json) { setLayout(json); return ''; },
     // Parts made from here on take their spec from this table; parts already made keep the one they have.
     partSpecs: function (json) { specTable = parse(json); specReady = create(null); return ''; },
@@ -770,12 +937,12 @@ export const PRELUDE = String.raw`
       load(buf, extras, cbuf);
       globalThis.state = {};
       if (typeof globalThis.setup === 'function') globalThis.setup();
-      return result();
+      return binWrites ? resultCode() : result();
     },
     tick: function (buf, extras, cbuf) {
       load(buf, extras, cbuf);
       if (typeof globalThis.tick === 'function') globalThis.tick();
-      return result();
+      return binWrites ? resultCode() : result();
     },
     specs: function () { return stringify(specs); },
     // Host only (the parity test): what the script saw on its last call, taken before it ran, as one JSON text in
@@ -783,5 +950,6 @@ export const PRELUDE = String.raw`
     inspect: function () { return seen; },
     hasTick: function () { return typeof globalThis.tick === 'function' ? 'true' : 'false'; }
   };
-})(__seed, __params, typeof __scan === 'function' ? __scan : null, typeof __send === 'function' ? __send : null, __inspect === true, typeof __arena === 'object' ? __arena : null, typeof __repair === 'function' ? __repair : null, typeof __ground === 'object' ? __ground : null, typeof __lazyPoses === 'boolean' && __lazyPoses)
+  return entry;
+})(__seed, __params, typeof __scan === 'function' ? __scan : null, typeof __send === 'function' ? __send : null, __inspect === true, typeof __arena === 'object' ? __arena : null, typeof __repair === 'function' ? __repair : null, typeof __ground === 'object' ? __ground : null, typeof __lazyPoses === 'boolean' && __lazyPoses, typeof __binWrites === 'boolean' && __binWrites)
 `;

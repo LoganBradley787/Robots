@@ -103,7 +103,7 @@ const RIDER = /^(d|u|f)\d+$/;
 const GRIP = /^(g|ug|fg)(\d+)$/;
 
 // Worked out once at setup, from the robot as it was built.
-let BP = new Map(); // every part it had: id to { id, type, x, y, tags }
+let BP = new Map(); // every part it had: id to { id, type, x, y, tags, rider } (`rider`: a tag of what leaves the base)
 let KEEP = null; // the keep's box: { x0, x1, y1 }
 let BAYS = []; // its bays
 let POWER = []; // small reactors, the furthest from the core first
@@ -145,7 +145,7 @@ function setup() {
   let y1 = -Infinity;
   for (const p of all) {
     const q = cellOf(p.id);
-    BP.set(p.id, { id: p.id, type: p.type, x: q.x, y: q.y, tags: p.tags });
+    BP.set(p.id, { id: p.id, type: p.type, x: q.x, y: q.y, tags: p.tags, rider: p.tags.some((t) => RIDER.test(t)) });
     if (p.tags.includes('keep')) {
       x0 = Math.min(x0, q.x);
       x1 = Math.max(x1, q.x);
@@ -252,13 +252,15 @@ function wants(rim, live, energy) {
  */
 function offers(short, level, busy, live, energy, most) {
   const out = [];
+  const offered = new Set(); // the ids in `out`
   let got = 0;
   // Never a part with a job on it, nor one it made lately or has not healed yet: sold at 1 percent it gives back half of
   // what it cost, and the sale of what it just made for what it wants next is a loop.
   const ok = (id) =>
-    live.has(id) && !busy.has(id) && !state.sold[id] && !state.fresh[id] && !(time - (state.madeAt[id] ?? -1000) < newFor) && !(time - (state.held[id] ?? -1000) < heldFor) && !out.some((s) => s.id === id);
+    live.has(id) && !busy.has(id) && !state.sold[id] && !state.fresh[id] && !(time - (state.madeAt[id] ?? -1000) < newFor) && !(time - (state.held[id] ?? -1000) < heldFor) && !offered.has(id);
   const take = (id, gives) => {
     out.push({ id, gives });
+    offered.add(id);
     got += gives;
   };
   const enough = () => out.length >= most;
@@ -436,9 +438,9 @@ function think() {
   const listed = new Set();
   let hurt = 0;
   for (const q of round) {
-    const c = cellOf(q.id);
     const b = BP.get(q.id);
-    if (b && b.tags.some((t) => RIDER.test(t))) continue;
+    if (b && b.rider) continue;
+    const c = b ?? cellOf(q.id); // its cell: a record's x and y are its cell's
     const keep = inKeep(c.x, c.y);
     if (!keep && !(inLink(c.x) && c.y <= state.c.y + 2)) continue;
     // Under a beam: a plate of the keep that has lost health look after look for `burnFor` s (a dart's blast takes some

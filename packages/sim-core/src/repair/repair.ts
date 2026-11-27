@@ -140,9 +140,45 @@ function cellsOfRobot(robot: Robot): Map<number, { part: PartInstance; faces: re
   return at;
 }
 
-function placedCells(registry: PartRegistry, placed: PlacedPart): { x: number; y: number; faces: readonly Face[] }[] {
+/**
+ * A placed part's cells and costs, kept with what they are made from: a titan's `lost()` asks for hundreds of them a
+ * look, and they never change while the placed part does not. Callers only read the cells. Derived, never hashed.
+ */
+interface PlacedKept {
+  registry: PartRegistry;
+  part: string;
+  x: number;
+  y: number;
+  rot: number;
+  size: PlacedPart['size'];
+  cells: { x: number; y: number; faces: readonly Face[] }[];
+  costs?: { juice: number; create: number; heal: number; seconds: number };
+}
+const placedKept = new WeakMap<PlacedPart, PlacedKept>();
+
+function keptPlaced(registry: PartRegistry, placed: PlacedPart): PlacedKept {
+  const had = placedKept.get(placed);
+  if (had && had.registry === registry && had.part === placed.part && had.x === placed.x && had.y === placed.y && had.rot === placed.rot && had.size === placed.size) return had;
   const def = registry.get(placed.part);
-  return cellsOf({ id: placed.id, def, x: placed.x, y: placed.y, rot: placed.rot, footprint: footprintOf(def, placed.size) });
+  const cells = cellsOf({ id: placed.id, def, x: placed.x, y: placed.y, rot: placed.rot, footprint: footprintOf(def, placed.size) });
+  const kept: PlacedKept = { registry, part: placed.part, x: placed.x, y: placed.y, rot: placed.rot, size: placed.size, cells };
+  placedKept.set(placed, kept);
+  return kept;
+}
+
+function placedCells(registry: PartRegistry, placed: PlacedPart): { x: number; y: number; faces: readonly Face[] }[] {
+  return keptPlaced(registry, placed).cells;
+}
+
+/** What a lost part is worth and would cost to make and to heal from its start, and the seconds to make it (`lost()`). */
+function placedCosts(registry: PartRegistry, placed: PlacedPart): { juice: number; create: number; heal: number; seconds: number } {
+  const kept = keptPlaced(registry, placed);
+  if (kept.costs) return kept.costs;
+  const def = registry.get(placed.part);
+  const cells = footprintOf(def, placed.size);
+  const juice = worth(def, cells);
+  kept.costs = { juice, create: createCost(juice), heal: healCost(juice, 1 - START_HEALTH), seconds: jobSeconds(def, cells) };
+  return kept.costs;
 }
 
 /** The live part a placed part would attach to, by the rule assembly goes by: two faces that meet. Undefined for none. */
@@ -768,6 +804,18 @@ interface WelderReach {
 function welderReach(robot: Robot, cut?: number): WelderReach {
   const graph = attachGraph(robot);
   const { live, index, root, next } = graph;
+  // Without `cut` the answer depends only on the graph and the parts being sold: kept for the next order of the look
+  // (a titan heals up to 16 parts a look, each asking it of 3000 parts). Callers only read it.
+  let key: string | undefined;
+  if (cut === undefined) {
+    key = '';
+    for (const job of robot.repair?.jobs ?? []) {
+      const i = job.kind === 'scrap' ? index.get(job.part) : undefined;
+      if (i !== undefined) key += `${i},`;
+    }
+    const had = reachKept.get(graph);
+    if (had && had.key === key) return had.w;
+  }
   const selling = new Uint8Array(live.length);
   for (const job of robot.repair?.jobs ?? []) {
     const i = job.kind === 'scrap' ? index.get(job.part) : undefined;
@@ -785,8 +833,13 @@ function welderReach(robot: Robot, cut?: number): WelderReach {
       if (selling[j] === 0) queue.push(j);
     }
   }
-  return { graph, reached, selling };
+  const w = { graph, reached, selling };
+  if (key !== undefined) reachKept.set(graph, { key, w });
+  return w;
 }
+
+/** `welderReach` of a graph with no extra cut, by the parts being sold then (their indices, in job order). Derived, never hashed. */
+const reachKept = new WeakMap<AttachGraph, { key: string; w: WelderReach }>();
 
 /** Most parts `spare` looks at in one call: each costs a walk over the whole robot. */
 const SPARE_MOST = 200;
@@ -851,18 +904,18 @@ function spareParts(robot: Robot, arg: unknown): string[] | string {
 function lostParts(host: RepairHost, robot: Robot, opts: unknown): LostPart[] | string {
   const o = (opts ?? {}) as { of?: unknown; touching?: unknown };
   if (typeof o !== 'object' || Object.keys(o).some((k) => k !== 'of' && k !== 'touching')) return "lost(): the options are 'of' and 'touching'";
-  const of = o.of === undefined ? undefined : Array.isArray(o.of) ? (o.of as unknown[]) : [o.of];
+  const of = o.of === undefined ? undefined : new Set(Array.isArray(o.of) ? (o.of as unknown[]) : [o.of]);
   const out: LostPart[] = [];
-  robot.blueprint.parts.forEach((placed, index) => {
-    if (!mayMake(robot, placed, index)) return;
-    if (of && !of.some((n) => n === placed.id || n === placed.part || placed.tags.includes(n as string))) return;
+  const placedParts = robot.blueprint.parts;
+  for (let index = 0; index < placedParts.length; index++) {
+    const placed = placedParts[index] as PlacedPart;
+    if (!mayMake(robot, placed, index)) continue;
+    if (of && !of.has(placed.id) && !of.has(placed.part) && !placed.tags.some((t) => of.has(t))) continue;
     const touching = homeOf(host.registry, robot, placed) !== undefined;
-    if (o.touching === true && !touching) return;
-    const def = host.registry.get(placed.part);
-    const cells = footprintOf(def, placed.size);
-    const juice = worth(def, cells);
-    out.push({ id: placed.id, type: placed.part, tags: placed.tags, x: placed.x, y: placed.y, rot: placed.rot, juice, create: createCost(juice), heal: healCost(juice, 1 - START_HEALTH), seconds: jobSeconds(def, cells), touching });
-  });
+    if (o.touching === true && !touching) continue;
+    const c = placedCosts(host.registry, placed);
+    out.push({ id: placed.id, type: placed.part, tags: placed.tags, x: placed.x, y: placed.y, rot: placed.rot, juice: c.juice, create: c.create, heal: c.heal, seconds: c.seconds, touching });
+  }
   return out;
 }
 

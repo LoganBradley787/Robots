@@ -374,6 +374,10 @@ function plan(name) {
   if (say > 0.5) log(name, 'x', self.pos.x.toFixed(0), 'y', self.pos.y.toFixed(0));
 }
 
+// Each booster's group by its tags (a part's tags are frozen and its own while it lives): 1 pa, 2 pb, 3 ra, 4 rb, 5 la,
+// 6 the other lift boosters.
+const BOOSTS = new WeakMap();
+
 // Guns: blast whatever enemy is on the sight, and note where the enemy's main robot was touched by one.
 function runGuns() {
   if (guns === null || gunParts !== parts.length) {
@@ -393,24 +397,34 @@ function runGuns() {
     const rots = [];
     const pushes = [];
     const lids = [];
-    for (const p of parts) {
-      if (p.type === 'gun') guns.push(p);
-      else if (p.type === 'laser') lasers.push(p);
-      else if (p.type === 'rotator') rots.push(p);
-      else if (p.type === 'piston') pushes.push(p);
-      else if (p.type === 'decoupler') lids.push(p);
-      else if (p.type === 'jammer') {
-        if (!(p.out.jamming > 0.5)) pods.push(p);
-      } else if (p.type === 'booster') {
+    // Over every part (3000), and again each time one is lost or made: boosters (1200 of them) come first, each one's
+    // group read off its tags once (a part's tags never change: see BOOSTS).
+    const ps = parts;
+    for (let i = 0; i < ps.length; i++) {
+      const p = ps[i];
+      const type = p.type;
+      if (type === 'booster') {
         const t = p.tags;
-        if (t.indexOf('pa') >= 0) pa++;
-        else if (t.indexOf('pb') >= 0) pb++;
-        else if (t.indexOf('ra') >= 0) endPlus += Math.abs((p.pos.x - self.pos.x) * ca + (p.pos.y - self.pos.y) * sa) * 400;
-        else if (t.indexOf('rb') >= 0) endMinus += Math.abs((p.pos.x - self.pos.x) * ca + (p.pos.y - self.pos.y) * sa) * 400;
+        let g = BOOSTS.get(t);
+        if (g === undefined) {
+          g = t.indexOf('pa') >= 0 ? 1 : t.indexOf('pb') >= 0 ? 2 : t.indexOf('ra') >= 0 ? 3 : t.indexOf('rb') >= 0 ? 4 : t.indexOf('la') >= 0 ? 5 : 6;
+          BOOSTS.set(t, g);
+        }
+        if (g === 1) pa++;
+        else if (g === 2) pb++;
+        else if (g === 3) endPlus += Math.abs((p.pos.x - self.pos.x) * ca + (p.pos.y - self.pos.y) * sa) * 400;
+        else if (g === 4) endMinus += Math.abs((p.pos.x - self.pos.x) * ca + (p.pos.y - self.pos.y) * sa) * 400;
         else {
           lifts++;
-          if (t.indexOf('la') >= 0) la++;
+          if (g === 5) la++;
         }
+      } else if (type === 'gun') guns.push(p);
+      else if (type === 'laser') lasers.push(p);
+      else if (type === 'rotator') rots.push(p);
+      else if (type === 'piston') pushes.push(p);
+      else if (type === 'decoupler') lids.push(p);
+      else if (type === 'jammer') {
+        if (!(p.out.jamming > 0.5)) pods.push(p);
       }
     }
     // Each laser with the rotator and the piston over it (the nearest of each).
@@ -449,21 +463,38 @@ function runGuns() {
   let lo = 1e9;
   let hi = -1e9;
   let ylo = 1e9;
-  for (const p of guns) {
-    let rel = p.out.aim - turn;
-    while (rel > Math.PI) rel -= 2 * Math.PI;
-    while (rel < -Math.PI) rel += 2 * Math.PI;
-    const face = Math.abs(rel) < Math.PI / 4 ? 0 : Math.abs(rel) > (3 * Math.PI) / 4 ? 2 : rel > 0 ? 1 : 3; // right, up, left, down
-    const side = p.out.sightSide;
-    if (side !== 1 && (side === 3 || (volley > 0.5 && lit[face]))) {
+  // Run every tick over every gun (a hundred and more): the constants are worked out once, and a gun's face only when
+  // the volley needs it (its sight decides first).
+  const PI = Math.PI;
+  const TAU = 2 * Math.PI;
+  const EIGHTH = Math.PI / 4;
+  const THREE = (3 * Math.PI) / 4;
+  const volleys = volley > 0.5;
+  // With every face lit, or none, a gun's own face does not matter.
+  const allLit = lit[0] && lit[1] && lit[2] && lit[3];
+  const anyLit = lit[0] || lit[1] || lit[2] || lit[3];
+  for (let i = 0; i < guns.length; i++) {
+    const p = guns[i];
+    const out = p.out;
+    const side = out.sightSide;
+    let fire = side === 3;
+    if (side !== 1 && side !== 3 && volleys && allLit) fire = true;
+    else if (side !== 1 && side !== 3 && volleys && anyLit) {
+      let rel = out.aim - turn;
+      while (rel > PI) rel -= TAU;
+      while (rel < -PI) rel += TAU;
+      const abs = Math.abs(rel);
+      fire = lit[abs < EIGHTH ? 0 : abs > THREE ? 2 : rel > 0 ? 1 : 3]; // right, up, left, down
+    }
+    if (fire) {
       if (!(p.in.fire > 0.5)) set(p.id, 'fire', 1);
     } else if (p.in.fire > 0.5) set(p.id, 'fire', 0);
     if (side === 3) {
-      const id = p.out.sightId;
+      const id = out.sightId;
       if (state.mainId >= 0 ? id === state.mainId : !state.light[id]) {
-        const d = p.out.sight;
-        const px = p.pos.x + Math.cos(p.out.aim) * d;
-        const py = p.pos.y + Math.sin(p.out.aim) * d;
+        const d = out.sight;
+        const px = p.pos.x + Math.cos(out.aim) * d;
+        const py = p.pos.y + Math.sin(out.aim) * d;
         if (px < lo) lo = px;
         if (px > hi) hi = px;
         if (py < ylo) ylo = py;
