@@ -18,8 +18,9 @@
 // 5. Bays: lost ones made again (`remake` 1), with a route of parts to reach one that hangs in the air, if that route is
 //    worth it, and only once it can pay for the bay whole (made and healed). A bay just made comes at 1 percent: it is
 //    held idle (`make` 0) from the tick it lands, healed to full, and only then let build (`bayHold`, Logan,
-//    2026-11-26: he would rather it start a moment later at full health). Standing bays are healed under `bayMend`
-//    while they hold a ghost (a bay is in use only while it builds, since 2026-11-26).
+//    2026-11-26: he would rather it start a moment later at full health). One bay a `bayGap` at most. Standing bays
+//    under `bayMend` are healed: one holding a ghost at once, one building held idle (`make` 0, `bayRest` at a time)
+//    until the busy second is over, healed, and let go on (a bay is in use only while it builds, since 2026-11-26).
 // 6. More lift, when it could do better.
 // 7. The eyes and the side boosters, and what the helm needs to hold its place.
 // Then mending (`care`, `rest`): what is hurt all over the hull and can be healed now, sold for within `careSell` juice a
@@ -80,6 +81,10 @@ const remake = param('remake', 1, { min: 0, max: 1 }); // 1: it makes lost bays 
 const bayHold = param('bayHold', 1, { min: 0, max: 1 }); // 1: a bay it made is held idle (`make` 0) until it is healed to `bayReady`
 const bayReady = param('bayReady', 0.98, { min: 0.01, max: 1 }); // share of health a held bay is healed to before it may build
 const bayWait = param('bayWait', 20, { min: 1, max: 600 }); // s at most a bay is held: then it builds whole or not
+// s between bays it orders: a whole bay costs about 100 juice, 33 dense batteries. Made as fast as it could pay, in the
+// left seat against its twin it was under `bayDense` (70 of its 209) by 100 s and made no bay after (2026-11-26).
+const bayGap = param('bayGap', 60, { min: 0, max: 600 });
+const bayRest = param('bayRest', 4, { min: 0, max: 20 }); // hurt bays (under `bayMend`) held idle at once to be healed while they build: 0 for none
 // A part in use cannot be healed, or for a second after (the busy rule, 2026-11-22). A bay is in use while it builds
 // (since 2026-11-26; until then always), so it is healed while it holds a ghost or is held idle. What it can mend it mends all over the hull
 // (`care`), and what is in use but has others doing its job it switches off for a little over a second, heals and
@@ -136,6 +141,7 @@ function setup() {
   state.coming = {}; // bay being made: { at, heal } (when it was ordered, what healing it to full will cost)
   state.hold = {}; // bay held idle to be healed: { at, heal } (since when, what healing it to full still costs)
   state.wake = 0; // frame of the next wake
+  state.bayAt = -1000; // when it last ordered a bay
 }
 
 /** Cells from the core toward the bow. */
@@ -512,7 +518,7 @@ function wants(gone, h, l) {
   const bays = gone.filter((p) => p.type === 'fabbay' && time - (state.heat[regionOf(colOf(p.type, p.x))] ?? -1000) > bayQuiet).sort((a, b) => fore(a.x) - fore(b.x));
   // Once it has sold a bay, the only money for one is the next bay: it sold 80s to pay 50s, six in a row, and walked its
   // bays down the hull.
-  for (const p of remake > 0 && h.dense.length > bayDense && !state.baySold ? bays : []) {
+  for (const p of remake > 0 && h.dense.length > bayDense && !state.baySold && time - state.bayAt >= bayGap ? bays : []) {
     // A bay being made is on its way: the next one is wanted (one at a time with the old one job, 2026-11-18).
     if (h.busy.has(p.id)) continue;
     const path = route(p, gone);
@@ -798,7 +804,15 @@ function think() {
   let bayList = null;
   if (bayMend > 0 && !wish.some((w) => w.why === 'keep') && h.dense.length > bayDense) {
     bayList = some ? [...byBay.values()] : null;
-    for (const p of bayList ?? []) if (p.health < bayMend * p.maxHealth && !h.busy.has(p.id) && !(p.busy > 0) && !state.hold[p.id]) mend2.push(p);
+    for (const p of bayList ?? []) {
+      if (p.health >= bayMend * p.maxHealth || h.busy.has(p.id) || state.hold[p.id]) continue;
+      if (!(p.busy > 0)) mend2.push(p);
+      else if (bayRest > 0 && Object.keys(state.hold).length < bayRest) {
+        // Building, it is in use and cannot be healed: held idle (what it has built it keeps), healed, then let go on.
+        set(p.id, 'make', 0);
+        state.hold[p.id] = { at: time, heal: p.heal };
+      }
+    }
     mend2.sort((a, b) => fore(cellOf(a.id).x) - fore(cellOf(b.id).x));
   }
   // What it can pay for now it makes; what it cannot, it sells for, and the sale is kept for that want.
@@ -824,6 +838,7 @@ function think() {
         if (w.id.startsWith('fabbay')) {
           state.bayMade[w.id] = true;
           if (bayHold > 0) state.coming[w.id] = { at: time, heal: w.heal };
+          state.bayAt = time;
         }
       } else if (done.why === 'blocked') state.blocked[w.id] = time;
       continue;
