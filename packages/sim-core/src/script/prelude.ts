@@ -351,6 +351,8 @@ export const PRELUDE = String.raw`
     if (lazyPoses) {
       // Places and values are read when asked (readX, readV), so there are no pos list and no shapes to fill: only the
       // part objects in order and where each row's numbers start.
+      defineProperty(objs, 'constructor', { value: undefined });
+      plainObjs = true;
       shapes = [];
       var at = BASE;
       for (var i = 0; i < n; i++) {
@@ -446,6 +448,7 @@ export const PRELUDE = String.raw`
   var repeat = bind(call, String.prototype.repeat);
   var charCode = bind(call, String.prototype.charCodeAt);
   var keysOf = Object.keys;
+  var getterOf = bind(call, Object.prototype.__lookupGetter__);
   var fixed = ['id', 'type', 'tags', 'pos', 'mass', 'in', 'out'];
   // The tick's contacts as numbers and their by lists (frame.ts, contactFrame), and the list made from them once the
   // script reads contacts (or what it wrote there).
@@ -462,6 +465,8 @@ export const PRELUDE = String.raw`
   var speciesGet = describe(Array, Symbol.species).get;
   var plainObjs = false;
   function partsCopy() {
+    // With lazyPoses (QuickJS) objs always has its own constructor, undefined (refillLists): no fast path to lose
+    // there, and no two descriptors to read every call.
     if (!plainObjs) {
       var c = describe(ArrayProto, 'constructor');
       var sp = describe(ArrayCtor, speciesKey);
@@ -473,6 +478,9 @@ export const PRELUDE = String.raw`
     return slice(objs);
   }
   var contactNums = null;
+  // The view of the last contacts buffer (kept from call to call by the QuickJS host, like the numbers').
+  var lastCBuf = null;
+  var lastCF = null;
   var contactBy = null;
   var contactList = [];
   var contactMade = true;
@@ -491,7 +499,11 @@ export const PRELUDE = String.raw`
   /** What JSON.parse(JSON.stringify(contacts)) gives, from the numbers: -0 came as 0, a number not finite as null. */
   function makeContacts() {
     if (contactNums === null) return [];
-    var f = new F64(contactNums);
+    if (contactNums !== lastCBuf) {
+      lastCF = new F64(contactNums);
+      lastCBuf = contactNums;
+    }
+    var f = lastCF;
     var ok = f[0] === 1;
     var n = f[1];
     var list = parse(nullsFor(n));
@@ -800,8 +812,15 @@ export const PRELUDE = String.raw`
   var lastE = null;
   // The extras text of the last call: with binWrites the host sends none (undefined) when it is the same again.
   var lastText = '';
+  // The view of the last numbers buffer: the QuickJS host hands the same buffer every call while the layout stands.
+  var lastBuf = null;
+  var lastF = null;
   function load(buf, extras, cbuf) {
-    var f = new F64(buf);
+    if (buf !== lastBuf) {
+      lastF = new F64(buf);
+      lastBuf = buf;
+    }
+    var f = lastF;
     F = f;
     calls++;
     // Every number finite (the usual case), or check each and hand over null as JSON would.
@@ -880,8 +899,8 @@ export const PRELUDE = String.raw`
     contactBy = e === null ? null : e[1];
     contactMade = false;
     // A script that put its own contacts in place of the one above (a function of that name) gets the list now.
-    var d = describe(globalThis, 'contacts');
-    if (!d || d.get !== contactsNow) globalThis.contacts = makeContacts();
+    // The getter in place, looked up without making a descriptor: undefined when contacts is a plain value now or gone.
+    if (getterOf(globalThis, 'contacts') !== contactsNow) globalThis.contacts = makeContacts();
     if (e === null) {
       keyState = noKeys;
       globalThis.inbox = [];
