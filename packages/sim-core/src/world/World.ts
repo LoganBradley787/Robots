@@ -491,7 +491,7 @@ export class World {
   private readonly scriptServices = new WeakMap<Robot, ScriptServices>();
   private readonly framers = new WeakMap<Robot, () => ScriptFrame>();
   /** `markBusy`: each busy part's map of input values, with the busy list and channels they were read for. */
-  private readonly busyVals = new WeakMap<Robot, { busy: readonly PartInstance[]; chans: unknown; vals: (ReadonlyMap<string, number> | undefined)[] }>();
+  private readonly busyVals = new WeakMap<Robot, { busy: readonly PartInstance[]; chans: unknown; vals: (ReadonlyMap<string, number> | undefined)[]; plans: BusyStep[][] }>();
   private pendingClearDebris = false;
   /** M16: robots to remove at the start of the next tick, by id. */
   private readonly pendingRemove = new Set<number>();
@@ -598,8 +598,6 @@ export class World {
   private readonly jobs = new WeakMap<Blueprint, Map<string, { seconds: number; joules: number } | undefined>>();
   /** Each robot's parts with a behavior and their contexts (`behaviorList`), kept until the robot changes. Derived. */
   private readonly behaviorLists = new WeakMap<Robot, BehaviorList>();
-  /** Each blueprint's jammer pod ids, in blueprint order (`jammerIds`). Derived. */
-  private readonly jammerIdsOf = new WeakMap<Blueprint, readonly string[]>();
   /** Batch: jamming bubbles for the tick they were found on. Derived; dropped when robots come or go. */
   private jamCache: { tick: number; bubbles: JamBubble[] | undefined } | undefined;
   /** Batch: jammer pods lit at some point and maybe still jamming, so sensors skip looking for bubbles when there are none. Derived from each part's `burn`. */
@@ -1139,11 +1137,12 @@ export class World {
     if (this.jamCache?.tick === this.tickCount) return this.jamCache.bubbles;
     const out: JamBubble[] = [];
     this.jammers.clear();
+    // Each robot's own jammers, from its kept part list: a gunship piece used to look up all 52 pods of its titan's
+    // blueprint every tick. Only which bubbles there are counts (`jammed`, `jamNear`), not their order.
     for (const r of this.robots) {
-      for (const id of this.jammerIds(r.blueprint)) {
-        const part = r.parts.get(id);
-        const spec = part?.def.jammer;
-        if (!part || !spec || (part.burn ?? 0) <= 0 || !r.groups[part.group]) continue;
+      for (const part of partLists(r).arming) {
+        const spec = part.def.jammer;
+        if (!spec || (part.burn ?? 0) <= 0 || !r.groups[part.group]) continue;
         this.jammers.add(part);
         const pose = partWorldPose(this, r, part.id);
         out.push({ x: pose.x, y: pose.y, radius: spec.radius, ...(spec.near !== undefined ? { near: spec.near } : {}) });
@@ -1154,18 +1153,7 @@ export class World {
     return bubbles;
   }
 
-  /**
-   * The ids of a blueprint's jammer pods, in blueprint order, found once per blueprint object (a dart keeps its
-   * titan's blueprint of thousands of parts, and a fabricator's build makes a new one). Derived.
-   */
-  private jammerIds(blueprint: Blueprint): readonly string[] {
-    let ids = this.jammerIdsOf.get(blueprint);
-    if (!ids) {
-      ids = blueprint.parts.filter((p) => this.registry.has(p.part) && this.registry.get(p.part).jammer !== undefined).map((p) => p.id);
-      this.jammerIdsOf.set(blueprint, ids);
-    }
-    return ids;
-  }
+
 
   /**
    * Batch: gives every body of a robot a velocity as a kick on the next step, like the ones a rebuild gives new pieces
@@ -1429,14 +1417,15 @@ export class World {
       // (as in `fillFeed`): a titan's thousand boosters were two lookups by id each, every tick.
       let kept = this.busyVals.get(robot);
       if (!kept || kept.busy !== busy || kept.chans !== chans) {
-        kept = { busy, chans, vals: busy.map((p) => chans?.get(p.id)) };
+        kept = { busy, chans, vals: busy.map((p) => chans?.get(p.id)), plans: busy.map((p) => busyPlan(p.def)) };
         this.busyVals.set(robot, kept);
       }
       const vals = kept.vals;
+      const plans = kept.plans;
       let reads: OutputReads | undefined;
       for (let b = 0; b < busy.length; b++) {
         const part = busy[b] as PartInstance;
-        const plan = busyPlan(part.def);
+        const plan = plans[b] as BusyStep[];
         for (let i = 0; i < plan.length; i++) {
           const step = plan[i] as BusyStep;
           let v: number;
