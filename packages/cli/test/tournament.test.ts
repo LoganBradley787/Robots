@@ -114,9 +114,9 @@ describe('runTournament', () => {
   });
 
   it('a duel that cannot start comes back with why', async () => {
-    const r = await childDuel({ kind: 'match', a: { name: 'car', y: 0.2 }, b: { name: 'car' }, seed: 1 }, { seconds: 1 });
+    const r = await childDuel({ kind: 'match', a: { name: 'car', y: 151 }, b: { name: 'car' }, seed: 1 }, { seconds: 1 });
     expect(r.report).toBeUndefined();
-    expect(r.error).toContain('car cannot spawn with its core at (-400, 0.2): below the ground');
+    expect(r.error).toContain('car cannot spawn with its core at height 151: the highest allowed is 150 m');
   });
 });
 

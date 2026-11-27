@@ -14,7 +14,7 @@ describe('DuelPool', () => {
       { m: spec('enemy-drone', 'enemy-gun-drone', 1), opts: { seconds: 4 } },
       { m: spec('car', 'car', 2), opts: { seconds: 2, bounds: false as const } },
       { m: spec('enemy-gun-drone', 'enemy-drone', 3), opts: { seconds: 4, add: ['car@700,at=0.5'] } },
-      { m: spec('car', 'car', 1, 0.2), opts: { seconds: 1 } },
+      { m: spec('car', 'car', 1, 151), opts: { seconds: 1 } },
       { m: spec('enemy-cannon-drone', 'enemy-drone', 4), opts: { seconds: 3 } },
     ];
     const finished: number[] = [];
@@ -24,7 +24,7 @@ describe('DuelPool', () => {
     const view = (r: MatchResult): unknown => ({ a: r.a, b: r.b, seed: r.seed, error: r.error, hash: r.report?.finalHash, ticks: r.report?.ticks, winner: r.report?.winner, crashes: r.report?.scriptCrashes, added: r.report?.added });
     expect(pooled.map(view)).toEqual(serial.map(view));
     expect(finished.sort()).toEqual([0, 1, 2, 3, 4]);
-    expect(pooled[3]?.error).toContain('car cannot spawn with its core at (-400, 0.2): below the ground');
+    expect(pooled[3]?.error).toContain('car cannot spawn with its core at height 151: the highest allowed is 150 m');
     // And the same as the command in a process of its own.
     const child = await childDuel(jobs[0]!.m, jobs[0]!.opts);
     expect(child.report?.finalHash).toBe(pooled[0]?.report?.finalHash);
