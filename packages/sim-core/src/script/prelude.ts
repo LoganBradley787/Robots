@@ -576,6 +576,24 @@ export const PRELUDE = String.raw`
   var lock = { writable: false, configurable: false };
   // M16 review: the middle of a part of one cell is its position. Shared by all of them, so frozen.
   var noCenter = freeze({ x: 0, y: 0 });
+  var cosOf = Math.cos;
+  var sinOf = Math.sin;
+  /**
+   * 2026-12-01: a part's middle (its weight) in the world, as p.mid: pos plus center turned by angle + rot
+   * degrees. pos is the part's first cell, so for a part wider than a cell (a bay, a reactor, a cannon) weighing by
+   * pos puts the center of mass off by meters, and on a different side on a robot deployed flipped. A new object each
+   * read; where pos is for a part of one cell, or one built without a center.
+   */
+  function midOf(o) {
+    var c = o.center;
+    var x = o.pos.x;
+    var y = o.pos.y;
+    if (c === undefined || (c.x === 0 && c.y === 0) || x === null || y === null) return { x: x, y: y };
+    var a = o.angle + (o.rot * 3.141592653589793) / 180;
+    var k = cosOf(a);
+    var n = sinOf(a);
+    return { x: x + k * c.x - n * c.y, y: y + n * c.x + k * c.y };
+  }
   // The parts by type and by tag, each list in parts order, for get(): null until a get() needs it, then kept up to
   // date as the layout is patched (or dropped, when a patch moves parts about, and built again on the next get()).
   var index = null;
@@ -729,6 +747,7 @@ export const PRELUDE = String.raw`
         : { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, spec: sp };
     }
     if (angle !== null) defineProperty(o, 'angle', angle);
+    defineProperty(o, 'mid', { get: function () { return midOf(o); }, enumerable: true, configurable: false });
     // Only the numbers change from tick to tick: nothing can be replaced, added, or deleted, so the refill always
     // reaches what the script sees and a script's own writes last one tick at most. With lazyPoses every field is
     // locked (angle is a getter there), which is what freeze does in one call: each data field read-only and every

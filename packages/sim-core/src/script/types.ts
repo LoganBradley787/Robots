@@ -145,8 +145,10 @@ export interface ScriptInput {
    * angle, so the way it acts is `angle` plus `rot + spec.acts` degrees. Absent only from input built by hand.
    * `center` (M16 review): where its middle is (its weight), from `pos`, built unturned, at the size it was placed: in
    * the world, `pos` plus this turned by `angle + rot` degrees. 0, 0 for a part of one cell. With `rot` and `on`.
+   * `mid` (2026-12-01, the prelude): that sum done, the part's middle in the world, the point to weigh it at. `pos` is
+   * its first cell, meters off for a wide part, and on a different side for a robot deployed flipped.
    */
-  parts: { id: string; type: string; tags: string[]; pos: { x: number; y: number }; angle: number; mass: number; in: Record<string, number>; out: Record<string, number>; rot?: number; on?: string; center?: { x: number; y: number }; spec?: ScriptPartSpec }[];
+  parts: { id: string; type: string; tags: string[]; pos: { x: number; y: number }; angle: number; mass: number; in: Record<string, number>; out: Record<string, number>; rot?: number; on?: string; center?: { x: number; y: number }; mid?: { x: number; y: number }; spec?: ScriptPartSpec }[];
   keys: { down: string[]; pressed: string[]; released: string[] };
   /** M8: robots this robot's sensors see, nearest first. Empty without sensors. */
   contacts: ScriptContact[];

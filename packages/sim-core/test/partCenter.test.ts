@@ -23,7 +23,7 @@ beforeAll(async () => {
 const WEIGH = `
 function tick() {
   if (frame !== 3) return;
-  var m = 0, ax = 0, ay = 0, cx = 0, cy = 0;
+  var m = 0, ax = 0, ay = 0, cx = 0, cy = 0, mx = 0, my = 0;
   for (var i = 0; i < parts.length; i++) {
     var p = parts[i];
     var a = p.angle + (p.rot * Math.PI) / 180;
@@ -34,17 +34,19 @@ function tick() {
     ay += p.mass * p.pos.y;
     cx += p.mass * x;
     cy += p.mass * y;
+    mx += p.mass * p.mid.x;
+    my += p.mass * p.mid.y;
   }
-  log(JSON.stringify([ax / m, ay / m, cx / m, cy / m]));
+  log(JSON.stringify([ax / m, ay / m, cx / m, cy / m, mx / m, my / m]));
 }`;
 
-async function weigh(name: string): Promise<{ anchor: number; middle: number }> {
+async function weigh(name: string): Promise<{ anchor: number; middle: number; mid: number }> {
   const raw = resolveScripts(JSON.parse(bpFile(`${name}.json`)), bpFile).raw as { scripts?: unknown[] };
   raw.scripts = [{ id: 'weigh', source: WEIGH }];
   const w = await World.create({ seed: 1, gravityY: 0, scripts: host }, flat);
   const r = w.spawnBlueprint(raw, { x: 0, y: 30 });
   for (let t = 0; t < 4; t++) w.step();
-  const [ax, ay, cx, cy] = JSON.parse(w.scriptLogs.find((l) => l.robot === r.id)?.text ?? '[]') as number[];
+  const [ax, ay, cx, cy, mx, my] = JSON.parse(w.scriptLogs.find((l) => l.robot === r.id)?.text ?? '[]') as number[];
   // The world's own: every body's mass and center, from its colliders (each cell an equal share of its part).
   let m = 0;
   let x = 0;
@@ -56,15 +58,16 @@ async function weigh(name: string): Promise<{ anchor: number; middle: number }> 
     y += mp.mass * mp.comY;
   }
   w.dispose();
-  return { anchor: Math.hypot((ax as number) - x / m, (ay as number) - y / m), middle: Math.hypot((cx as number) - x / m, (cy as number) - y / m) };
+  return { anchor: Math.hypot((ax as number) - x / m, (ay as number) - y / m), middle: Math.hypot((cx as number) - x / m, (cy as number) - y / m), mid: Math.hypot((mx as number) - x / m, (my as number) - y / m) };
 }
 
 describe('part.center (M16 review)', () => {
   for (const name of ['enemy-hunter-carrier', 'enemy-cannon-drone', 'enemy-fab-drone']) {
     it(`${name}: the parts' middles give the world's center of mass; their positions do not`, async () => {
-      const { anchor, middle } = await weigh(name);
+      const { anchor, middle, mid } = await weigh(name);
       expect(anchor).toBeGreaterThan(0.3);
       expect(middle).toBeLessThan(0.01);
+      expect(mid).toBeLessThan(0.01); // p.mid (2026-12-01) is the same sum, done for the script
     });
   }
 
@@ -81,7 +84,7 @@ function tick() {
 }`;
     const r = w.spawnBlueprint({ format: 1, name: 'gunner', grid: ['F F C Cn> = = =', 'F F F =   = = ='], scripts: [{ id: 's', source: src }] }, { x: 0, y: 30 });
     for (let t = 0; t < 2; t++) w.step();
-    expect(w.scriptLogs.filter((l) => l.robot === r.id).map((l) => l.text)).toEqual(['{"x":0,"y":0} true {"x":0.5,"y":1.5} id type tags pos angle mass in out rot on center spec']);
+    expect(w.scriptLogs.filter((l) => l.robot === r.id).map((l) => l.text)).toEqual(['{"x":0,"y":0} true {"x":0.5,"y":1.5} id type tags pos angle mass in out rot on center spec mid']);
     w.dispose();
   });
 });
