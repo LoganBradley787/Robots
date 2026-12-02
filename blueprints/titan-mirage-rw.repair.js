@@ -189,7 +189,7 @@ function liftParts() {
   for (const p of parts) {
     L.id.push(p.id);
     L.mass.push(p.mass);
-    L.x.push(p.pos.x);
+    L.x.push(p.mid.x); // weighed at its middle, as in the helm (2026-11-27)
     if (!lifter(p)) continue;
     L.lid.push(p.id);
     L.lf.push(p.type === 'propeller' ? lift1 : lift2);
@@ -224,7 +224,7 @@ function liftNow(without, also) {
         continue;
       }
       m += p.mass;
-      mx += p.mass * p.pos.x;
+      mx += p.mass * p.mid.x;
     }
     cx = mx / m;
     for (const p of parts) {

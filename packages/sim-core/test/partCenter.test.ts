@@ -84,7 +84,7 @@ function tick() {
 }`;
     const r = w.spawnBlueprint({ format: 1, name: 'gunner', grid: ['F F C Cn> = = =', 'F F F =   = = ='], scripts: [{ id: 's', source: src }] }, { x: 0, y: 30 });
     for (let t = 0; t < 2; t++) w.step();
-    expect(w.scriptLogs.filter((l) => l.robot === r.id).map((l) => l.text)).toEqual(['{"x":0,"y":0} true {"x":0.5,"y":1.5} id type tags pos angle mass in out rot on center spec mid']);
+    expect(w.scriptLogs.filter((l) => l.robot === r.id).map((l) => l.text)).toEqual(['{"x":0,"y":0} true {"x":0.5,"y":1.5} id type tags pos angle mass in out rot on center spec']);
     w.dispose();
   });
 });

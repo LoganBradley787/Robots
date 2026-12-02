@@ -151,15 +151,17 @@ function measure() {
   let cy = 0;
   for (const p of parts) {
     m += p.mass;
-    cx += p.mass * p.pos.x;
-    cy += p.mass * p.pos.y;
+    const pm = p.mid; // its middle, not its first cell (p.mid, 2026-12-01)
+    cx += p.mass * pm.x;
+    cy += p.mass * pm.y;
   }
   cx /= m;
   cy /= m;
   const f = { n: parts.length, m: m, inertia: 0, sa: 0, na: 0, sb: 0, nb: 0, gyros: 0 };
   for (const p of parts) {
-    const dx = p.pos.x - cx;
-    const dy = p.pos.y - cy;
+    const pm = p.mid;
+    const dx = pm.x - cx;
+    const dy = pm.y - cy;
     f.inertia += p.mass * (dx * dx + dy * dy + 0.17);
     if (p.type === 'propeller') {
       const r = dx * c + dy * s;

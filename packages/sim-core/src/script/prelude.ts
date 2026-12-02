@@ -747,7 +747,7 @@ export const PRELUDE = String.raw`
         : { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, spec: sp };
     }
     if (angle !== null) defineProperty(o, 'angle', angle);
-    defineProperty(o, 'mid', { get: function () { return midOf(o); }, enumerable: true, configurable: false });
+    defineProperty(o, 'mid', { get: function () { return midOf(o); }, enumerable: false, configurable: false }); // not in its keys or JSON: what scripts saw before stays the same
     // Only the numbers change from tick to tick: nothing can be replaced, added, or deleted, so the refill always
     // reaches what the script sees and a script's own writes last one tick at most. With lazyPoses every field is
     // locked (angle is a getter there), which is what freeze does in one call: each data field read-only and every

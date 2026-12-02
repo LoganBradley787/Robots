@@ -193,16 +193,18 @@ function tick() {
   let cy = 0;
   for (const p of parts) {
     m += p.mass;
-    cx += p.mass * p.pos.x;
-    cy += p.mass * p.pos.y;
+    const pm = p.mid; // its middle, not its first cell (p.mid, 2026-12-01)
+    cx += p.mass * pm.x;
+    cy += p.mass * pm.y;
   }
   cx /= m;
   cy /= m;
   let inertia = 0;
   let span = 0;
   for (const p of parts) {
-    const dx = p.pos.x - cx;
-    const dy = p.pos.y - cy;
+    const pm = p.mid;
+    const dx = pm.x - cx;
+    const dy = pm.y - cy;
     const d2 = dx * dx + dy * dy;
     inertia += p.mass * (d2 + 1 / 6);
     if (d2 > span) span = d2;
