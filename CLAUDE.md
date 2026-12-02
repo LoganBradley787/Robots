@@ -29,7 +29,7 @@ The working notes (`docs/START-HERE.md`, `docs/status.md`, `docs/ideas.md`, `doc
 
 ## Running duels on Logan's machines
 
-- Many duels (a matrix, a judging run, a before and after): use `robots-fleet <ref> <pairs-file> <out-dir> [-- extra duel args]`. It hands them to every machine (this laptop, squad-mint, squad-xps, the Mac, the desktop) through one fair-share queue and waits for the results. Commit first: machines get the code from git. Full guide: `robots-fleet help`. Live page: http://100.91.244.73:5191/.
+- Many duels (a matrix, a judging run, a before and after): use `robots-fleet <ref> <pairs-file> <out-dir> [-- extra duel args]`. Since 2026-12-01 it runs them on this laptop only (Logan took the other machines out), several at once inside `robots-heavy` slots. Commit first: it installs the code from git. Full guide: `robots-fleet help`. The laptop is shared, so ask Logan before a run of hundreds of duels.
 - One duel, a test run, or anything else heavy on the laptop: prefix it with `robots-heavy` (shared first come, first served CPU slots).
 - These tools live in `~/.local/bin` on Logan's Ubuntu laptop only. Elsewhere, run duels directly.
 
