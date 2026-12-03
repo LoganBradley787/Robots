@@ -42,7 +42,20 @@ export const fin: Behavior = {
     const ny = cos(turn) * ax - sin(turn) * ay;
     const across = vx * nx + vy * ny;
     if (across === 0) return undefined;
-    const f = -0.5 * AIR_DENSITY * ctx.config('area') * across * speed;
-    return { load: 0, run: () => ctx.physics.addForceAt(bodyId, f * nx, f * ny, px, py) };
+    const k = 0.5 * AIR_DENSITY * ctx.config('area');
+    const f = -k * across * speed;
+    // The fin damps the motion across its plate at k * speed N per m/s. Told to the body, so that fins strong enough
+    // to more than stop that motion in one tick (a light body, fast) are scaled to just stop it instead of throwing
+    // it back faster each tick (docs/speed-cap-and-fin.md). Below that, the force is exactly the formula.
+    const arm = (px - com.comX) * ny - (py - com.comY) * nx;
+    ctx.physics.addDamping(bodyId, ctx.dt * k * speed * (1 / com.mass + (arm * arm) / com.inertia));
+    return {
+      load: 0,
+      run: () => {
+        const damping = ctx.physics.damping(bodyId);
+        if (damping > 1) ctx.physics.addForceAt(bodyId, (f / damping) * nx, (f / damping) * ny, px, py);
+        else ctx.physics.addForceAt(bodyId, f * nx, f * ny, px, py);
+      },
+    };
   },
 };
