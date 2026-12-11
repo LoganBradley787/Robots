@@ -37,8 +37,9 @@ function turnInertia() {
   let my = 0;
   for (const p of parts) {
     m += p.mass;
-    mx += p.mass * p.pos.x;
-    my += p.mass * p.pos.y;
+    const pm = p.mid; // its middle, not its first cell (p.mid, 2026-12-01)
+    mx += p.mass * pm.x;
+    my += p.mass * pm.y;
   }
   if (m <= 0) return 1;
   let i = 0;

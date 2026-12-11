@@ -76,8 +76,9 @@ function nose() {
   let cy = 0;
   for (const p of parts) {
     m += p.mass;
-    cx += p.mass * p.pos.x;
-    cy += p.mass * p.pos.y;
+    const pm = p.mid; // its middle, not its first cell (p.mid, 2026-12-01)
+    cx += p.mass * pm.x;
+    cy += p.mass * pm.y;
     if (p.type !== 'thruster' && p.type !== 'booster' && p.type !== 'swivelthruster') continue;
     n++;
     mx += p.pos.x;
@@ -94,8 +95,9 @@ function turnInertia() {
   let my = 0;
   for (const p of parts) {
     m += p.mass;
-    mx += p.mass * p.pos.x;
-    my += p.mass * p.pos.y;
+    const pm = p.mid; // its middle, not its first cell (p.mid, 2026-12-01)
+    mx += p.mass * pm.x;
+    my += p.mass * pm.y;
   }
   if (m <= 0) return 1;
   let i = 0;
@@ -175,8 +177,9 @@ function columns() {
   let cy = 0;
   for (const p of parts) {
     m += p.mass;
-    cx += p.mass * p.pos.x;
-    cy += p.mass * p.pos.y;
+    const pm = p.mid; // its middle, not its first cell (p.mid, 2026-12-01)
+    cx += p.mass * pm.x;
+    cy += p.mass * pm.y;
   }
   const h = nose();
   const hx = Math.cos(h);

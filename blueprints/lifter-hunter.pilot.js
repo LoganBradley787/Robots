@@ -383,8 +383,9 @@ function body() {
   let my = 0;
   for (const p of parts) {
     mass += p.mass;
-    mx += p.mass * p.pos.x;
-    my += p.mass * p.pos.y;
+    const pm = p.mid; // its middle, not its first cell (p.mid, 2026-12-01)
+    mx += p.mass * pm.x;
+    my += p.mass * pm.y;
   }
   const cx = mass > 0 ? mx / mass : self.pos.x;
   const cy = mass > 0 ? my / mass : self.pos.y;

@@ -78,10 +78,13 @@ function measure() {
   let m = 0;
   let mx = 0;
   let my = 0;
+  // Each part weighed at its middle (p.mid), not its first cell: a bay or reactor is 3 cells wide, and its first cell
+  // is its stern end on the left seat and its bow end on the right, so the seats flew differently (2026-11-27).
   for (const p of parts) {
+    const at = p.mid;
     m += p.mass;
-    mx += p.mass * p.pos.x;
-    my += p.mass * p.pos.y;
+    mx += p.mass * at.x;
+    my += p.mass * at.y;
   }
   if (!(m > 0)) return;
   const cx = mx / m;
@@ -98,8 +101,9 @@ function measure() {
   let bow = 0;
   let stern = 0;
   for (const p of parts) {
-    const dx = p.pos.x - cx;
-    const dy = p.pos.y - cy;
+    const at = p.mid;
+    const dx = at.x - cx;
+    const dy = at.y - cy;
     inertia += p.mass * (dx * dx + dy * dy);
     const lifter = p.type === 'propeller' ? 120 : p.type === 'booster' ? 400 : 0;
     if (lifter > 0 && p.tags.length > 0 && p.tags[0].charAt(0) === 'l') {

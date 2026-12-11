@@ -2195,8 +2195,9 @@ function massCenter() {
   let m = 0, x = 0, y = 0;
   for (const p of parts) {
     m += p.mass;
-    x += p.mass * p.pos.x;
-    y += p.mass * p.pos.y;
+    const pm = p.mid; // its middle, not its first cell (p.mid, 2026-12-01)
+    x += p.mass * pm.x;
+    y += p.mass * pm.y;
   }
   x /= m;
   y /= m;

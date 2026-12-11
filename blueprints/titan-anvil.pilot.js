@@ -210,8 +210,9 @@ function setup() {
     if (p.pos.y < minY) minY = p.pos.y;
     if (p.pos.y > maxY) maxY = p.pos.y;
     m += p.mass;
-    sx += p.mass * p.pos.x;
-    sy += p.mass * p.pos.y;
+    const pm = p.mid; // its middle, not its first cell (p.mid, 2026-12-01)
+    sx += p.mass * pm.x;
+    sy += p.mass * pm.y;
   }
   const cx = sx / m;
   const cy = sy / m;
@@ -223,8 +224,9 @@ function setup() {
   let pushY = 0;
   let raX = 0;
   for (const p of parts) {
-    const dx = p.pos.x - cx;
-    const dy = p.pos.y - cy;
+    const pm = p.mid;
+    const dx = pm.x - cx;
+    const dy = pm.y - cy;
     inertia += p.mass * (dx * dx + dy * dy);
     if (p.type !== 'booster') continue;
     const t = p.tags;
