@@ -2012,7 +2012,9 @@ export class World {
       if (only && !only.has(robot)) continue;
       // A robot holds its parts in blueprint order (`Robot.parts`), so a small piece of a big robot looks at its own
       // parts only, not at every part its blueprint ever had.
-      for (const part of partLists(robot).all) {
+      const all = partLists(robot).all;
+      for (let i = 0; i < all.length; i++) {
+        const part = all[i] as PartInstance;
         if (part.health > 0) continue;
         const pose = this.poseOf(robot, part.id);
         robot.parts.delete(part.id);
@@ -3950,11 +3952,22 @@ export class World {
       shared.push({ first, contact, decoy: best.decoy });
     }
     if (shared.length === 0) return own;
-    // In the order a walk over the teammates, then over each one's contacts, first comes to them.
-    if (shared.length > 1) shared.sort((a, b) => a.first.order - b.first.order || a.first.index - b.first.index);
-    for (const s of shared) if (s.decoy) decoysOut?.set(s.contact.id, s.decoy);
+    // In the order a walk over the teammates, then over each one's contacts, first comes to them: the order decoys are
+    // told in, and the order the list below is sorted from.
+    let ordered = false;
+    const inOrder = (): void => {
+      if (!ordered && shared.length > 1) shared.sort((a, b) => a.first.order - b.first.order || a.first.index - b.first.index);
+      ordered = true;
+    };
+    if (decoysOut !== undefined && shared.some((s) => s.decoy)) {
+      inOrder();
+      for (const s of shared) if (s.decoy) decoysOut.set(s.contact.id, s.decoy);
+    }
+    const merged = mergeByDistance(own, shared.map((s) => s.contact));
+    if (merged !== undefined) return merged;
+    inOrder();
     const out = [...own, ...shared.map((s) => s.contact)];
-    out.sort((a, b) => a.distance - b.distance || a.id - b.id);
+    out.sort(byDistance);
     return out;
   }
 
@@ -4801,6 +4814,37 @@ function shownOutputs(def: PartDef, out: readonly string[]): Uint8Array | undefi
     }
   }
   return j === out.length ? shown : undefined;
+}
+
+/** Contacts nearest first, ties by id (`lookAround`, `withRadio`). */
+function byDistance(a: ScriptContact, b: ScriptContact): number {
+  return a.distance - b.distance || a.id - b.id;
+}
+
+/**
+ * `[...own, ...told]` sorted by `byDistance`, as a merge of the two: `own` is a sight's contacts, sorted so already, and
+ * `told` is sorted here. Every id differs and no distance is NaN, so the order is a strict one and the sort's result is
+ * the only one there is. Undefined when that does not hold (a NaN distance, or `own` out of order): sort the whole list.
+ */
+function mergeByDistance(own: readonly ScriptContact[], told: ScriptContact[]): ScriptContact[] | undefined {
+  for (let i = 0; i < own.length; i++) {
+    const c = own[i] as ScriptContact;
+    if (c.distance !== c.distance) return undefined;
+    if (i > 0 && !(byDistance(own[i - 1] as ScriptContact, c) < 0)) return undefined;
+  }
+  for (const c of told) if (c.distance !== c.distance) return undefined;
+  if (told.length > 1) told.sort(byDistance);
+  for (let j = 1; j < told.length; j++) if (!(byDistance(told[j - 1] as ScriptContact, told[j] as ScriptContact) < 0)) return undefined;
+  const out: ScriptContact[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < own.length && j < told.length) {
+    if (byDistance(told[j] as ScriptContact, own[i] as ScriptContact) < 0) out.push(told[j++] as ScriptContact);
+    else out.push(own[i++] as ScriptContact);
+  }
+  while (i < own.length) out.push(own[i++] as ScriptContact);
+  while (j < told.length) out.push(told[j++] as ScriptContact);
+  return out;
 }
 
 /** Whether `names` are the keys of `map` in order (no map: no names). */

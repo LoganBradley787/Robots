@@ -1,3 +1,4 @@
+import type { PartDef } from '../parts/types';
 import type { PartInstance, Robot } from './Robot';
 
 /**
@@ -47,27 +48,38 @@ export function partLists(robot: Robot): PartLists {
   // parts out take every candidate here and drop the sealed ones after, keeping their order.
   let scopes: Set<string> | undefined;
   let loose = false;
+  let lastDef: PartDef | undefined;
+  let kind: DefKind = NO_KIND;
   for (const part of robot.parts.values()) {
     const def = part.def;
-    part.holder = robot;
+    if (part.holder !== robot) part.holder = robot;
     lists.all.push(part);
     if (part.holding === true && part.holds !== undefined) (scopes ??= new Set()).add(part.holds);
     if (part.loose === true) loose = true;
-    if (def.smoke !== undefined || def.decoy !== undefined || def.jammer !== undefined || def.arming === true) lists.arming.push(part);
-    if (def.solar !== undefined) lists.solar.push(part);
-    if (def.reactor !== undefined) lists.reactors.push(part);
-    if (def.fuse === true) lists.fuses.push(part);
-    if (def.charge !== undefined) lists.charges.push(part);
-    if (def.gun !== undefined) lists.guns.push(part);
-    if (def.laser !== undefined) lists.lasers.push(part);
-    if (def.cannon !== undefined) lists.cannons.push(part);
-    if (def.grapple !== undefined) lists.grapples.push(part);
-    if (def.busy !== undefined) lists.busy.push(part);
+    // Parts of one def mostly come together: its kind is looked up once for the run.
+    if (def !== lastDef) {
+      kind = kindOf(def);
+      lastDef = def;
+    }
+    const flags = kind.flags;
+    if (flags !== 0) {
+      if ((flags & ARMING) !== 0) lists.arming.push(part);
+      if ((flags & SOLAR) !== 0) lists.solar.push(part);
+      if ((flags & REACTOR) !== 0) lists.reactors.push(part);
+      if ((flags & FUSE) !== 0) lists.fuses.push(part);
+      if ((flags & CHARGE) !== 0) lists.charges.push(part);
+      if ((flags & GUN) !== 0) lists.guns.push(part);
+      if ((flags & LASER) !== 0) lists.lasers.push(part);
+      if ((flags & CANNON) !== 0) lists.cannons.push(part);
+      if ((flags & GRAPPLE) !== 0) lists.grapples.push(part);
+      if ((flags & BUSY) !== 0) lists.busy.push(part);
+    }
     if (!seen.has(part.group)) {
       seen.add(part.group);
       lists.groups.push(part.group);
     }
-    lists.shrugsOff = Math.min(lists.shrugsOff, def.impact?.speed ?? Infinity, def.charge?.crash ?? Infinity);
+    // The least of every def's speeds, in any grouping: the same number.
+    lists.shrugsOff = Math.min(lists.shrugsOff, kind.shrugsOff);
   }
   const sealed = sealedParts(robot, scopes, loose);
   lists.sealed = sealed;
@@ -81,6 +93,47 @@ export function partLists(robot: Robot): PartLists {
 }
 
 const NO_PARTS: ReadonlySet<string> = new Set();
+
+const ARMING = 1;
+const SOLAR = 2;
+const REACTOR = 4;
+const FUSE = 8;
+const CHARGE = 16;
+const GUN = 32;
+const LASER = 64;
+const CANNON = 128;
+const GRAPPLE = 256;
+const BUSY = 512;
+
+/** Which of the lists a def's parts go in (the flags above), and the least speed that sets off its fuze or charge. */
+interface DefKind {
+  flags: number;
+  shrugsOff: number;
+}
+
+const NO_KIND: DefKind = { flags: 0, shrugsOff: Infinity };
+const kinds = new WeakMap<PartDef, DefKind>();
+
+/** A def's `DefKind`, worked out once per def: a def never changes. */
+function kindOf(def: PartDef): DefKind {
+  let k = kinds.get(def);
+  if (!k) {
+    let flags = 0;
+    if (def.smoke !== undefined || def.decoy !== undefined || def.jammer !== undefined || def.arming === true) flags |= ARMING;
+    if (def.solar !== undefined) flags |= SOLAR;
+    if (def.reactor !== undefined) flags |= REACTOR;
+    if (def.fuse === true) flags |= FUSE;
+    if (def.charge !== undefined) flags |= CHARGE;
+    if (def.gun !== undefined) flags |= GUN;
+    if (def.laser !== undefined) flags |= LASER;
+    if (def.cannon !== undefined) flags |= CANNON;
+    if (def.grapple !== undefined) flags |= GRAPPLE;
+    if (def.busy !== undefined) flags |= BUSY;
+    k = { flags, shrugsOff: Math.min(def.impact?.speed ?? Infinity, def.charge?.crash ?? Infinity) };
+    kinds.set(def, k);
+  }
+  return k;
+}
 
 /**
  * The parts of the copies this robot's bays hold (doc 05, Sealed bays), read off the bays, so a copy is free the moment
