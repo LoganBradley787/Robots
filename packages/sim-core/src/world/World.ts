@@ -985,7 +985,7 @@ export class World {
     }
     fuse.burnt = 1;
     fuse.stored = undefined;
-    const pose = partWorldPose(this, robot, fuse.id);
+    const pose = this.poseOf(robot, fuse.id);
     this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'fried', part: fuse.id, partType: fuse.def.id, x: pose.x, y: pose.y });
     return take;
   }
@@ -1065,7 +1065,7 @@ export class World {
    */
   private releaseSmoke(robot: Robot, part: PartInstance, on: number, spec: { radius: number; seconds: number }): void {
     if (on <= 0.5 || part.health <= 0) return;
-    const pose = partWorldPose(this, robot, part.id);
+    const pose = this.poseOf(robot, part.id);
     const total = Math.max(1, Math.round(spec.seconds / this.dt));
     this.clouds.push({ x: pose.x, y: pose.y, radius: spec.radius, left: total, total });
     part.health = 0;
@@ -1118,7 +1118,7 @@ export class World {
       part.burn = Math.max(1, Math.round(spec.seconds / this.dt));
       this.jammers.add(part);
       this.jamCache = undefined;
-      const pose = partWorldPose(this, robot, part.id);
+      const pose = this.poseOf(robot, part.id);
       this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'jamStarted', part: part.id, x: pose.x, y: pose.y, radius: spec.radius });
       return;
     }
@@ -1146,7 +1146,7 @@ export class World {
         const spec = part.def.jammer;
         if (!spec || (part.burn ?? 0) <= 0 || !r.groups[part.group]) continue;
         this.jammers.add(part);
-        const pose = partWorldPose(this, r, part.id);
+        const pose = this.poseOf(r, part.id);
         out.push({ x: pose.x, y: pose.y, radius: spec.radius, ...(spec.near !== undefined ? { near: spec.near } : {}) });
       }
     }
@@ -1392,13 +1392,16 @@ export class World {
     this.markBusy();
     runRepairs(this.rh());
     let budget = MAX_BLASTS_PER_TICK;
+    // After the first pass no robot holds a part at 0 health but those a blast since has hurt: only they are looked at.
+    let hurt: Set<Robot> | undefined;
     for (;;) {
-      this.destroyDeadParts();
+      this.destroyDeadParts(hurt);
       this.rebuildDirty();
       if (this.queuedBlasts.length === 0 || budget === 0) break;
       const batch = this.queuedBlasts.splice(0, budget);
       budget -= batch.length;
-      for (const b of batch) this.applyBlast(b);
+      hurt = new Set();
+      for (const b of batch) this.applyBlast(b, hurt);
     }
   }
 
@@ -1876,7 +1879,7 @@ export class World {
     const nearBody: boolean[] = [];
     for (const { robot, part } of charges) {
       const radius = part.def.charge?.radius ?? 0;
-      const at = partWorldPose(this, robot, part.id);
+      const at = this.poseOf(robot, part.id);
       const sq = radius * radius;
       const near = (): boolean => {
         for (const other of this.robots) {
@@ -1980,13 +1983,14 @@ export class World {
   }
 
   /** Removes every part at 0 health (robots in order, parts in blueprint order) and queues its blast if it has one. */
-  private destroyDeadParts(): void {
+  private destroyDeadParts(only?: ReadonlySet<Robot>): void {
     for (const robot of this.robots) {
+      if (only && !only.has(robot)) continue;
       // A robot holds its parts in blueprint order (`Robot.parts`), so a small piece of a big robot looks at its own
       // parts only, not at every part its blueprint ever had.
       for (const part of partLists(robot).all) {
         if (part.health > 0) continue;
-        const pose = partWorldPose(this, robot, part.id);
+        const pose = this.poseOf(robot, part.id);
         robot.parts.delete(part.id);
         this.dirty.add(robot);
         // An unarmed part that needs arming breaks like any other part (M10). A charge blasts only when it was set off
@@ -2114,17 +2118,29 @@ export class World {
   }
 
   /** One blast: damage and push every part cell of every robot near it (`damage/explosion`). Terrain is immune. */
-  private applyBlast(b: QueuedBlast): void {
+  private applyBlast(b: QueuedBlast, hurt?: Set<Robot>): void {
     const reach = Math.max(b.spec.radius, b.spec.pushRadius) + 1;
     const targets: PartInstance[] = [];
     const cells: BlastCell[] = [];
     // Which target each cell belongs to: a multi-cell part (M12) has a cell for each footprint cell.
     const owners: number[] = [];
+    // Which robot each target is on, for `hurt`.
+    const holders: Robot[] = [];
     for (const robot of this.robots) {
       for (const part of robot.parts.values()) {
         // Destroyed by an earlier blast in this batch: gone, so it neither takes damage nor covers anything.
         if (part.health <= 0) continue;
-        const pose = partWorldPose(this, robot, part.id);
+        const group = robot.groups[part.group];
+        let pose: { x: number; y: number; angle: number };
+        if (group) {
+          // `partWorldPose` written out: a part of one cell out of reach is passed over without a pose made for it.
+          const s = this.physics.state(group.bodyId);
+          const { c, n } = this.physics.turn(group.bodyId);
+          const x = s.x + c * part.localX - n * part.localY;
+          const y = s.y + n * part.localX + c * part.localY;
+          if ((part.footprint ?? part.def.footprint).length === 1 && !((x - b.x) * (x - b.x) + (y - b.y) * (y - b.y) <= reach * reach)) continue;
+          pose = { x, y, angle: s.angle };
+        } else pose = this.poseOf(robot, part.id);
         const own = (part.footprint ?? part.def.footprint).length === 1 ? [pose] : footprintPoses(pose, part);
         const near = own.filter((c) => (c.x - b.x) * (c.x - b.x) + (c.y - b.y) * (c.y - b.y) <= reach * reach);
         if (near.length === 0) continue;
@@ -2133,6 +2149,7 @@ export class World {
           owners.push(targets.length);
         }
         targets.push(part);
+        holders.push(robot);
       }
     }
     const fx = blastEffects({ x: b.x, y: b.y }, b.spec, cells, this.physics.terrainBoxes());
@@ -2152,7 +2169,10 @@ export class World {
     targets.forEach((part, i) => {
       const d = damage[i] ?? 0;
       const p = push[i];
-      if (d > 0) part.health -= d;
+      if (d > 0) {
+        part.health -= d;
+        hurt?.add(holders[i] as Robot);
+      }
       if (p && (p.jx !== 0 || p.jy !== 0)) this.pendingPushes.push({ part, jx: p.jx, jy: p.jy });
     });
     this.events.push({ tick: this.tickCount, robot: b.robot, kind: 'explosion', x: b.x, y: b.y, radius: b.spec.radius });
@@ -2178,7 +2198,7 @@ export class World {
       const robot = holder && holder.parts.get(p.part.id) === p.part && this.byId.get(holder.id) === holder ? holder : undefined;
       const group = robot?.groups[p.part.group];
       if (!robot || !group) continue;
-      const pose = partWorldPose(this, robot, p.part.id);
+      const pose = this.poseOf(robot, p.part.id);
       this.physics.addForceAt(group.bodyId, p.jx / this.dt, p.jy / this.dt, pose.x, pose.y);
       // A gun's kick and a shell's hit (M13) are too small to set off a fuze, and a robot under fire must keep its fuzes.
       if (p.quiet) continue;
@@ -2228,7 +2248,7 @@ export class World {
     const ny = n * d.x + c * d.y;
     this.pendingPushes.push({ part, jx: -nx * impulse, jy: -ny * impulse, release: true });
     if (neighbor) this.pendingPushes.push({ part: neighbor, jx: nx * impulse, jy: ny * impulse, release: true });
-    const at = partWorldPose(this, robot, part.id);
+    const at = this.poseOf(robot, part.id);
     this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'decoupled', part: part.id, x: at.x + 0.5 * nx, y: at.y + 0.5 * ny });
   }
 
@@ -2318,7 +2338,8 @@ export class World {
     this.spent = [];
     if (this.shells.length === 0 && !this.robots.some((r) => partLists(r).guns.length > 0)) return;
     // Shells in flight before this tick: only they can have met something coming the other way during it.
-    const old = new Set(this.shells);
+    // (Those are the first ones in the list: a shell fired this tick is added after them.)
+    const old = this.shells.length;
     const bodies = this.bodyOwners();
     for (const robot of this.robots) {
       const chans = this.channels.get(robot.id);
@@ -2376,8 +2397,15 @@ export class World {
       const power = part.beam ?? 0;
       const m = spec && power > 0 && part.health > 0 && this.controllers.has(robot.id) ? this.muzzle(robot, part) : undefined;
       if (spec && m) {
-        const b = this.beam(robot, part, spec, power, m, bodies);
+        const hit = this.physics.castRay(m.x, m.y, m.dx, m.dy, spec.range, (b, owner) => owner === part.id && bodies.get(b) === robot, part.id);
+        const b = this.beam(robot, part, spec, power, m, bodies, hit);
         if (b) burns.push({ robot, part, ...b });
+        // Its sight looks along the same ray, from the same muzzle, as far: the beam's cast answers it (nothing has
+        // changed since), so the ray is cast once.
+        if (sightRange(part) === spec.range) {
+          this.look(robot, part, bodies, { m, hit });
+          continue;
+        }
       }
       this.look(robot, part, bodies);
     }
@@ -2410,7 +2438,8 @@ export class World {
     for (const robot of this.robots) for (const part of partLists(robot).cannons) (cannons ??= []).push({ robot, part });
     this.spentBoltList = [];
     if (!cannons && this.bolts.length === 0) return;
-    const old = new Set(this.bolts);
+    // (Those are the first ones in the list: a bolt fired this tick is added after them.)
+    const old = this.bolts.length;
     const bodies = this.bodyOwners();
     for (const { robot, part } of cannons ?? []) {
       const spec = part.def.cannon;
@@ -2447,9 +2476,11 @@ export class World {
    * the bolt. An armed part with an impact fuze goes off at once, as under a shell. Like a shell, a bolt that
    * was already flying also looks `SHELL_SWEEP * dt` behind itself for bodies that came through it this tick.
    */
-  private flyBolts(bodies: Map<BodyId, Robot>, old: Set<Bolt>): void {
+  private flyBolts(bodies: Map<BodyId, Robot>, old: number): void {
     const flying: Bolt[] = [];
-    for (const b of this.bolts) {
+    const bolts = this.bolts;
+    for (let index = 0; index < bolts.length; index++) {
+      const b = bolts[index] as Bolt;
       b.px = b.x;
       b.py = b.y;
       b.vy += this.gravityY * this.dt;
@@ -2459,7 +2490,7 @@ export class World {
       if (len === 0) continue;
       const dx = mx / len;
       const dy = my / len;
-      const back = old.has(b) ? SHELL_SWEEP * this.dt : 0;
+      const back = index < old ? SHELL_SWEEP * this.dt : 0;
       const skip = (body: BodyId, owner: string | undefined): boolean => owner === b.gun && bodies.get(body)?.id === b.robot;
       // An odd number of lines, so one runs down the bolt's middle.
       const lanes = b.width > 0 ? 2 * Math.ceil(b.width / 2 / BOLT_LANE) + 1 : 1;
@@ -2544,12 +2575,12 @@ export class World {
           list = [];
           for (const q of g.robot.parts.values()) {
             if (q.health <= 0) continue;
-            const pose = partWorldPose(this, g.robot, q.id);
+            const pose = this.poseOf(g.robot, q.id);
             list.push({ part: q, x: pose.x, y: pose.y });
           }
           standing.set(g.robot, list);
         }
-        const at = partWorldPose(this, g.robot, g.part.id);
+        const at = this.poseOf(g.robot, g.part.id);
         to = undefined;
         let best = Infinity;
         for (const c of list) {
@@ -2565,8 +2596,7 @@ export class World {
   }
 
   /** One laser's beam this tick: drawn always, and what it would burn (applied once every beam is cast). */
-  private beam(robot: Robot, part: PartInstance, spec: { dps: number; range: number }, power: number, m: { x: number; y: number; dx: number; dy: number }, bodies: Map<BodyId, Robot>): { hitRobot: Robot; hitPart: PartInstance; damage: number; x: number; y: number } | undefined {
-    const hit = this.physics.castRay(m.x, m.y, m.dx, m.dy, spec.range, (b, owner) => owner === part.id && bodies.get(b) === robot, part.id);
+  private beam(robot: Robot, part: PartInstance, spec: { dps: number; range: number }, power: number, m: { x: number; y: number; dx: number; dy: number }, bodies: Map<BodyId, Robot>, hit: { body: BodyId; owner: string | undefined; distance: number } | undefined): { hitRobot: Robot; hitPart: PartInstance; damage: number; x: number; y: number } | undefined {
     const distance = hit?.distance ?? spec.range;
     const x2 = m.x + m.dx * distance;
     const y2 = m.y + m.dy * distance;
@@ -2658,12 +2688,14 @@ export class World {
    * counts only if the body moved toward the shell enough this tick to have been ahead of it when the tick began (it
    * came through the shell). A shell fired this tick left from where its gun is now, so it has nothing behind it.
    */
-  private flyShells(bodies: Map<BodyId, Robot>, old: Set<Shell>): void {
+  private flyShells(bodies: Map<BodyId, Robot>, old: number): void {
     const flying: Shell[] = [];
     // One skip test for every shell (the shell it asks about is `cur`), not a closure made for each shell each tick.
     let cur: Shell | undefined;
     const skip = (b: BodyId, owner: string | undefined): boolean => owner === cur?.gun && bodies.get(b)?.id === cur?.robot;
-    for (const sh of this.shells) {
+    const shells = this.shells;
+    for (let index = 0; index < shells.length; index++) {
+      const sh = shells[index] as Shell;
       sh.px = sh.x;
       sh.py = sh.y;
       sh.vy += this.gravityY * this.dt;
@@ -2673,7 +2705,7 @@ export class World {
       if (len === 0) continue;
       const dx = mx / len;
       const dy = my / len;
-      const back = old.has(sh) ? SHELL_SWEEP * this.dt : 0;
+      const back = index < old ? SHELL_SWEEP * this.dt : 0;
       cur = sh;
       const hits = this.physics.rayHits(sh.x - dx * back, sh.y - dy * back, dx, dy, len + back, skip);
       let hit: (typeof hits)[number] | undefined;
@@ -2717,12 +2749,13 @@ export class World {
    * A gun's sight (M13): the first thing straight out of its barrel within `range`, and whose it is, by the rule
    * contacts use (M8). A burning decoy (a flare) let go by a robot reads as that robot: the sight is a sensor too (M11).
    */
-  private look(robot: Robot, part: PartInstance, bodies: Map<BodyId, Robot>): void {
+  private look(robot: Robot, part: PartInstance, bodies: Map<BodyId, Robot>, cast?: { m: { x: number; y: number; dx: number; dy: number }; hit: { body: BodyId; owner: string | undefined; distance: number } | undefined }): void {
     const range = sightRange(part);
-    const m = range !== undefined && part.health > 0 ? this.muzzle(robot, part) : undefined;
+    // `cast`: this tick's muzzle and the ray already cast from it over the sight's range (a laser's beam).
+    const m = cast ? cast.m : range !== undefined && part.health > 0 ? this.muzzle(robot, part) : undefined;
     if (range === undefined || !m) return;
     const sight: GunSight = { distance: range, side: SIGHT.nothing, id: 0, aim: atan2(m.dy, m.dx) };
-    const hit = this.physics.castRay(m.x, m.y, m.dx, m.dy, range, (b, owner) => owner === part.id && bodies.get(b) === robot, part.id);
+    const hit = cast ? cast.hit : this.physics.castRay(m.x, m.y, m.dx, m.dy, range, (b, owner) => owner === part.id && bodies.get(b) === robot, part.id);
     if (hit) {
       sight.distance = hit.distance;
       const hitRobot = bodies.get(hit.body);
@@ -2822,7 +2855,7 @@ export class World {
 
   /** A bay's hollow as probes: a ball a little smaller than a cell on each of its cells (any tilt). */
   private hollowProbes(robot: Robot, bay: PartInstance, placed: PlacedPart): { x: number; y: number; shape: ShapeSpec }[] {
-    const pose = partWorldPose(this, robot, bay.id);
+    const pose = this.poseOf(robot, bay.id);
     const c = cos(pose.angle);
     const s = sin(pose.angle);
     return hollowAt(placed, bay.def).map((h) => {
@@ -3597,7 +3630,7 @@ export class World {
       const p = robot.parts.get(id);
       if (!p) continue;
       if (listed !== undefined && !listedPart(listed, p, scope)) continue;
-      const pose = partWorldPose(this, robot, id);
+      const pose = this.poseOf(robot, id);
       const out: Record<string, number> = {};
       for (const o of p.def.outputs) {
         const v = referenceOutput(robot, p, id, o.name, reads, this.unlimited);
@@ -3692,7 +3725,7 @@ export class World {
       const spec = p?.def.sensor;
       // A sensor works only once it has been powered (the behavior sets `sensing` each tick); before its first tick it sees nothing.
       if (!p || !spec || p.sensing !== true) continue;
-      const pose = partWorldPose(this, robot, id);
+      const pose = this.poseOf(robot, id);
       // Batch: a sensor inside a jammer's bubble sees nothing. Titans: but for what is within the bubble's `near` of it.
       const near = bubbles ? jamNear(bubbles, pose) : undefined;
       if (near !== undefined && !(near > 0)) continue;
@@ -3730,7 +3763,7 @@ export class World {
     const coreId = r.primaryCoreId;
     const core = coreId !== undefined && this.controllers.has(r.id) && r.parts.has(coreId);
     if (core) {
-      const pose = partWorldPose(this, r, coreId);
+      const pose = this.poseOf(r, coreId);
       const s = this.bodyState(r.groups[r.parts.get(coreId)?.group ?? 0]?.bodyId ?? 0);
       return { core, pos: { x: pose.x, y: pose.y }, vel: { x: s.vx, y: s.vy }, center, mass };
     }
@@ -3773,7 +3806,7 @@ export class World {
       const p = robot.parts.get(id);
       const spec = p?.def.radio;
       if (!p || !spec || p.sensing !== true) continue;
-      const pose = partWorldPose(this, robot, id);
+      const pose = this.poseOf(robot, id);
       // Batch (integration): a radio inside a jammer's bubble neither sends nor hears, like a sensor there.
       if (bubbles && jammed(bubbles, pose)) continue;
       out.push({ x: pose.x, y: pose.y, range: spec.range });
@@ -3789,7 +3822,7 @@ export class World {
    * (ties: robot order). Shared contacts are never remembered for `scan(id)`.
    */
   private withRadio(robot: Robot, own: ScriptContact[], radios: RadioPose[], decoysOut?: Map<number, SeenDecoy>): ScriptContact[] {
-    const from = partWorldPose(this, robot, robot.primaryCoreId ?? robot.rootId);
+    const from = this.poseOf(robot, robot.primaryCoreId ?? robot.rootId);
     const have = new Set(own.map((c) => c.id));
     const reach = new Map<Robot, boolean>();
     const inReach = (friend: Robot): boolean => {
@@ -3883,7 +3916,7 @@ export class World {
     if (sensors.length === 0) return { sensors: false, contacts: [] };
     const terrain = this.terrainBoxes();
     const coreId = robot.primaryCoreId ?? robot.rootId;
-    const from = partWorldPose(this, robot, coreId);
+    const from = this.poseOf(robot, coreId);
     const lit = this.burningDecoys();
     const bubbles = this.jamBubbles();
     const clouds = this.blockingClouds();
@@ -3947,7 +3980,7 @@ export class World {
         if (part.decoyOf !== r.id) others++;
         const group = r.groups[part.group];
         if (!group) continue;
-        const pose = partWorldPose(this, r, part.id);
+        const pose = this.poseOf(r, part.id);
         const s = this.bodyState(group.bodyId);
         const list = of.get(part.decoyOf) ?? [];
         list.push({ robot: r, partId: part.id, pos: { x: pose.x, y: pose.y }, vel: { x: s.vx, y: s.vy } });
@@ -4039,6 +4072,12 @@ export class World {
    * `partWorldPose` for a part in hand: the physics keeps each body's state and the cosine and sine of its angle for
    * the tick (`PhysicsWorld.turn`), so nothing is worked out twice. The same arithmetic, so the same numbers.
    */
+  private poseOf(robot: Robot, partId: string): { x: number; y: number; angle: number } {
+    const part = robot.parts.get(partId);
+    return part ? this.partPose(robot, part) : partWorldPose(this, robot, partId);
+  }
+
+  /** `partWorldPose` (`poseOf`) for a part in hand. */
   private partPose(robot: Robot, part: PartInstance): { x: number; y: number; angle: number } {
     const group = robot.groups[part.group];
     // No body: the plain reader says what is wrong.
@@ -4145,7 +4184,12 @@ export class World {
       const entries = early ? list.early : list.late;
       // Nothing plans: every chunk would ask for nothing, which grants in full and changes nothing.
       if (entries.length === 0) continue;
-      const planned: (PlannedDraw & { action: PlannedAction })[] = [];
+      // This pass's actions, their entries and their requests, in planned order: kept on the list and written over each
+      // pass (nothing runs the behaviors of a robot inside one of its own actions), not an object per action per tick.
+      const actions = (list.actions ??= []);
+      const acted = (list.acted ??= []);
+      const requests = (list.requests ??= []);
+      let count = 0;
       // Each chunk's requests, summed in planned order from 0 (as a filter and a reduce would), so the floats match.
       const sums: number[] = new Array<number>(robot.chunks.length).fill(0);
       const chans = this.channels.get(robot.id);
@@ -4171,15 +4215,31 @@ export class World {
         const load = Number.isFinite(action?.load) ? Math.max(0, Math.min(1, action?.load ?? 0)) : 0;
         if (action) {
           const request = entry.part.def.powerDraw * load * this.dt;
-          planned.push({ action, part: entry.part, chunk: entry.chunk, request });
+          actions[count] = action;
+          acted[count] = entry;
+          requests[count] = request;
+          count++;
           if (entry.chunk >= 0 && entry.chunk < sums.length) sums[entry.chunk] = (sums[entry.chunk] ?? 0) + request;
         }
       }
       const grants = robot.chunks.map((_, c) => this.resolvePool(robot, c, sums[c] ?? 0, list));
-      if (list.power) (list.drew ??= []).push(planned);
+      if (list.power) {
+        const planned: (PlannedDraw & { action: PlannedAction })[] = [];
+        for (let i = 0; i < count; i++) {
+          const entry = acted[i] as BehaviorEntry;
+          planned.push({ action: actions[i] as PlannedAction, part: entry.part, chunk: entry.chunk, request: requests[i] as number });
+        }
+        (list.drew ??= []).push(planned);
+      }
       // A part that asks for nothing (no power draw, or idle) acts in full whatever the pool holds. A sealed part has no
       // chunk's pool to draw on, so what it asks for is never granted.
-      for (const p of planned) p.action.run(p.request > 0 ? (grants[p.chunk] ?? 0) : 1);
+      for (let i = 0; i < count; i++) {
+        const request = requests[i] as number;
+        (actions[i] as PlannedAction).run(request > 0 ? (grants[(acted[i] as BehaviorEntry).chunk] ?? 0) : 1);
+      }
+      // Nothing of this pass is held past it.
+      actions.length = 0;
+      acted.length = 0;
       const back = list.back as Map<number, number> | undefined;
       list.back = undefined;
       if (back && !this.unlimited) {
@@ -4391,7 +4451,7 @@ export class World {
         if (part.def.jammer !== undefined) {
           h.addInt(part.burn ?? -1);
           if ((part.burn ?? 0) > 0 && robot.groups[part.group]) {
-            const pose = partWorldPose(this, robot, part.id);
+            const pose = this.poseOf(robot, part.id);
             h.addF64(pose.x);
             h.addF64(pose.y);
           }
@@ -4812,6 +4872,10 @@ interface BehaviorList {
   ownOf: unknown;
   /** Each chunk's energy parts in id order, found on first use (`energyParts`). */
   pools?: PartInstance[][];
+  /** `runBehaviors`' scratch lists for one pass: the actions planned, their entries, and their requests. */
+  actions?: PlannedAction[];
+  acted?: BehaviorEntry[];
+  requests?: number[];
   /** This tick, per chunk with live reactors (a sparse array): what they made and may make (`runReactors`). */
   power?: ReactorPower[] | undefined;
   /** This tick, on a robot with `power`: what each behavior pass asked for. */

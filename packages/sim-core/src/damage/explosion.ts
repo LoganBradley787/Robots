@@ -48,17 +48,27 @@ export function blastEffects(center: { x: number; y: number }, spec: ExplodeSpec
     const dy = c.y - center.y;
     return Math.sqrt(dx * dx + dy * dy) <= reach ? [i] : [];
   });
+  // Each blocker's and each terrain box's cosine and sine, worked out once rather than for every line tested against it
+  // (`segmentHitsBox` would work out the same numbers each time).
+  const bc = blockers.map((j) => cos((cells[j] as BlastCell).angle));
+  const bs = blockers.map((j) => sin((cells[j] as BlastCell).angle));
+  const tc = terrain.map((t) => cos(t.angle));
+  const ts = terrain.map((t) => sin(t.angle));
   cells.forEach((c, i) => {
     const dx = c.x - center.x;
     const dy = c.y - center.y;
     const d = Math.sqrt(dx * dx + dy * dy);
     if (d < spec.radius) {
       let hits = 0;
-      for (const j of blockers) {
+      for (let q = 0; q < blockers.length; q++) {
+        const j = blockers[q] as number;
         const b = cells[j] as BlastCell;
-        if (j !== i && segmentHitsBox(center.x, center.y, c.x, c.y, b.x, b.y, COVER_HALF, COVER_HALF, b.angle)) hits++;
+        if (j !== i && segmentHitsTurnedBox(center.x, center.y, c.x, c.y, b.x, b.y, COVER_HALF, COVER_HALF, bc[q] as number, bs[q] as number)) hits++;
       }
-      for (const t of terrain) if (segmentHitsBox(center.x, center.y, c.x, c.y, t.x, t.y, t.hx, t.hy, t.angle)) hits++;
+      for (let q = 0; q < terrain.length; q++) {
+        const t = terrain[q] as BlastBox;
+        if (segmentHitsTurnedBox(center.x, center.y, c.x, c.y, t.x, t.y, t.hx, t.hy, tc[q] as number, ts[q] as number)) hits++;
+      }
       damage[i] = spec.damage * (1 - d / spec.radius) * powInt(COVER_FACTOR, hits);
     }
     if (d < spec.pushRadius && d > 1e-9) {

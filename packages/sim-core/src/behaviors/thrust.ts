@@ -36,19 +36,37 @@ class Push implements PlannedAction {
   }
 
   run(grant: number): void {
-    push(this.ctx, this.acts, this.load * grant, swivelAngle(this.ctx));
+    const k = constantsOf(this.ctx);
+    push(this.ctx, k, this.acts, this.load * grant, swivelAngle(this.ctx, k.swivel));
   }
 }
 
+/** A thruster def's `maxForce` and `swivel` (`ctx.config`, read once per def: a def never changes). */
+interface ThrustConstants {
+  maxForce: number;
+  swivel: number;
+}
+
+const constants = new WeakMap<object, ThrustConstants>();
+
+function constantsOf(ctx: BehaviorContext): ThrustConstants {
+  const def = ctx.part.def;
+  let k = constants.get(def);
+  if (!k) {
+    k = { maxForce: ctx.config('maxForce'), swivel: ctx.config('swivel') };
+    constants.set(def, k);
+  }
+  return k;
+}
+
 /** Batch: how far the push is tilted this tick, in radians counterclockwise (0 for a part with no `swivel` config). */
-function swivelAngle(ctx: BehaviorContext): number {
-  const max = ctx.config('swivel');
+function swivelAngle(ctx: BehaviorContext, max: number): number {
   if (max <= 0) return 0;
   return (Math.max(-1, Math.min(1, ctx.value('swivel'))) * max * Math.PI) / 180;
 }
 
 /** Pushes with `t` (0 to 1) of maxForce, as a force for this tick at the part's cell center, tilted by `tilt` radians. */
-function push(ctx: BehaviorContext, acts: Face, t: number, tilt: number): void {
+function push(ctx: BehaviorContext, k: ThrustConstants, acts: Face, t: number, tilt: number): void {
   const face = faceDir(rotateFace(acts, ctx.part.rot));
   // Turn the push direction by the swivel (exactly the face direction when there is none).
   const dir = tilt === 0 ? face : { x: cos(tilt) * face.x - sin(tilt) * face.y, y: sin(tilt) * face.x + cos(tilt) * face.y };
@@ -58,6 +76,6 @@ function push(ctx: BehaviorContext, acts: Face, t: number, tilt: number): void {
   const dy = n * dir.x + c * dir.y;
   const px = s.x + c * ctx.part.localX - n * ctx.part.localY;
   const py = s.y + n * ctx.part.localX + c * ctx.part.localY;
-  const force = t * ctx.config('maxForce');
+  const force = t * k.maxForce;
   ctx.physics.addForceAt(ctx.group.bodyId, dx * force, dy * force, px, py);
 }

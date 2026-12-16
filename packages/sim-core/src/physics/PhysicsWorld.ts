@@ -282,6 +282,13 @@ export class PhysicsWorld {
   private readonly fixedBodies = new Set<BodyId>();
   /** The colliders of one cell each (`owners`) by owner, in creation order: a part id can be on more than one robot. */
   private readonly ownerHandles = new Map<string, number[]>();
+  /** Colliders with no owner on a dynamic body (a world file's loose box): terrain that moves. */
+  private readonly movingTerrain = new Set<number>();
+  /**
+   * `terrainBoxes` as last worked out: good until a collider with no owner comes or goes, and never kept while one is
+   * on a dynamic body (it moves). Shared: nothing may write to it.
+   */
+  private terrainKept: TerrainBox[] | undefined;
   /** Colliders that are several cells (`addCellBox`): which part each cell is. A collider is here or in `owners`. */
   private readonly boxes = new Map<number, CellBox>();
   /**
@@ -356,6 +363,10 @@ export class PhysicsWorld {
     this.readings.delete(bodyId);
     this.fresh.push({ handle: collider.handle, r: shape.shape === 'box' ? shape.hx + shape.hy : shape.radius, x: NaN, y: NaN });
     this.noteCollider(bodyId, collider.handle);
+    if (owner === undefined) {
+      this.terrainKept = undefined;
+      if (!this.fixedBodies.has(bodyId)) this.movingTerrain.add(collider.handle);
+    }
     if (owner !== undefined) {
       this.owners.set(collider.handle, owner);
       const list = this.ownerHandles.get(owner);
@@ -405,6 +416,8 @@ export class PhysicsWorld {
     for (const h of this.helpers.get(id) ?? []) this.removeBody(h);
     this.helpers.delete(id);
     const body = this.body(id);
+    // A collider with no owner going takes the terrain with it.
+    for (const handle of this.collidersAt.get(id) ?? []) if (!this.owners.has(handle) && !this.boxes.has(handle)) this.terrainKept = undefined;
     for (const handle of this.owned.get(id)?.handles ?? []) {
       const owner = this.owners.get(handle);
       if (owner !== undefined) {
@@ -420,7 +433,10 @@ export class PhysicsWorld {
     }
     this.owned.delete(id);
     // Rapier removes a body's colliders with it.
-    for (const handle of this.collidersAt.get(id) ?? []) this.colliderBody.delete(handle);
+    for (const handle of this.collidersAt.get(id) ?? []) {
+      this.colliderBody.delete(handle);
+      this.movingTerrain.delete(handle);
+    }
     this.collidersAt.delete(id);
     this.fixedBodies.delete(id);
     for (const jointId of this.jointsAt.get(id) ?? []) {
@@ -635,6 +651,7 @@ export class PhysicsWorld {
 
   /** Terrain colliders (no owner) that are boxes, in creation order. */
   terrainBoxes(): TerrainBox[] {
+    if (this.terrainKept) return this.terrainKept;
     const out: TerrainBox[] = [];
     this.world.forEachCollider((c) => {
       if (this.owners.has(c.handle) || this.boxes.has(c.handle) || !(c.shape instanceof RAPIER.Cuboid)) return;
@@ -642,6 +659,8 @@ export class PhysicsWorld {
       const h = c.shape.halfExtents;
       out.push({ x: t.x, y: t.y, hx: h.x, hy: h.y, angle: c.rotation() });
     });
+    // Fixed terrain never moves: the same boxes until a collider with no owner comes or goes.
+    if (this.movingTerrain.size === 0) this.terrainKept = out;
     return out;
   }
 
@@ -1451,6 +1470,7 @@ export class PhysicsWorld {
     const handle = this.world.createCollider(desc, this.body(id)).handle;
     this.fresh.push({ handle, r: w / 2 + h / 2, x: NaN, y: NaN });
     this.noteCollider(id, handle);
+    this.terrainKept = undefined;
     return id;
   }
 
