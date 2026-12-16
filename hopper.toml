@@ -1,0 +1,13 @@
+# Robots on hopper: one job is one headless duel. Setup guide: ~/Documents/hopper/docs/setup-a-project.md
+name = "robots"
+workspace = "kept"
+install = ["pnpm", "install", "--frozen-lockfile", "--prefer-offline"]
+# Job arguments: a, b (blueprint names), seed, seconds (fight length; 1800 for judging), extra (a list, may be empty: ["--ya", "50", "--yb", "50"]).
+run = ["node", "scripts/hopper-duel.mjs", "{out}", "{a}", "{b}", "{seed}", "{seconds}", "{extra...}"]
+requires = ["node>=20", "pnpm"]
+expected_runtime = "15m"
+max_runtime = "2h"
+
+[resources]
+cpu = 1
+ram_gb = 1

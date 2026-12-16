@@ -20,3 +20,5 @@ docs/questions-pending.md
 docs/START-HERE.md
 docs/handoff-*.md
 docs/claude-local/
+# Hopper results copied back (hopper results <run> --to results/<label>)
+results/
