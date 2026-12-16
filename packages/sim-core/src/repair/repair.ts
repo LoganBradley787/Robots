@@ -164,8 +164,30 @@ function cellsOf(part: AssemblyPart): { x: number; y: number; faces: readonly Fa
   });
 }
 
-/** Each robot's live cells, kept until it changes. Derived, never hashed. */
-const liveCells = new WeakMap<Robot, { version: number; parts: Robot['parts']; size: number; at: Map<number, { part: PartInstance; faces: readonly Face[] }> }>();
+/** A live part's cell in the robot's cell map (`cellsOfRobot`). */
+type CellEntry = { part: PartInstance; faces: readonly Face[] };
+
+/**
+ * Each robot's live cells, kept until it changes, and then brought up to date rather than made again: a titan under fire
+ * loses a part most ticks, and making its thousands of cells anew each time was a few percent of a duel. Derived, never
+ * hashed.
+ */
+interface LiveCells {
+  version: number;
+  parts: Robot['parts'];
+  size: number;
+  at: Map<number, CellEntry>;
+  /**
+   * The parts in the map, each with the cells it went in with (`kept`): the first `ordered` in the order of `parts`
+   * when it was last walked, then those landed since (`finishBuild`).
+   */
+  list: PartInstance[];
+  kept: CellsKept[];
+  ordered: number;
+  /** Whether two parts ever had one cell: the last one in it has it, so the map is made again on any change. */
+  shared: boolean;
+}
+const liveCells = new WeakMap<Robot, LiveCells>();
 
 /**
  * A live part's cells as `cellsOfRobot` keys them, kept with everything they are made from: a robot's map is made
@@ -195,16 +217,106 @@ function keptCellsOf(part: PartInstance): CellsKept {
   return kept;
 }
 
-function cellsOfRobot(robot: Robot): Map<number, { part: PartInstance; faces: readonly Face[] }> {
+/**
+ * Whether the cells kept for a part (by `keptCellsOf` for that very part) are still its cells, without looking them up:
+ * its place, turn, kind and footprint are set when it is made and never change, so only its grips and cut faces can.
+ */
+const cellsStill = (k: CellsKept, part: PartInstance): boolean => k.holding === part.holding && k.cut === part.cut;
+
+function cellsOfRobot(robot: Robot): Map<number, CellEntry> {
   const had = liveCells.get(robot);
   if (had && had.version === robot.version && had.parts === robot.parts && had.size === robot.parts.size) return had.at;
-  const at = new Map<number, { part: PartInstance; faces: readonly Face[] }>();
+  if (had && !had.shared && cellsUpdated(had, robot)) return had.at;
+  const at = new Map<number, CellEntry>();
+  const list: PartInstance[] = [];
+  const kept: CellsKept[] = [];
+  let count = 0;
   for (const part of robot.parts.values()) {
     const k = keptCellsOf(part);
-    for (let i = 0; i < k.keys.length; i++) at.set(k.keys[i] as number, k.entries[i] as { part: PartInstance; faces: readonly Face[] });
+    list.push(part);
+    kept.push(k);
+    count += k.keys.length;
+    for (let i = 0; i < k.keys.length; i++) at.set(k.keys[i] as number, k.entries[i] as CellEntry);
   }
-  liveCells.set(robot, { version: robot.version, parts: robot.parts, size: robot.parts.size, at });
+  liveCells.set(robot, { version: robot.version, parts: robot.parts, size: robot.parts.size, at, list, kept, ordered: list.length, shared: at.size !== count });
   return at;
+}
+
+/**
+ * The robot's cell map brought up to date from what it was, if that can be told for certain: true if so. The robot's
+ * parts are walked beside the map's (both in blueprint order, lost ones passed over, landed ones among them): a part
+ * gone takes its cells out, a part new to the map or whose cells changed (a face cut, a bay holding) puts its own in
+ * after. That is the map made anew: no two parts had a cell (`shared`), and none do now (else false). False, and it is
+ * made anew, also when the parts are out of step with the map's (never, but not proven).
+ */
+function cellsUpdated(had: LiveCells, robot: Robot): boolean {
+  const { at, list, kept, ordered } = had;
+  const parts = robot.parts;
+  const nextList: PartInstance[] = [];
+  const nextKept: CellsKept[] = [];
+  /** Cells going in, once every part gone is out. */
+  const adds: CellsKept[] = [];
+  const tail = list.length - ordered;
+  const tailTaken = tail > 0 ? new Uint8Array(tail) : undefined;
+  const drop = (part: PartInstance, k: CellsKept): void => {
+    for (const key of k.keys) if (at.get(key)?.part === part) at.delete(key);
+  };
+  let c = 0;
+  for (const part of parts.values()) {
+    while (c < ordered) {
+      const q = list[c] as PartInstance;
+      if (q === part || parts.get(q.id) === q) break;
+      drop(q, kept[c] as CellsKept);
+      c++;
+    }
+    let i = -1;
+    if (c < ordered && list[c] === part) i = c++;
+    else if (tailTaken) {
+      for (let t = 0; t < tail; t++) {
+        if (tailTaken[t] === 0 && list[ordered + t] === part) {
+          tailTaken[t] = 1;
+          i = ordered + t;
+          break;
+        }
+      }
+    }
+    if (i >= 0 && cellsStill(kept[i] as CellsKept, part)) {
+      nextList.push(part);
+      nextKept.push(kept[i] as CellsKept);
+      continue;
+    }
+    if (i >= 0) drop(part, kept[i] as CellsKept);
+    const k = keptCellsOf(part);
+    adds.push(k);
+    nextList.push(part);
+    nextKept.push(k);
+  }
+  // What the walk did not meet is gone; still there, it was out of step.
+  for (; c < ordered; c++) {
+    const q = list[c] as PartInstance;
+    if (parts.get(q.id) === q) return false;
+    drop(q, kept[c] as CellsKept);
+  }
+  for (let t = 0; t < tail; t++) {
+    if (tailTaken?.[t] === 1) continue;
+    const q = list[ordered + t] as PartInstance;
+    if (parts.get(q.id) === q) return false;
+    drop(q, kept[ordered + t] as CellsKept);
+  }
+  for (const k of adds) {
+    for (let i = 0; i < k.keys.length; i++) {
+      const key = k.keys[i] as number;
+      if (at.has(key)) return false;
+      at.set(key, k.entries[i] as CellEntry);
+    }
+  }
+  had.list = nextList;
+  had.kept = nextKept;
+  had.ordered = nextList.length;
+  had.version = robot.version;
+  had.parts = parts;
+  had.size = parts.size;
+  return true;
 }
 
 /**
@@ -659,7 +771,12 @@ function finishBuild(host: RepairHost, robot: Robot, job: RepairJob, placed: Pla
   const parts = addPart(robot, part);
   if (fresh) {
     const k = keptCellsOf(part);
-    for (let i = 0; i < k.keys.length; i++) cells.at.set(k.keys[i] as number, k.entries[i] as { part: PartInstance; faces: readonly Face[] });
+    for (let i = 0; i < k.keys.length; i++) {
+      if (cells.at.has(k.keys[i] as number)) cells.shared = true;
+      cells.at.set(k.keys[i] as number, k.entries[i] as CellEntry);
+    }
+    cells.list.push(part);
+    cells.kept.push(k);
     cells.parts = parts;
     cells.size = parts.size;
   }
@@ -939,6 +1056,12 @@ interface AttachGraph {
   scopes: ReadonlySet<string> | undefined;
   /** Whether `next` came from the cell map (`touchingOf`), which a landing part can be added to. */
   byCells: boolean;
+  /**
+   * The parts not dead, by index, in the order of the robot's parts when it was last walked (`refreshed`), and those
+   * landed since (`growGraph`): the robot's parts are walked beside them, not looked up one by one.
+   */
+  order: number[];
+  tail: number[];
 }
 const attachGraphs = new WeakMap<Robot, AttachGraph>();
 
@@ -962,7 +1085,8 @@ function attachGraph(robot: Robot): AttachGraph {
   const touching = live.length > 0 ? touchingOf(robot, live, index, cells) : [];
   const next = touching ?? assembledOf(live, root);
   const dead = live.map(() => 0);
-  const graph: AttachGraph = { version: robot.version, parts: robot.parts, size: robot.parts.size, core: robot.primaryCoreId, live, index, root, next, dead, alive: live.length, cells, scopes: heldScopes(robot), byCells: touching !== undefined };
+  const order = live.map((_, i) => i);
+  const graph: AttachGraph = { version: robot.version, parts: robot.parts, size: robot.parts.size, core: robot.primaryCoreId, live, index, root, next, dead, alive: live.length, cells, scopes: heldScopes(robot), byCells: touching !== undefined, order, tail: [] };
   attachGraphs.set(robot, graph);
   return graph;
 }
@@ -977,36 +1101,71 @@ function refreshed(robot: Robot, graph: AttachGraph): boolean {
   const core = robot.primaryCoreId;
   if (!graph.byCells || core === undefined || core !== graph.core || graph.live[graph.root]?.id !== core || graph.dead[graph.root] === 1) return false;
   const sealed = partLists(robot).sealed;
-  const { live, index, dead, cells } = graph;
-  const seen = new Uint8Array(live.length);
+  const { live, index, dead, cells, order, tail } = graph;
+  const parts = robot.parts;
   let scopes: Set<string> | undefined;
-  let count = 0;
-  for (const part of robot.parts.values()) {
+  // The robot's parts walked beside the graph's (`order`, then `tail`): one the walk passes over is lost if the robot
+  // no longer has it; still there, the two are out of step (never, but not proven) and the graph is made again.
+  const nextOrder: number[] = [];
+  const lost: number[] = [];
+  const tailTaken = tail.length > 0 ? new Uint8Array(tail.length) : undefined;
+  let c = 0;
+  for (const part of parts.values()) {
     if (part.holding === true && part.holds !== undefined) (scopes ??= new Set()).add(part.holds);
-    if (sealed.has(part.id)) {
-      if (index.has(part.id)) return false;
+    while (c < order.length) {
+      const j = order[c] as number;
+      const q = live[j] as PartInstance;
+      if (q === part || parts.get(q.id) === q) break;
+      lost.push(j);
+      c++;
+    }
+    let i = -1;
+    if (c < order.length && live[order[c] as number] === part) i = order[c++] as number;
+    else if (tailTaken) {
+      for (let t = 0; t < tail.length; t++) {
+        if (tailTaken[t] === 0 && live[tail[t] as number] === part) {
+          tailTaken[t] = 1;
+          i = tail[t] as number;
+          break;
+        }
+      }
+    }
+    if (sealed.size > 0 && sealed.has(part.id)) {
+      if (i >= 0) return false;
       continue;
     }
-    const i = index.get(part.id);
-    if (i === undefined || live[i] !== part || keptCellsOf(part) !== cells[i]) return false;
-    seen[i] = 1;
-    count++;
+    if (i < 0 || !cellsStill(cells[i] as CellsKept, part)) return false;
+    nextOrder.push(i);
   }
-  if (seen[graph.root] === 0) return false;
-  const running = robot.parts.get(core)?.tags[0];
+  for (; c < order.length; c++) {
+    const j = order[c] as number;
+    const q = live[j] as PartInstance;
+    if (parts.get(q.id) === q) return false;
+    lost.push(j);
+  }
+  for (let t = 0; t < tail.length; t++) {
+    if (tailTaken?.[t] === 1) continue;
+    const j = tail[t] as number;
+    const q = live[j] as PartInstance;
+    if (parts.get(q.id) === q) return false;
+    lost.push(j);
+  }
+  if (lost.includes(graph.root)) return false;
+  const running = parts.get(core)?.tags[0];
   if (scopes && running !== undefined) scopes.delete(running);
-  if (count !== graph.alive) {
-    for (let i = 0; i < live.length; i++) {
-      if (seen[i] === 1 || dead[i] === 1) continue;
+  if (lost.length > 0) {
+    for (const i of lost) {
       dead[i] = 1;
       index.delete((live[i] as PartInstance).id);
     }
-    graph.alive = count;
+    graph.alive = nextOrder.length;
     reachKept.delete(graph);
   }
+  graph.order = nextOrder;
+  graph.tail = [];
   graph.version = robot.version;
-  graph.parts = robot.parts;
-  graph.size = robot.parts.size;
+  graph.parts = parts;
+  graph.size = parts.size;
   graph.scopes = scopes;
   return true;
 }
@@ -1100,6 +1259,7 @@ function growGraph(robot: Robot, graph: AttachGraph, part: PartInstance): void {
   graph.dead.push(0);
   graph.alive++;
   graph.cells.push(k);
+  graph.tail.push(n);
   for (let c = 0; c < k.keys.length; c++) {
     const key = k.keys[c] as number;
     for (const f of (k.entries[c] as { faces: readonly Face[] }).faces) {

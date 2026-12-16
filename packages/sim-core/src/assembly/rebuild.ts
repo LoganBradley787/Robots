@@ -397,7 +397,10 @@ function stillWhole(robot: Robot, k: Kept, active: string | undefined): Piece | 
     const partIds = changed.has(old) ? members.map((i) => ids[i] as string) : was.partIds;
     // A jointed group's origin is its joint part, as in `assembleParts`.
     const g: BuildGroup = { index, partIds, originId: was.joint?.partId ?? (old === rootGroup ? rootId : (partIds[0] as string)) };
-    if (changed.has(old)) g.parts = members.map((i) => k.parts[i] as PartInstance);
+    if (changed.has(old)) {
+      g.parts = members.map((i) => k.parts[i] as PartInstance);
+      g.was = was.partIds;
+    }
     if (was.joint) g.joint = { partId: was.joint.partId, parentGroup: newIndex.get(was.joint.parentGroup) as number };
     return g;
   });
@@ -620,7 +623,14 @@ function grownWhole(robot: Robot, k: Kept, active: string | undefined, changed: 
     const mine = members[old] as number[];
     const partIds = same ? was.partIds : mine.map((at) => (list[at] as PartInstance).id);
     const g: BuildGroup = { index, partIds, originId: was.joint?.partId ?? (old === rootGroup ? rootId : (partIds[0] as string)) };
-    if (!same) g.parts = mine.map((at) => list[at] as PartInstance);
+    if (!same) {
+      g.parts = mine.map((at) => list[at] as PartInstance);
+      g.was = was.partIds;
+      g.fresh = new Uint8Array(mine.length);
+      mine.forEach((at, j) => {
+        if ((oldOf[at] as number) < 0) (g.fresh as Uint8Array)[j] = 1;
+      });
+    }
     if (was.joint) g.joint = { partId: was.joint.partId, parentGroup: newIndex[was.joint.parentGroup] as number };
     return g;
   });
