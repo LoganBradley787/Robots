@@ -335,6 +335,13 @@ function census() {
   return CENSUS;
 }
 
+/** Its parts' ids. Read only: kept with the census. */
+function liveIds() {
+  const c = census();
+  if (c.ids === undefined) c.ids = new Set(parts.map((p) => p.id));
+  return c.ids;
+}
+
 /** Cells with a part in them now (each part's own cell). Read only: kept with the census. */
 function cells() {
   const c = census();
@@ -461,7 +468,10 @@ function wants(gone, g, at, front, lean, grounded, liftShort, neck) {
   const faces = reach.filter((q) => ['armorplate', 'frame', 'densebattery'].includes(q.type) && calm(q.x, q.y));
   const plate = (p) => (front && p.type === 'armorplate' ? facing(p.x, p.y, front) : 0);
   const score = (p) => around(p) + 2 * plate(p);
-  faces.sort((a, b) => score(b) - score(a));
+  // Each face scored once, not once per comparison: the scores do not change while it sorts.
+  const scored = new Map();
+  for (const p of faces) scored.set(p, score(p));
+  faces.sort((a, b) => scored.get(b) - scored.get(a));
   for (const p of faces) if (!(lean && front && p.type === 'armorplate' && plate(p) < backAt)) add(p, 'face', false);
   // 5: the rest.
   // Not jammers: they are the first thing it sells.
@@ -1763,8 +1773,10 @@ function track(enemies) {
   const ry = main.pos.y - self.pos.y;
   const closing = -((main.vel.x - self.vel.x) * rx + (main.vel.y - self.vel.y) * ry) / Math.max(1, Math.hypot(rx, ry));
   let distance = main.distance;
-  for (const p of parts) {
-    if (p.type !== 'cannon' && !(p.type === 'laser' && !p.tags.includes('zap'))) continue;
+  // Its cannons and wall lasers, in parts order: found once a layout (kept with the census).
+  const cen = census();
+  if (cen.sights === undefined) cen.sights = parts.filter((p) => p.type === 'cannon' || (p.type === 'laser' && !p.tags.includes('zap')));
+  for (const p of cen.sights) {
     if (p.out.sightSide === 3 && p.out.sight < distance) distance = p.out.sight;
   }
   const ttc = closing > 0.5 ? Math.max(0, distance - touchR) / closing : Infinity;
@@ -1905,22 +1917,35 @@ function shield(gone, orders) {
   // Each shield plate is tagged with the face it was made for: read off where it is, a plate at a corner counted as
   // the next face and was sold and made again every half beat.
   const faceKey = (flat ? 'x' : 'y') + sd;
-  // The outermost live cell of each row (or column) on that face, and what fills it.
-  const outer = new Map();
-  const at = new Set();
-  for (const p of parts) {
-    for (const c of cellsOfPart(p)) {
-      at.add(key(c.x, c.y));
-      const line = flat ? c.y : c.x;
-      const along = (flat ? c.x : c.y) * sd;
-      const o = outer.get(line);
-      if (!o || along > o.along) outer.set(line, { along, c, p });
+  // The outermost live cell of each row (or column) on that face, and what fills it, and every cell its parts fill:
+  // the same while its parts are, so made once a layout (kept with the census), for each face it is asked for.
+  const cen = census();
+  const held = (cen.shield ??= { at: null, outer: {} });
+  const faceSd = (flat ? 'x' : 'y') + (Object.is(sd, -0) ? '-0' : String(sd));
+  let outer = held.outer[faceSd];
+  if (outer === undefined) {
+    outer = new Map();
+    const all = held.at === null ? new Set() : null;
+    for (const p of parts) {
+      for (const c of cellsOfPart(p)) {
+        if (all !== null) all.add(key(c.x, c.y));
+        const line = flat ? c.y : c.x;
+        const along = (flat ? c.x : c.y) * sd;
+        const o = outer.get(line);
+        if (!o || along > o.along) outer.set(line, { along, c, p });
+      }
     }
+    if (all !== null) held.at = all;
+    held.outer[faceSd] = outer;
   }
+  // Those cells and the cells of the parts being built (`at`, read only below).
+  const partAt = held.at;
+  const jobAt = new Set();
   for (const j of work.jobs) {
     const c = /@/.test(j.part) ? cellOf(j.part) : MADE.get(j.part);
-    if (c) at.add(key(c.x, c.y));
+    if (c) jobAt.add(key(c.x, c.y));
   }
+  const at = { has: (k) => partAt.has(k) || jobAt.has(k) };
   // Lost plates and guns further out than what is there now: its wall and the guns in it, built again by id. A gun
   // comes first: a plate in front of the cell its gun was shot out of took the slot for good (its roof and floor guns
   // fire through gaps in the plates, and one by one the shield closed them).
@@ -2137,7 +2162,7 @@ function refill(orders) {
   let free = work.free;
   const busy = new Set(work.jobs.map((j) => j.part));
   let money = spendable();
-  const live = new Set(parts.map((p) => p.id));
+  const live = liveIds();
   const cost = COST.frame ?? 0.51;
   let n = 0;
   for (const id of ids) {
@@ -2184,7 +2209,7 @@ function power(orders) {
     // What of the block was refused (see the block's sale, below), in its order: a sale under way it would cut off has
     // landed by now, or it waits again.
     const busy = new Set(work.jobs.map((j) => j.part));
-    const live = new Set(parts.map((p) => p.id));
+    const live = liveIds();
     for (const id of plan.ids) {
       if (free <= 0 || orders <= 0) break;
       if (state.sold[id] || busy.has(id) || !live.has(id)) continue;
@@ -2422,7 +2447,7 @@ function deep(gone, orders) {
   const work = jobs();
   let free = work.free;
   if (free <= 0) return orders;
-  const live = new Set(parts.map((p) => p.id));
+  const live = liveIds();
   let money = spendable();
   // Cells sold for boosters, waiting for the sale to land: make them now.
   state.deepCells ??= [];
@@ -2583,11 +2608,24 @@ function armWhy() {
 
 /** Its wall and roof weapons now, by instance: `{ i, parts, gun }`, `gun` the cannon or laser part. */
 function weaponsNow() {
+  // Its weapon parts with the instance each belongs to, in parts order: found once a layout and set of instances (kept
+  // with the census), as every look and guard walked every part for them.
+  const cen = census();
+  if (cen.weapInst !== INST) {
+    const found = [];
+    for (const p of parts) {
+      if (!WEAPONS.includes(p.tags[0])) continue;
+      const i = INST.find((q) => p.tags.some((t) => t.startsWith(q.inst + '.')));
+      if (i) found.push(p, i);
+    }
+    cen.weap = found;
+    cen.weapInst = INST;
+  }
   const out = [];
-  for (const p of parts) {
-    if (!WEAPONS.includes(p.tags[0])) continue;
-    const i = INST.find((q) => p.tags.some((t) => t.startsWith(q.inst + '.')));
-    if (!i) continue;
+  const found = cen.weap;
+  for (let k = 0; k < found.length; k += 2) {
+    const p = found[k];
+    const i = found[k + 1];
     let w = out.find((q) => q.i === i);
     if (!w) out.push((w = { i, parts: [], gun: null }));
     w.parts.push(p);
@@ -2785,10 +2823,23 @@ function loadout() {
   // Its module parts by the instance they belong to (each made part's key tag is `<inst>.<something>`).
   const have = new Set();
   const live = {};
-  for (const p of parts) {
-    if (!LOADOUT.includes(p.tags[0])) continue;
+  // Those parts and the instance of each (or null), in parts order: found once a layout and set of instances (kept
+  // with the census).
+  const cen = census();
+  if (cen.loadInst !== INST) {
+    const found = [];
+    for (const p of parts) {
+      if (!LOADOUT.includes(p.tags[0])) continue;
+      found.push(p, INST.find((q) => p.tags.some((t) => t.startsWith(q.inst + '.'))) ?? null);
+    }
+    cen.load = found;
+    cen.loadInst = INST;
+  }
+  const mods = cen.load;
+  for (let k = 0; k < mods.length; k += 2) {
+    const p = mods[k];
     for (const t of p.tags) have.add(t);
-    const i = INST.find((q) => p.tags.some((t) => t.startsWith(q.inst + '.')));
+    const i = mods[k + 1];
     if (i) (live[i.inst] ??= []).push(p);
   }
   // Wall guns sold out of a cannon's line (see clearLine) are built back once it is gone: once it was made and is not

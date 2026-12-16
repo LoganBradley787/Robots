@@ -36,6 +36,8 @@ export const PRELUDE = String.raw`
   var ABuf = ArrayBuffer;
   var wout = binWrites ? new ABuf(64 * 8) : null;
   var wbuf = binWrites ? new Float64Array(wout) : null;
+  // wbuf's length, kept here: on QuickJS a typed array's length is a getter call on every read.
+  var wcap = binWrites ? 64 : 0;
   var kept = null;
   var entry = null;
   var logs = [];
@@ -220,12 +222,13 @@ export const PRELUDE = String.raw`
       seqC[wcount] = c;
       seqA[wcount] = at;
     }
-    if (2 * wcount + 2 > wbuf.length) {
-      var size = 2 * wbuf.length;
+    if (2 * wcount + 2 > wcap) {
+      var size = 2 * wcap;
       var bigger = new ABuf(size * 8);
       var more = new F64(bigger);
       for (var j = 0; j < 2 * wcount; j++) more[j] = wbuf[j];
       wbuf = more;
+      wcap = size;
       wout = bigger;
       entry.out = bigger;
     }
@@ -489,7 +492,9 @@ export const PRELUDE = String.raw`
   var plainObjs = false;
   function partsCopy() {
     // With lazyPoses and without plainSlice (QuickJS) objs always has its own constructor, undefined (refillLists): no
-    // fast path to lose there, and no two descriptors to read every call.
+    // fast path to lose there, and no two descriptors to read every call. There a short list is copied by an array
+    // literal (listCopy): slice made the same plain array at three times the cost (a missile's whole call, 15%).
+    if (!plainSlice && objs.length <= LIT_MAX) return listCopy(objs);
     if (!plainObjs) {
       var c = describe(ArrayProto, 'constructor');
       var sp = describe(ArrayCtor, speciesKey);
@@ -529,13 +534,15 @@ export const PRELUDE = String.raw`
     var f = lastCF;
     var ok = f[0] === 1;
     var n = f[1];
-    var list = parse(nullsFor(n));
+    var list = nullList(n);
     var k = 2;
     var v;
     if (ok) {
-      // Every number finite (the usual case): straight into the literals, in the same order.
+      // Every number finite (the usual case): straight into the literals, in the same order. A by list of one sensor
+      // (the usual one) is copied in place, without a call.
       for (var i = 0; i < n; i++, k += 13) {
-        list[i] = { id: f[k], side: SIDES[f[k + 1]], core: f[k + 2] === 1, pos: { x: f[k + 3], y: f[k + 4] }, vel: { x: f[k + 5], y: f[k + 6] }, center: { x: f[k + 7], y: f[k + 8] }, mass: f[k + 9], parts: f[k + 10], distance: f[k + 11], by: copyOf(contactBy[f[k + 12]]) };
+        var b = contactBy[f[k + 12]];
+        list[i] = { id: f[k], side: SIDES[f[k + 1]], core: f[k + 2] === 1, pos: { x: f[k + 3], y: f[k + 4] }, vel: { x: f[k + 5], y: f[k + 6] }, center: { x: f[k + 7], y: f[k + 8] }, mass: f[k + 9], parts: f[k + 10], distance: f[k + 11], by: b.length === 1 ? [b[0]] : copyOf(b) };
       }
       return list;
     }
@@ -562,7 +569,7 @@ export const PRELUDE = String.raw`
     if (n === 1) return [b[0]];
     if (n === 2) return [b[0], b[1]];
     if (n === 3) return [b[0], b[1], b[2]];
-    var out = parse(nullsFor(n));
+    var out = nullList(n);
     for (var i = 0; i < n; i++) out[i] = b[i];
     return out;
   }
@@ -615,6 +622,38 @@ export const PRELUDE = String.raw`
   /** '[null,null,...]' with n nulls: parse makes an array whose every index is its own, ready to be filled. */
   function nullsFor(n) {
     return n === 0 ? '[]' : '[' + repeat('null,', n - 1) + 'null]';
+  }
+  // Short arrays made by an array literal, from a function written once per length (newFunction, as for shapes): the
+  // literal makes the array in one step, with every index its own as parse makes them (no setter a script put on
+  // Array.prototype sees it). On QuickJS parse of the same text cost ten times as much, and slice three times: a
+  // missile reading its contacts made one such list every tick. Longer ones are made as before (a function for every
+  // length of a big robot's parts would be thousands of them).
+  var LIT_MAX = 64;
+  var nullFns = create(null);
+  var copyFns = create(null);
+  /** A new array of n nulls, ready to be filled. */
+  function nullList(n) {
+    if (n > LIT_MAX) return parse(nullsFor(n));
+    var fn = nullFns[n];
+    if (fn === undefined) {
+      var body = 'return [';
+      for (var j = 0; j < n; j++) body += j > 0 ? ',null' : 'null';
+      fn = newFunction(body + '];');
+      nullFns[n] = fn;
+    }
+    return fn();
+  }
+  /** A plain array with the elements of o (at most LIT_MAX of them, every index its own), as slice(o) makes it. */
+  function listCopy(o) {
+    var n = o.length;
+    var fn = copyFns[n];
+    if (fn === undefined) {
+      var body = 'return [';
+      for (var j = 0; j < n; j++) body += (j > 0 ? ',o[' : 'o[') + j + ']';
+      fn = newFunction('o', body + '];');
+      copyFns[n] = fn;
+    }
+    return fn(o);
   }
   function num(v) { return v - v === 0 ? v : null; }
   function readX(r) { return r.oxAt === calls ? r.ox : r.gen !== gen ? r.sx : num(F[r.at]); }
@@ -1173,6 +1212,7 @@ export const PRELUDE = String.raw`
       kept = wout;
       wout = buf;
       wbuf = new F64(buf);
+      wcap = wbuf.length;
       entry.out = buf;
       return '';
     },

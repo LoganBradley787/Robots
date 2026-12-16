@@ -424,6 +424,29 @@ function plan(name) {
   if (say > 0.5) log(name, 'x', self.pos.x.toFixed(0), 'y', self.pos.y.toFixed(0));
 }
 
+// Each booster's group from its tags list (kept as long as that list is: a part's tags never change): 1 pa, 2 pb, 3 ra,
+// 4 rb, 5 la, 6 another lift booster.
+const BOOSTS = new WeakMap();
+
+// Its cannons and its lasers not one of its pop-out lasers, in parts order (what standOff reads). Kept while `parts`
+// holds the very same part objects as when it was made (a part keeps its object while unchanged).
+let SIGHTS = null;
+let SIGHTS_OF = null;
+function sights() {
+  const last = SIGHTS_OF;
+  const n = parts.length;
+  if (last !== null && last !== parts && last.length === n) {
+    let i = 0;
+    while (i < n && parts[i] === last[i]) i++;
+    if (i === n) SIGHTS_OF = parts;
+  }
+  if (SIGHTS_OF !== parts) {
+    SIGHTS = parts.filter((p) => p.type === 'cannon' || (p.type === 'laser' && !p.tags.includes('zap')));
+    SIGHTS_OF = parts;
+  }
+  return SIGHTS;
+}
+
 // Guns: blast whatever enemy is on the sight, and note where the enemy's main robot was touched by one.
 function runGuns() {
   if (guns === null || gunParts !== parts.length) {
@@ -444,25 +467,37 @@ function runGuns() {
     const rots = [];
     const pushes = [];
     const lids = [];
+    const hold = nano > 0.5 && ownHold > 0.5;
+    // Over every part, and again each time one is lost or made: boosters (most of them) come first, each one's group
+    // read off its tags once (a part's tags never change: see BOOSTS).
     for (const p of parts) {
-      if (p.type === 'gun') guns.push(p);
-      else if (p.type === 'laser') lasers.push(p);
-      if ((p.type === 'cannon' || (p.type === 'laser' && !p.tags.includes('zap'))) && nano > 0.5 && ownHold > 0.5) made.push(p);
-      else if (p.type === 'rotator') rots.push(p);
-      else if (p.type === 'piston') pushes.push(p);
-      else if (p.type === 'decoupler') lids.push(p);
-      else if (p.type === 'jammer') {
-        if (!(p.out.jamming > 0.5)) pods.push(p);
-      } else if (p.type === 'booster') {
+      const type = p.type;
+      if (type === 'booster') {
         const t = p.tags;
-        if (t.indexOf('pa') >= 0) pa++;
-        else if (t.indexOf('pb') >= 0) pb++;
-        else if (t.indexOf('ra') >= 0) endPlus += Math.abs((p.pos.x - self.pos.x) * ca + (p.pos.y - self.pos.y) * sa) * 400;
-        else if (t.indexOf('rb') >= 0) endMinus += Math.abs((p.pos.x - self.pos.x) * ca + (p.pos.y - self.pos.y) * sa) * 400;
+        let g = BOOSTS.get(t);
+        if (g === undefined) {
+          g = t.indexOf('pa') >= 0 ? 1 : t.indexOf('pb') >= 0 ? 2 : t.indexOf('ra') >= 0 ? 3 : t.indexOf('rb') >= 0 ? 4 : t.indexOf('la') >= 0 ? 5 : 6;
+          BOOSTS.set(t, g);
+        }
+        if (g === 1) pa++;
+        else if (g === 2) pb++;
+        else if (g === 3) endPlus += Math.abs((p.pos.x - self.pos.x) * ca + (p.pos.y - self.pos.y) * sa) * 400;
+        else if (g === 4) endMinus += Math.abs((p.pos.x - self.pos.x) * ca + (p.pos.y - self.pos.y) * sa) * 400;
         else {
           lifts++;
-          if (t.indexOf('la') >= 0) la++;
+          if (g === 5) la++;
         }
+      } else if (type === 'gun') guns.push(p);
+      else if (type === 'laser') {
+        lasers.push(p);
+        if (hold && !p.tags.includes('zap')) made.push(p);
+      } else if (type === 'cannon') {
+        if (hold) made.push(p);
+      } else if (type === 'rotator') rots.push(p);
+      else if (type === 'piston') pushes.push(p);
+      else if (type === 'decoupler') lids.push(p);
+      else if (type === 'jammer') {
+        if (!(p.out.jamming > 0.5)) pods.push(p);
       }
     }
     // Each laser with the rotator and the piston over it (the nearest of each).
@@ -898,8 +933,7 @@ function standOff(t, x, edge, floor) {
   let side = 0;
   const ca = Math.cos(self.angle);
   const sa = Math.sin(self.angle);
-  for (const p of parts) {
-    if (p.type !== 'cannon' && !(p.type === 'laser' && !p.tags.includes('zap'))) continue;
+  for (const p of sights()) {
     const lx = (p.pos.x - self.pos.x) * ca + (p.pos.y - self.pos.y) * sa;
     if (Math.abs(lx) < state.halfWidth - 6) continue;
     n++;
@@ -1328,6 +1362,17 @@ function readBeams(main, seen, ws) {
 // Nano: the part of its hull furthest out each of `HULL_DIRS` ways from its core, as it is turned now (from the core).
 const HULL_DIRS = 16;
 function hullOffsets() {
+  // Each part's offset read once, not once a way: a position is a getter.
+  const sx = self.pos.x;
+  const sy = self.pos.y;
+  const dxs = [];
+  const dys = [];
+  for (const p of parts) {
+    const pos = p.pos;
+    dxs.push(pos.x - sx);
+    dys.push(pos.y - sy);
+  }
+  const n = dxs.length;
   const out = [];
   for (let k = 0; k < HULL_DIRS; k++) {
     const ux = Math.cos((2 * Math.PI * k) / HULL_DIRS);
@@ -1335,15 +1380,16 @@ function hullOffsets() {
     let best = -1e9;
     let bx = 0;
     let by = 0;
-    for (const p of parts) {
-      const dx = p.pos.x - self.pos.x;
-      const dy = p.pos.y - self.pos.y;
-      const v = dx * ux + dy * uy;
+    // No block of its own in the loop: on QuickJS a const made each pass is a fifth of it.
+    let i = 0;
+    while (i < n) {
+      const v = dxs[i] * ux + dys[i] * uy;
       if (v > best) {
         best = v;
-        bx = dx;
-        by = dy;
+        bx = dxs[i];
+        by = dys[i];
       }
+      i++;
     }
     out.push({ x: bx, y: by });
   }
@@ -1444,6 +1490,34 @@ function faces(list, cx, cy) {
 // Where a level side hit lands with its core `d` m over the target's: the rows where the two faces reach furthest
 // toward each other (within 2 m of the most, weighted by how far), as a height from the target's core.
 function contactAt(mine, its, d) {
+  // Only the rows both faces have (u = v - d within FACE too), in the same order: for a whole `d` that is v from lo to
+  // hi. No block of its own in either loop: on QuickJS a const made each pass costs about a fifth of it.
+  if (!Number.isInteger(d)) return contactAtAny(mine, its, d);
+  const lo = Math.max(-FACE, d - FACE);
+  const hi = Math.min(FACE, d + FACE);
+  let best = -1e9;
+  let s = 0;
+  let v = lo;
+  while (v <= hi) {
+    s = mine[v - d + FACE] + its[v + FACE];
+    if (s > best) best = s;
+    v++;
+  }
+  if (best < -1e8) return null;
+  let w = 0;
+  let sv = 0;
+  v = lo;
+  while (v <= hi) {
+    s = mine[v - d + FACE] + its[v + FACE];
+    if (s > best - 2) {
+      w += s - (best - 2);
+      sv += (s - (best - 2)) * v;
+    }
+    v++;
+  }
+  return sv / w;
+}
+function contactAtAny(mine, its, d) {
   let best = -1e9;
   for (let v = -FACE; v <= FACE; v++) {
     const u = v - d;
@@ -1472,9 +1546,20 @@ function contactAt(mine, its, d) {
 // flat faces always meet halfway between the two cores, so the spin is shared; a face worn uneven by earlier hits
 // is not flat. So it tries each height within 24 m of the target's core and takes the one whose contact is far
 // from the target's center and near its own: the target spins, it does not. `armMe` sets how fast it may hit.
+// The last pick and what it was made from: the faces are new lists each time they are measured (never changed in
+// place), so the same lists and the same `comUp` make the same pick. Handed out as a copy.
+let PICKED = null;
 function pickHeight(shape, toRight) {
   const mine = toRight ? state.mine.R : state.mine.L;
   const its = toRight ? shape.faceL : shape.faceR;
+  const comUp = state.comUp;
+  const was = PICKED;
+  if (was !== null && was.mine === mine && was.its === its && Object.is(was.comUp, comUp)) return was.pick === null ? null : { ...was.pick };
+  const pick = pickFor(mine, its);
+  PICKED = { mine, its, comUp, pick: pick === null ? null : { ...pick } };
+  return pick;
+}
+function pickFor(mine, its) {
   let pick = null;
   for (let d = -24; d <= 24; d++) {
     const c = contactAt(mine, its, d);

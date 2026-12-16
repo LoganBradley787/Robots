@@ -1227,6 +1227,34 @@ function faces(list, cx, cy) {
 // Where a level side hit lands with its core `d` m over the target's: the rows where the two faces reach furthest
 // toward each other (within 2 m of the most, weighted by how far), as a height from the target's core.
 function contactAt(mine, its, d) {
+  // Only the rows both faces have (u = v - d within FACE too), in the same order: for a whole `d` that is v from lo to
+  // hi. No block of its own in either loop: on QuickJS a const made each pass costs about a fifth of it.
+  if (!Number.isInteger(d)) return contactAtAny(mine, its, d);
+  const lo = Math.max(-FACE, d - FACE);
+  const hi = Math.min(FACE, d + FACE);
+  let best = -1e9;
+  let s = 0;
+  let v = lo;
+  while (v <= hi) {
+    s = mine[v - d + FACE] + its[v + FACE];
+    if (s > best) best = s;
+    v++;
+  }
+  if (best < -1e8) return null;
+  let w = 0;
+  let sv = 0;
+  v = lo;
+  while (v <= hi) {
+    s = mine[v - d + FACE] + its[v + FACE];
+    if (s > best - 2) {
+      w += s - (best - 2);
+      sv += (s - (best - 2)) * v;
+    }
+    v++;
+  }
+  return sv / w;
+}
+function contactAtAny(mine, its, d) {
   let best = -1e9;
   for (let v = -FACE; v <= FACE; v++) {
     const u = v - d;
@@ -1255,9 +1283,20 @@ function contactAt(mine, its, d) {
 // flat faces always meet halfway between the two cores, so the spin is shared; a face worn uneven by earlier hits
 // is not flat. So it tries each height within 24 m of the target's core and takes the one whose contact is far
 // from the target's center and near its own: the target spins, it does not. `armMe` sets how fast it may hit.
+// The last pick and what it was made from: the faces are new lists each time they are measured (never changed in
+// place), so the same lists and the same `comUp` make the same pick. Handed out as a copy.
+let PICKED = null;
 function pickHeight(shape, toRight) {
   const mine = toRight ? state.mine.R : state.mine.L;
   const its = toRight ? shape.faceL : shape.faceR;
+  const comUp = state.comUp;
+  const was = PICKED;
+  if (was !== null && was.mine === mine && was.its === its && Object.is(was.comUp, comUp)) return was.pick === null ? null : { ...was.pick };
+  const pick = pickFor(mine, its);
+  PICKED = { mine, its, comUp, pick: pick === null ? null : { ...pick } };
+  return pick;
+}
+function pickFor(mine, its) {
   let pick = null;
   for (let d = -24; d <= 24; d++) {
     const c = contactAt(mine, its, d);

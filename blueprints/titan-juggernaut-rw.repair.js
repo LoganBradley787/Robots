@@ -113,7 +113,8 @@ const factsOf = (p) => {
   if (f === undefined) {
     const c = cellOf(p.id);
     const k = key(c.x, c.y);
-    f = { x: c.x, y: c.y, k, turret: turretOf(p), bank: bankOf(p), far: fromCore(c.x, c.y), fixed: state.perch.has(k) || c.y <= state.floor };
+    f = { x: c.x, y: c.y, k, turret: turretOf(p), bank: bankOf(p), far: fromCore(c.x, c.y), fixed: state.perch.has(k) || c.y <= state.floor, offer: -1 };
+    f.offer = offerKind(p.type, f);
     FACTS.set(p.id, f);
   }
   return f;
@@ -494,6 +495,43 @@ function wants(gone, live, front) {
 }
 
 /**
+ * The parts `offers` may give up, as far as what does not change while it has the same parts goes (`at`: the cells
+ * that live, kept with them): in parts order, each its place in `parts`, its facts and its kind: 0 a plate past
+ * `keepR` with a cell beside it empty (off the outside only: sold from the inside, the holes join into a cut), 1 a
+ * plate in the ring past `keepRing`, 2 a frame or gun past `keepR` (for a hard want only). Kept with the look.
+ */
+// A part's kind for `offerable`, from its type and facts (neither ever changes): -1 never offered.
+function offerKind(type, c) {
+  if (type === 'armorplate') {
+    if (c.fixed) return -1;
+    if (c.far <= keepR) return c.far > keepRing ? 1 : -1;
+    return 0;
+  }
+  if (type === 'frame' || type === 'gun') return c.far > keepR ? 2 : -1;
+  return -1;
+}
+
+function offerable(at) {
+  const look = LOOK;
+  if (look !== null && look.parts === parts && look.offer !== undefined && look.offerAt === at) return look.offer;
+  const list = [];
+  let i = 0;
+  for (const p of parts) {
+    let c = FACTS.get(p.id);
+    if (c === undefined) c = factsOf(p);
+    const kind = c.offer;
+    // The cells beside a plate past the keep: x + 1, x - 1, y + 1, y - 1, as keys.
+    if (kind >= 0 && !(kind === 0 && at.has(c.k + 4096) && at.has(c.k - 4096) && at.has(c.k + 1) && at.has(c.k - 1))) list.push({ i, c, kind });
+    i++;
+  }
+  if (look !== null && look.parts === parts) {
+    look.offer = list;
+    look.offerAt = at;
+  }
+  return list;
+}
+
+/**
  * What it gives up for `short` juice, best first, for `think` to pick from (`spare` keeps what would not cut it in two):
  * enough to cover it twice over, so what `spare` turns down still leaves enough. `hard`: for the beams or the keep.
  */
@@ -509,25 +547,21 @@ function offers(short, hard, live, front, busy) {
   // Only plates, and frames and guns for a hard want, can be offered: the type is read first (of 5000 parts, the
   // lookups below for each one were most of a look). What a part's facts are never changes, so reading fewer of them
   // changes nothing.
-  for (const p of parts) {
-    const type = p.type;
-    if (type !== 'armorplate' && !(hard && (type === 'frame' || type === 'gun'))) continue;
+  // What of that never changes while it has the same parts (a part's type and facts, which cells live) is worked out
+  // once a look (`offerable`): the plates past the keep with an empty cell beside, the plates in the ring, and the
+  // frames and guns past the keep, in parts order. Each is then read for what does change, as before.
+  for (const e of offerable(at)) {
+    const kind = e.kind;
+    if (kind === 2 && !hard) continue;
+    const p = parts[e.i];
     const id = p.id;
     if (state.sold[id] || busy.has(id) || keepOut.has(id) || state.fresh[id] || p.on !== '' || time - (state.held[id] ?? -1000) < heldFor) continue;
-    const c = factsOf(p);
-    const far = c.far;
-    if (type === 'armorplate') {
-      if (c.fixed) continue;
-      if (far <= keepR) {
-        if (far > keepRing) keepPlates.push({ p, far });
-        continue;
-      }
-      // Off the outside only: sold from the inside, the holes join into a cut. (The cells beside: x + 1, x - 1, y + 1,
-      // y - 1, as keys.)
-      if (at.has(c.k + 4096) && at.has(c.k - 4096) && at.has(c.k + 1) && at.has(c.k - 1)) continue;
+    if (kind === 0) {
+      const c = e.c;
       const f = front ? facing(c.x, c.y, front) : -1;
-      plates.push({ p, f, far });
-    } else if (hard && far > keepR && (p.type === 'frame' || p.type === 'gun')) rest.push({ p, y: c.y });
+      plates.push({ p, f, far: c.far });
+    } else if (kind === 1) keepPlates.push({ p, far: e.c.far });
+    else rest.push({ p, y: e.c.y });
   }
   const out = [];
   const back = plates.filter((s) => s.f < frontAt).sort((a, b) => a.f - b.f || b.far - a.far);
@@ -617,13 +651,10 @@ const CHANGED = 40;
 function sameParts() {
   const was = LOOK === null ? null : LOOK.parts;
   if (was !== null && was.length === parts.length) {
+    const n = parts.length;
     let i = 0;
-    for (; i < parts.length; i++) {
-      const a = parts[i];
-      const b = was[i];
-      if (a !== b && a.id !== b.id) break;
-    }
-    if (i === parts.length) {
+    while (i < n && (parts[i] === was[i] || parts[i].id === was[i].id)) i++;
+    if (i === n) {
       LOOK.parts = parts;
       return true;
     }
@@ -660,14 +691,18 @@ function lostSince(was) {
   const ask = []; // ids to ask again
   let i = 0;
   let j = 0;
-  while (i < old.length || j < parts.length) {
-    const a = i < old.length ? old[i] : null;
-    const b = j < parts.length ? parts[j] : null;
-    if (a !== null && b !== null && (a === b || a.id === b.id)) {
+  const n0 = old.length;
+  const n1 = parts.length;
+  while (i < n0 || j < n1) {
+    // The run of parts as they were, walked without a block of its own (on QuickJS a const made each pass is a good
+    // part of it).
+    while (i < n0 && j < n1 && (old[i] === parts[j] || old[i].id === parts[j].id)) {
       i++;
       j++;
-      continue;
     }
+    if (i >= n0 && j >= n1) break;
+    const a = i < n0 ? old[i] : null;
+    const b = j < n1 ? parts[j] : null;
     const ia = a === null ? Infinity : ORDER.get(a.id);
     const ib = b === null ? Infinity : ORDER.get(b.id);
     if (ia === undefined || ib === undefined || changed.length >= CHANGED) return lost();
@@ -726,18 +761,25 @@ function liveNow(same) {
   let s = same ? LOOK.live : null;
   if (s === null) {
     s = { at: new Set(), core: -1, rotF: -1, rotB: -1, bank: { fwd: 0, rev: 0 }, turrets: [] };
-    for (let i = 0; i < parts.length; i++) {
-      const p = parts[i];
-      const f = factsOf(p);
-      s.at.add(f.k);
-      if (p.id === state.coreId) s.core = i;
+    // Over every part (5000) each time one is lost or made: each id read once and its facts looked up here, not
+    // through factsOf (a call a part).
+    const at = s.at;
+    const coreId = state.coreId;
+    let i = 0;
+    for (const p of parts) {
+      const id = p.id;
+      let f = FACTS.get(id);
+      if (f === undefined) f = factsOf(p);
+      at.add(f.k);
+      if (id === coreId) s.core = i;
       const t = f.turret;
       if (t) {
-        s.turrets.push(p.id);
+        s.turrets.push(id);
         if (t === 'rotF') s.rotF = i;
         else if (t === 'rotB') s.rotB = i;
       }
       if (f.bank) s.bank[f.bank]++;
+      i++;
     }
     LOOK.live = s;
   }

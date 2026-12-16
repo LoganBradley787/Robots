@@ -587,6 +587,18 @@ interface ContextInternals {
   errorToHandle?(error: unknown): QuickJSHandle;
 }
 
+/**
+ * The standard text encoder where there is one (Node and browsers both have it; not part of the ES library this
+ * package is typed against, so looked up). Only for well formed texts: a lone surrogate the two encoders write
+ * differently, so those go the module's way.
+ */
+const UTF8 = (globalThis as unknown as { TextEncoder?: new () => { encodeInto(text: string, into: Uint8Array): { written: number } } }).TextEncoder;
+const UTF8_ENCODER = UTF8 === undefined ? undefined : new UTF8();
+const wellFormed: (text: string) => boolean = (() => {
+  const fn = (String.prototype as unknown as { isWellFormed?: (this: string) => boolean }).isWellFormed;
+  return typeof fn === 'function' ? (text: string) => fn.call(text) : () => false;
+})();
+
 /** quickjs-emscripten's call of a host function: the context, this, the argument count and words, the function's id. */
 type HostCallFn = (ctx: number, thisVal: number, argc: number, argv: number, fnId: number) => number;
 
@@ -692,9 +704,20 @@ class Wire {
   /** A new string value (`newString`); the caller owns the pointer. */
   newString(text: string): number {
     const m = this.c.module;
-    const bytes = m.lengthBytesUTF8(text) + 1;
-    const ptr = m._malloc(bytes);
-    m.stringToUTF8(text, ptr, bytes);
+    let ptr: number;
+    if (UTF8_ENCODER !== undefined && text.length > 64 && wellFormed(text)) {
+      // The same bytes as the module's own encoder (UTF-8 has one encoding of a well formed text), about 20 times as
+      // fast: a repair answer of 50 KB took 0.2 ms to copy in, a quarter of the time reading it as JSON takes. Room for
+      // 3 bytes per unit (a pair of units is 4) and the closing 0.
+      const room = 3 * text.length + 1;
+      ptr = m._malloc(room);
+      const heap = m.HEAPU8;
+      heap[ptr + UTF8_ENCODER.encodeInto(text, heap.subarray(ptr, ptr + room - 1)).written] = 0;
+    } else {
+      const bytes = m.lengthBytesUTF8(text) + 1;
+      ptr = m._malloc(bytes);
+      m.stringToUTF8(text, ptr, bytes);
+    }
     try {
       return this.c.ffi.QTS_NewString(this.c.ctx.value, ptr);
     } finally {
