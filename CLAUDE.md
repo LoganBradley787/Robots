@@ -27,11 +27,16 @@ The working notes (`docs/START-HERE.md`, `docs/status.md`, `docs/ideas.md`, `doc
 - Every part has health from day one. Every resource (energy now, fuel later) goes through the generic resource system.
 - Keep the AI-facing hooks alive: blueprint validator with actionable errors, ASCII grid layout, headless runner. If a change breaks them, fix them in the same change.
 
-## Running duels on Logan's machines
+## Running jobs on hopper
 
-- Many duels (a matrix, a judging run, a before and after): use `robots-fleet <ref> <pairs-file> <out-dir> [-- extra duel args]`. It hands them through one fair-share queue to every machine that is on (since 2026-12-03: this laptop and the desktop; squad-mint, squad-xps and the Mac are off until Logan says) and waits for the results. Commit first: machines get the code from git. Full guide: `robots-fleet help`. Live page: http://100.91.244.73:5191/. Ask Logan before a run of hundreds of duels.
-- One duel, a test run, or anything else heavy on the laptop: prefix it with `robots-heavy` (shared first come, first served CPU slots).
-- These tools live in `~/.local/bin` on Logan's Ubuntu laptop only. Elsewhere, run duels directly.
+- Many duels (a matrix, a judging run, a before and after) go through hopper, Logan's job runner (since 2026-12-15; robots-fleet is retired, never restart it). Setup guide: ~/Documents/hopper/docs/setup-a-project.md. Live page: http://100.91.244.73:8740/. Ask Logan before a run of hundreds of duels.
+- One job: one duel, `scripts/hopper-duel.mjs` (see `hopper.toml`). Arguments: `a`, `b` (blueprint names), `seed`, `seconds` (1800 for judging), and optional `extra`, a list of more duel flags (`["--ya", "50", "--yb", "50"]`). Example: `hopper submit --job "a=titan-anvil-rw b=titan-anvil-r seed=1 seconds=1800" --label <label>`
+- Batches: `hopper submit --jobs <file>.jsonl --label <label>`, one JSON object per line: `{"a": "titan-anvil-rw", "b": "titan-anvil-r", "seed": 1, "seconds": 1800, "extra": ["--ya", "50", "--yb", "50"]}`.
+- Submit from a clean worktree at a commit (`git worktree add --detach <dir> <commit>`): the bundle is the files on disk, untracked ones included, and the main checkout holds Logan's untracked blueprints and other sessions' work in progress.
+- Results: one file per duel in {out}, `<a>__<b>__s<seed>.txt`, the full duel report (same format robots-fleet wrote); complete when it has its `hash:` line. Copy with `hopper results <run> --to results/<label>` (gitignored).
+- Long jobs: no checkpoints; a duel runs up to about 30 minutes.
+- Runs on: `requires = ["node>=20", "pnpm"]`, so only squad-ubuntu today (squad-mint and squad-xps have no node yet; the desktop and Mac are not in hopper yet).
+- One duel, a test run, or anything else heavy run directly on the laptop: prefix it with `robots-heavy` (shared first come, first served CPU slots; in `~/.local/bin` on the Ubuntu laptop only).
 
 ## Conventions
 
