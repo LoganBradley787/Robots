@@ -148,7 +148,8 @@ export function layoutPatch(old: readonly LayoutPart[], now: readonly LayoutPart
   let ordered = true;
   let run: number[] | undefined;
   for (const p of now) {
-    const k = find(p.id, next);
+    // The very row the walk has got to (a part kept as it was, most of a big robot's): what `find` would say, asked.
+    const k = ids === undefined && next < old.length && old[next] === p ? next : find(p.id, next);
     const was = k >= 0 ? (old[k] as LayoutPart) : undefined;
     const sameShape = was !== undefined && was !== p && was.type === p.type && sameNames(was.tags, p.tags);
     // A part behind where the walk has got to has moved: it is made anew, like one that was never there.

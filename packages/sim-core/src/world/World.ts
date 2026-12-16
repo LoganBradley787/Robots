@@ -2828,7 +2828,7 @@ export class World {
     if (!placed || !recipe || !group) return;
     // A wreck (no core in charge) builds nothing: nobody could fire it.
     if (!this.controllers.has(robot.id)) return;
-    const where = recipePlacement(placed, recipe.blueprint, this.registry);
+    const where = this.placementOf(placed, recipe.blueprint);
     if (!where.ok) return this.blocked(robot, bay, where.error);
     // The hollow must be empty.
     const probes = this.hollowProbes(robot, bay, placed);
@@ -2877,12 +2877,30 @@ export class World {
     this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'built', part: bay.id, recipe: recipe.name, scope });
   }
 
+  /**
+   * `recipePlacement` for a bay and a recipe, worked out once: it reads only them and the registry, and a bay waiting on
+   * its hollow asks every tick. Read only.
+   */
+  private placementOf(placed: PlacedPart, recipe: Blueprint): ReturnType<typeof recipePlacement> {
+    let byRecipe = this.placements.get(placed);
+    if (!byRecipe) this.placements.set(placed, (byRecipe = new WeakMap()));
+    let where = byRecipe.get(recipe);
+    if (!where) byRecipe.set(recipe, (where = recipePlacement(placed, recipe, this.registry)));
+    return where;
+  }
+
+  private readonly placements = new WeakMap<PlacedPart, WeakMap<Blueprint, ReturnType<typeof recipePlacement>>>();
+  /** Each bay's hollow cells (`hollowAt`) for its def: they read only the two. Read only. */
+  private readonly hollows = new WeakMap<PlacedPart, { def: PartDef; cells: readonly { x: number; y: number }[] }>();
+
   /** A bay's hollow as probes: a ball a little smaller than a cell on each of its cells (any tilt). */
   private hollowProbes(robot: Robot, bay: PartInstance, placed: PlacedPart): { x: number; y: number; shape: ShapeSpec }[] {
     const pose = this.poseOf(robot, bay.id);
     const c = cos(pose.angle);
     const s = sin(pose.angle);
-    return hollowAt(placed, bay.def).map((h) => {
+    let hollow = this.hollows.get(placed);
+    if (!hollow || hollow.def !== bay.def) this.hollows.set(placed, (hollow = { def: bay.def, cells: hollowAt(placed, bay.def) }));
+    return hollow.cells.map((h) => {
       const dx = h.x - placed.x;
       const dy = h.y - placed.y;
       return { x: pose.x + c * dx - s * dy, y: pose.y + s * dx + c * dy, shape: { shape: 'ball' as const, radius: 0.45 } };
@@ -4386,11 +4404,13 @@ export class World {
     const grant = grantFactor(stored + extra, requested);
     const taken = drainHeld(containers, stored, Math.min(requested, stored));
     this.used.set(robot.id, (this.used.get(robot.id) ?? 0) + taken + extra);
-    const key = `${robot.id}:${chunk}`;
     // Only a pool this tick actually emptied: a chunk that never held energy never "runs out".
-    if (taken > 0 && stored - taken <= 0 && !this.emptied.has(key)) {
-      this.emptied.add(key);
-      this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'energyEmpty', chunk });
+    if (taken > 0 && stored - taken <= 0) {
+      const key = `${robot.id}:${chunk}`;
+      if (!this.emptied.has(key)) {
+        this.emptied.add(key);
+        this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'energyEmpty', chunk });
+      }
     }
     return grant;
   }
