@@ -559,6 +559,8 @@ export class World {
   private looseBoxes: { id: BodyId; radius: number }[] = [];
   /** Crash: how far each of a robot's bodies reaches from its origin (m), for its turning, until it is rebuilt. */
   private readonly reaches = new WeakMap<Robot, { version: number; reach: number[] }>();
+  /** Each robot's charge-check boxes (`hull`), by its part lists, which are made again whenever the robot changes. */
+  private readonly hullBoxes = new WeakMap<object, (HullBox | undefined)[]>();
   private readonly gravityY: number;
   /** Sends per robot on the current tick (derived from this tick only, so not hashed). */
   private sendsThisTick: { tick: number; counts: Map<number, number> } = { tick: -1, counts: new Map() };
@@ -1486,6 +1488,16 @@ export class World {
     for (const [body, until] of this.unsettled) if (until < this.tickCount) this.unsettled.delete(body);
     for (const [body, until] of this.kicked) if (until < this.tickCount) this.kicked.delete(body);
     const staged = this.contactCrash();
+    // Whether each body touched anything on the step, asked at most once (`PhysicsWorld.hasContact`).
+    const touching = new Map<BodyId, boolean>();
+    const touches = (body: BodyId): boolean => {
+      let t = touching.get(body);
+      if (t === undefined) {
+        t = this.physics.hasContact(body);
+        touching.set(body, t);
+      }
+      return t;
+    };
     for (const robot of this.robots) {
       const lists = partLists(robot);
       // Each body's velocity change this step (gravity aside), read once: undefined for a body that was just kicked.
@@ -1506,7 +1518,7 @@ export class World {
         if (own && group && robot.groups.length > 1) {
           if (whole === null) whole = this.wholeHit(robot);
           const all = whole;
-          if (Math.max(own.dv, all?.dv ?? Infinity) > CRASH_FLOOR && this.physics.contactPoints(group.bodyId).length === 0) hit = all;
+          if (Math.max(own.dv, all?.dv ?? Infinity) > CRASH_FLOOR && !touches(group.bodyId)) hit = all;
         }
         chosen[index] = hit;
         if (hit && !(hit.dv <= lists.shrugsOff)) felt = true;
@@ -1519,7 +1531,7 @@ export class World {
       for (const index of lists.groups) {
         const hit = hits[index];
         const body = robot.groups[index]?.bodyId;
-        if (hit && hit.dv > dv && body !== undefined && this.physics.contactPoints(body).length > 0) {
+        if (hit && hit.dv > dv && body !== undefined && touches(body)) {
           hardest = index;
           dv = hit.dv;
         }
@@ -1891,8 +1903,14 @@ export class World {
             const seen = decoy ?? other;
             if (seen === robot || seen.team === robot.team || !this.controllers.has(seen.id)) continue;
             const b = hull.body(p.group);
-            const pose = { x: b.s.x + b.c * p.localX - b.n * p.localY, y: b.s.y + b.n * p.localX + b.c * p.localY, angle: b.s.angle };
-            const cells = (p.footprint ?? p.def.footprint).length === 1 ? [pose] : footprintPoses(pose, p);
+            const x = b.s.x + b.c * p.localX - b.n * p.localY;
+            const y = b.s.y + b.n * p.localX + b.c * p.localY;
+            // A part of one cell is its pose: tested as it stands, with no pose or list made for it.
+            if ((p.footprint ?? p.def.footprint).length === 1) {
+              if ((x - at.x) * (x - at.x) + (y - at.y) * (y - at.y) <= sq) return true;
+              continue;
+            }
+            const cells = footprintPoses({ x, y, angle: b.s.angle }, p);
             if (cells.some((c) => (c.x - at.x) * (c.x - at.x) + (c.y - at.y) * (c.y - at.y) <= sq)) return true;
           }
         }
@@ -1910,10 +1928,38 @@ export class World {
    * any of its parts is a burning flare standing in for another robot.
    */
   private hull(robot: Robot): Hull {
-    const boxes: (HullBox | undefined)[] = [];
+    const lists = partLists(robot);
+    // Only a decoy is ever lit for a robot (`burnDecoy`), and the arming list holds every decoy.
     let standIns = false;
-    for (const p of robot.parts.values()) {
-      if ((p.burn ?? 0) > 0 && p.decoyOf !== undefined && p.decoyOf !== robot.id) standIns = true;
+    for (const p of lists.arming) {
+      if ((p.burn ?? 0) > 0 && p.decoyOf !== undefined && p.decoyOf !== robot.id) {
+        standIns = true;
+        break;
+      }
+    }
+    // The boxes hold while the robot is as it was (its part lists' key: version, map of parts, count).
+    let boxes = this.hullBoxes.get(lists);
+    if (!boxes) {
+      boxes = this.hullBoxesOf(robot, lists.all);
+      this.hullBoxes.set(lists, boxes);
+    }
+    const bodies: (BodyPose | undefined)[] = [];
+    const body = (group: number): BodyPose => {
+      let b = bodies[group];
+      if (!b) {
+        const s = this.physics.state(robot.groups[group]?.bodyId ?? 0);
+        b = { s, c: cos(s.angle), n: sin(s.angle) };
+        bodies[group] = b;
+      }
+      return b;
+    };
+    return { standIns, boxes, body };
+  }
+
+  /** Each body's box around its parts' cells, in its own frame (`hull`). */
+  private hullBoxesOf(robot: Robot, parts: readonly PartInstance[]): (HullBox | undefined)[] {
+    const boxes: (HullBox | undefined)[] = [];
+    for (const p of parts) {
       if (!robot.groups[p.group]) continue;
       let box = boxes[p.group];
       if (!box) {
@@ -1930,17 +1976,7 @@ export class World {
         }
       }
     }
-    const bodies: (BodyPose | undefined)[] = [];
-    const body = (group: number): BodyPose => {
-      let b = bodies[group];
-      if (!b) {
-        const s = this.physics.state(robot.groups[group]?.bodyId ?? 0);
-        b = { s, c: cos(s.angle), n: sin(s.angle) };
-        bodies[group] = b;
-      }
-      return b;
-    };
-    return { standIns, boxes, body };
+    return boxes;
   }
 
   /** Removes every part at 0 health (robots in order, parts in blueprint order) and queues its blast if it has one. */
@@ -1969,10 +2005,10 @@ export class World {
    * too, unless its single core woke up, which starts fresh with its parts' auto controls.
    */
   private rebuildDirty(): void {
-    if (this.dirty.size > 0) {
-      this.decoyCache = undefined;
-      this.jamCache = undefined;
-    }
+    // The usual call (every pass of the damage phase) has nothing to rebuild: no copy of the robot list then.
+    if (this.dirty.size === 0) return;
+    this.decoyCache = undefined;
+    this.jamCache = undefined;
     for (const robot of [...this.robots]) {
       if (!this.dirty.has(robot)) continue;
       this.dirty.delete(robot);
@@ -2014,12 +2050,12 @@ export class World {
         const grown = controllerFor(robot, this.registry);
         if (grown) {
           grown.carryFrom(controller);
-          grown.restrict(new Set(robot.parts.keys()));
+          grown.restrict(robot.parts);
           this.controllers.set(robot.id, grown);
           this.channels.set(robot.id, grown.values());
         }
       } else if (controller) {
-        controller.restrict(new Set(robot.parts.keys()));
+        controller.restrict(robot.parts);
         this.channels.set(robot.id, latchedFor(controller.values(), robot));
       } else {
         this.channels.set(robot.id, latchedFor(latched, robot));
@@ -2880,7 +2916,7 @@ export class World {
         robots: this.robots,
         events: this.events,
         controlled: (robot) => this.controllers.has(robot.id),
-        pose: (robot, part) => this.poser(robot)(part),
+        pose: (robot, part) => this.partPose(robot, part),
         shrank: (robot) => this.dirty.add(robot),
         grew: (robot) => {
           this.dirty.add(robot);
@@ -2908,14 +2944,14 @@ export class World {
   private ownParts(robot: Robot, opts: unknown): string {
     const read = readScanOptions(opts);
     if (typeof read === 'string') return `!${read.replace('scan()', 'own()')}`;
-    const poseOf = this.poser(robot);
     const list: ScannedPart[] = [];
     const parts: PartInstance[] = [];
-    // Without `most` and `from` only the parts `of`, `has` and `hurt` let through matter: the rest are not listed at all.
-    const keep = read.most === undefined && read.from === undefined ? scanFilter(read) : undefined;
+    // Without `from` only the parts `of`, `has` and `hurt` let through matter: the rest are not listed at all. `most`
+    // picks among those after the test, by distance and then by order, which leaving the rest out does not change.
+    const keep = read.from === undefined ? scanFilter(read) : undefined;
     for (const p of robot.parts.values()) {
       if (keep && !keep(p.id, p.def.id, p, p.health, p.def.health)) continue;
-      const pose = poseOf(p);
+      const pose = this.partPose(robot, p);
       list.push({ id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health });
       parts.push(p);
     }
@@ -3168,8 +3204,10 @@ export class World {
       let made: string[] = NO_NAMES;
       let n = 0;
       let same = old !== undefined;
+      const readers = this.outputReaders(p.def);
+      let q = 0;
       for (const o of p.def.outputs) {
-        if (this.outputOf(p, o.name, pool, reads) === undefined) continue;
+        if ((readers[q++] as OutputReader)(p, pool, reads) === undefined) continue;
         if (same && old?.out[n] === o.name) {
           n++;
           continue;
@@ -3297,9 +3335,13 @@ export class World {
         const k = at[i] as number;
         const lx = lxs[i] as number;
         const ly = lys[i] as number;
-        ok = put(n, k, bx + bc * lx - bn * ly) && ok;
-        ok = put(n, k + 1, by + bn * lx + bc * ly) && ok;
-        ok = put(n, k + 2, ba) && ok;
+        // `put`, written out: -0 as 0, and whether each is finite.
+        const x = bx + bc * lx - bn * ly;
+        const y = by + bn * lx + bc * ly;
+        n[k] = x === 0 ? 0 : x;
+        n[k + 1] = y === 0 ? 0 : y;
+        n[k + 2] = ba === 0 ? 0 : ba;
+        if (!(x - x === 0 && y - y === 0 && ba - ba === 0)) ok = false;
       }
       const valued = feed.valued;
       // Each valued part's map of input values, looked up once while the robot's channels are the same map: a
@@ -3335,9 +3377,11 @@ export class World {
           }
         }
         let j = 0;
-        for (const o of part.def.outputs) {
-          const x = this.outputOf(part, o.name, pool, reads);
-          if ((x !== undefined) !== (fp.out[j] === o.name)) return false;
+        const outputs = part.def.outputs;
+        const readers = this.outputReaders(part.def);
+        for (let q = 0; q < outputs.length; q++) {
+          const x = (readers[q] as OutputReader)(part, pool, reads);
+          if ((x !== undefined) !== (fp.out[j] === (outputs[q] as { name: string }).name)) return false;
           if (x === undefined) continue;
           j++;
           ok = put(n, k++, x) && ok;
@@ -3389,8 +3433,10 @@ export class World {
         }
       }
       let j = 0;
+      const readers = this.outputReaders(part.def);
+      let q = 0;
       for (const o of part.def.outputs) {
-        const v = this.outputOf(part, o.name, pool, reads);
+        const v = (readers[q++] as OutputReader)(part, pool, reads);
         if ((v !== undefined) !== (fp.out[j] === o.name)) return false;
         if (v === undefined) continue;
         j++;
@@ -3484,6 +3530,49 @@ export class World {
     if (part.def.gun !== undefined || part.def.laser !== undefined || part.def.cannon !== undefined) return gunOutput(part, name);
     if (part.def.grapple !== undefined) return this.grapples.output(part, name);
     return undefined;
+  }
+
+  /**
+   * `outputOf` for each of a def's outputs, in its order, with what depends only on the def and the name settled once:
+   * the behavior looked up, and which of `outputOf`'s rules can answer. Each reader asks what `outputOf` asks, in the
+   * same order, of the part it is given, so it gives the same number (or undefined) at every tick. Made once per def.
+   */
+  private outputReaders(def: PartDef): OutputReader[] {
+    let readers = this.readers.get(def);
+    if (!readers) {
+      readers = def.outputs.map((o) => this.outputReader(def, o.name));
+      this.readers.set(def, readers);
+    }
+    return readers;
+  }
+
+  private readonly readers = new WeakMap<PartDef, OutputReader[]>();
+
+  private outputReader(def: PartDef, name: string): OutputReader {
+    // What follows the rules that name one output (`outputOf`): weapons' sights, then a grapple's rope.
+    const rest: OutputReader =
+      def.gun !== undefined || def.laser !== undefined || def.cannon !== undefined
+        ? (part) => gunOutput(part, name)
+        : def.grapple !== undefined
+          ? (part) => this.grapples.output(part, name)
+          : () => undefined;
+    let tail: OutputReader;
+    if (name === 'charge') {
+      const resource = def.resource;
+      tail = (part) => (part.burnt === 1 ? 0 : part.stored !== undefined && resource ? (this.unlimited ? 1 : part.stored / resource.capacity) : undefined);
+    } else if (name === 'energy') tail = (_part, pool) => pool().stored;
+    else if (name === 'energyCapacity') tail = (_part, pool) => pool().capacity;
+    else if (name === 'armed') tail = (part, pool, reads) => (part.armed !== undefined ? (part.armed ? 1 : 0) : rest(part, pool, reads));
+    else if (name === 'burning' && def.decoy !== undefined) tail = (part) => ((part.burn ?? 0) > 0 ? 1 : 0);
+    else if (name === 'jamming' && def.jammer !== undefined) tail = (part) => ((part.burn ?? 0) > 0 ? 1 : 0);
+    else if (def.reactor !== undefined && (name === 'heat' || name === 'load')) tail = name === 'heat' ? (part) => part.heat ?? 0 : (part) => part.load ?? 0;
+    else tail = rest;
+    const behavior = def.behavior === undefined ? undefined : BEHAVIORS.get(def.behavior);
+    if (behavior?.output === undefined) return tail;
+    return (part, pool, reads) => {
+      const own = behavior.output?.(part, name, reads);
+      return own !== undefined ? own : tail(part, pool, reads);
+    };
   }
 
   /**
@@ -3913,13 +4002,12 @@ export class World {
     // A whole robot's list is the same for every script that scans it this tick; one seen at a decoy is that one part.
     const known = decoy ? undefined : this.pass?.scans.get(r);
     if (known) return { robot: r, list: known };
-    const poseOf = this.poser(r);
     const out: ScannedPart[] = [];
     const parts: PartInstance[] = [];
-    for (const bp of r.blueprint.parts) {
-      const p = r.parts.get(bp.id);
-      if (!p || (decoy && p.id !== decoy.partId)) continue;
-      const pose = poseOf(p);
+    // The robot holds its live parts in blueprint order (`Robot.parts`): its blueprint also lists every part it ever lost.
+    for (const p of r.parts.values()) {
+      if (decoy && p.id !== decoy.partId) continue;
+      const pose = this.partPose(r, p);
       out.push({ id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health });
       parts.push(p);
     }
@@ -3948,23 +4036,16 @@ export class World {
   }
 
   /**
-   * `partWorldPose` for many parts of one robot: each body's state, and the cosine and sine of its angle, is read once
-   * however many of its parts ask. The same arithmetic, so the same numbers.
+   * `partWorldPose` for a part in hand: the physics keeps each body's state and the cosine and sine of its angle for
+   * the tick (`PhysicsWorld.turn`), so nothing is worked out twice. The same arithmetic, so the same numbers.
    */
-  private poser(robot: Robot): (part: PartInstance) => { x: number; y: number; angle: number } {
-    const bodies: (BodyPose | undefined)[] = [];
-    return (part) => {
-      let b = bodies[part.group];
-      if (!b) {
-        const group = robot.groups[part.group];
-        // No body: the plain reader says what is wrong.
-        if (!group) return partWorldPose(this, robot, part.id);
-        const s = this.physics.state(group.bodyId);
-        b = { s, c: cos(s.angle), n: sin(s.angle) };
-        bodies[part.group] = b;
-      }
-      return { x: b.s.x + b.c * part.localX - b.n * part.localY, y: b.s.y + b.n * part.localX + b.c * part.localY, angle: b.s.angle };
-    };
+  private partPose(robot: Robot, part: PartInstance): { x: number; y: number; angle: number } {
+    const group = robot.groups[part.group];
+    // No body: the plain reader says what is wrong.
+    if (!group) return partWorldPose(this, robot, part.id);
+    const s = this.physics.state(group.bodyId);
+    const { c, n } = this.physics.turn(group.bodyId);
+    return { x: s.x + c * part.localX - n * part.localY, y: s.y + n * part.localX + c * part.localY, angle: s.angle };
   }
 
   /**
@@ -4508,7 +4589,8 @@ function controllerFor(robot: Robot, registry: PartRegistry): Controller | undef
   const parts: ControlledPart[] = [];
   for (const id of chunk.partIds) {
     const p = robot.parts.get(id);
-    if (!p) continue;
+    // A part without inputs has no slot, so no binding or script write can reach it: the controller never needs it.
+    if (!p || p.def.inputs.length === 0) continue;
     const view = scopedView({ id, part: p.def.id, tags: p.tags }, own?.scope);
     parts.push({ id, part: view.part, tags: view.tags, inputs: p.def.inputs });
   }
@@ -4630,6 +4712,9 @@ function gunOutput(part: PartInstance, name: string): number | undefined {
   if (name === 'aim') return part.sight?.aim ?? 0;
   return undefined;
 }
+
+/** One output of one def as `World.outputOf` reads it (`World.outputReaders`). */
+type OutputReader = (part: PartInstance, pool: () => { stored: number; capacity: number }, reads: OutputReads) => number | undefined;
 
 /** `ScriptFeed.valsOf` before the first fill: no robot's channels are this. */
 const NOT_READ = Symbol('not read');

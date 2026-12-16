@@ -38,7 +38,12 @@ interface Slot {
   value: number;
   scripted: number;
   written: number;
+  /** Whether it is in `Controller.touched` (listed once however often it is written). */
+  queued: boolean;
 }
+
+/** What `keyState` hands back when no key is down, pressed or released (the usual tick): shared, never written to. */
+const NO_KEYS: { down: string[]; pressed: string[]; released: string[] } = { down: [], pressed: [], released: [] };
 
 /**
  * One robot's manual control layer (`04`): key edges in, final channel values out. Holds its own key and toggle
@@ -58,6 +63,8 @@ export class Controller {
   private readonly pulses = new Set<number>();
   private readonly releasedNow = new Set<string>();
   private parts: readonly ControlledPart[];
+  /** The parts with inputs, in `parts` order: only they have slots, so only they can be reached or bound. */
+  private inputParts: readonly ControlledPart[];
   /** Script ids with a `script` binding, by key. */
   private readonly scriptKeys = new Map<string, string[]>();
   /** Script ids whose key was pressed this tick, in press order. */
@@ -74,6 +81,13 @@ export class Controller {
   private readonly reached = new Map<string, Map<string, Slot[]>>();
   private reachedCount = 0;
   /**
+   * `values` without an active key writer: the slots whose value may have changed since its last pass, each once (a
+   * script wrote it, or a script's write of last tick has run out). Every other slot already holds its value.
+   */
+  private touched: Slot[] = [];
+  /** The next `values` walks every slot: nothing is known yet, slots went (`restrict`), or a key writer was active. */
+  private walkAll = true;
+  /**
    * The trace (M16, `trace`), only while something asked for it (`setTrace`): every script write of this tick as it
    * was made, and which script wrote each value now in the script layer. Never read by `values`, never hashed.
    */
@@ -82,6 +96,8 @@ export class Controller {
   constructor(bindings: readonly Binding[], parts: readonly ControlledPart[]) {
     const keys: string[] = [];
     this.parts = parts;
+    const inputParts = parts.filter((p) => p.inputs.length > 0);
+    this.inputParts = inputParts;
     for (const p of parts) {
       if (p.inputs.length === 0) continue;
       const chans = p.inputs.map((c) => ({ ...c }));
@@ -91,7 +107,7 @@ export class Controller {
       const own = chans.map((channel) => {
         // A key in its place in the map, and NaN so the first tick writes it.
         vals.set(channel.name, Number.NaN);
-        return { id: p.id, channel, vals, value: Number.NaN, scripted: 0, written: 0 };
+        return { id: p.id, channel, vals, value: Number.NaN, scripted: 0, written: 0, queued: false };
       });
       this.slotsOf.set(p.id, own);
       this.slots.push(...own);
@@ -102,7 +118,8 @@ export class Controller {
       if (b.mode === 'script' || b.target === undefined || b.channel === undefined || b.value === undefined) return;
       const channel = b.channel;
       const target = b.target;
-      const partIds = parts.filter((p) => matchesTarget(p, target) && p.inputs.some((c) => c.name === channel)).map((p) => p.id);
+      // Only a part with inputs can have the channel: the rest are never matched (`matchesTarget` only reads).
+      const partIds = inputParts.filter((p) => matchesTarget(p, target) && p.inputs.some((c) => c.name === channel)).map((p) => p.id);
       this.writers.push({ index, key: b.key, mode: b.mode, channel, value: b.value, partIds, sig: `${b.key}|${b.mode}|${target}|${channel}|${b.value}` });
     });
     this.keys = keys;
@@ -139,6 +156,7 @@ export class Controller {
 
   /** Keys as a script sees them this tick, sorted. */
   keyState(): { down: string[]; pressed: string[]; released: string[] } {
+    if (this.held.size === 0 && this.pressedNow.size === 0 && this.releasedNow.size === 0) return NO_KEYS;
     return { down: [...this.held].sort(), pressed: [...this.pressedNow].sort(), released: [...this.releasedNow].sort() };
   }
 
@@ -151,6 +169,10 @@ export class Controller {
     for (const s of slots) {
       s.scripted = value;
       s.written = this.stamp;
+      if (!s.queued) {
+        s.queued = true;
+        this.touched.push(s);
+      }
       if (this.tracing) {
         let who = this.tracing.by.get(s.id);
         if (!who) this.tracing.by.set(s.id, (who = new Map()));
@@ -172,7 +194,7 @@ export class Controller {
     }
     if (!channels) this.reached.set(target, (channels = new Map()));
     slots = [];
-    for (const p of this.parts) {
+    for (const p of this.inputParts) {
       if (!matchesTarget(p, target)) continue;
       for (const s of this.slotsOf.get(p.id) ?? []) if (s.channel.name === channel) slots.push(s);
     }
@@ -277,14 +299,43 @@ export class Controller {
       }
       return out;
     }
-    for (const s of this.slots) {
-      const v = this.final(s, sums);
-      // Written only when it changed, -0 apart from 0.
-      if (v === s.value && (v !== 0 || 1 / v === 1 / s.value)) continue;
-      s.value = v;
-      s.vals.set(s.channel.name, v);
+    if (sums !== undefined || this.walkAll) {
+      for (const s of this.slots) {
+        const v = this.final(s, sums);
+        // Written only when it changed, -0 apart from 0.
+        if (v === s.value && (v !== 0 || 1 / v === 1 / s.value)) continue;
+        s.value = v;
+        s.vals.set(s.channel.name, v);
+      }
+      // A key writer's values go back to the default (or a script's) on the first pass without it: walk them all then.
+      this.walkAll = sums !== undefined;
+      for (const s of this.touched) s.queued = false;
+      this.touched = [];
+      for (const s of this.slots) this.queueIfExpiring(s);
+      return this.output;
+    }
+    // No key writer now or on the last pass: a slot's value is its script's while that stands, else its default. Only
+    // a slot written since the last pass, or whose write of this tick will run out, can change; the rest hold.
+    const list = this.touched;
+    this.touched = [];
+    for (const s of list) {
+      s.queued = false;
+      const v = this.final(s, undefined);
+      if (!(v === s.value && (v !== 0 || 1 / v === 1 / s.value))) {
+        s.value = v;
+        s.vals.set(s.channel.name, v);
+      }
+      this.queueIfExpiring(s);
     }
     return this.output;
+  }
+
+  /** Lists a slot for the next `values` when a script's write of this tick stands on it but will not next tick. */
+  private queueIfExpiring(s: Slot): void {
+    if (s.written === this.stamp && s.channel.holds !== true && !s.queued) {
+      s.queued = true;
+      this.touched.push(s);
+    }
   }
 
   /** Arbitration (`04`): an active manual writer wins, then a script, then the default. */
@@ -299,8 +350,10 @@ export class Controller {
    * Keeps only these parts (the rest broke off or were destroyed). Keys, toggles, and bindings stay as they are;
    * a binding whose parts are all gone writes nothing.
    */
-  restrict(partIds: ReadonlySet<string>): void {
+  restrict(partIds: { has(id: string): boolean }): void {
     this.parts = this.parts.filter((p) => partIds.has(p.id));
+    this.inputParts = this.inputParts.filter((p) => partIds.has(p.id));
+    this.walkAll = true;
     for (const channels of this.reached.values()) {
       for (const [channel, slots] of channels) if (slots.some((s) => !partIds.has(s.id))) channels.set(channel, slots.filter((s) => partIds.has(s.id)));
     }
@@ -336,6 +389,7 @@ export class Controller {
       own.scripted = s.scripted;
       own.written = this.stamp;
     }
+    this.walkAll = true;
     if (old.tracing) this.tracing = { writes: old.tracing.writes.slice(), by: new Map([...old.tracing.by].filter(([id]) => this.channels.has(id)).map(([id, who]) => [id, new Map(who)])) };
     for (const i of old.pulses) {
       const sig = old.writers.find((w) => w.index === i)?.sig;

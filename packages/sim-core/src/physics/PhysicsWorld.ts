@@ -271,6 +271,17 @@ export class PhysicsWorld {
   private readonly byHandle = new Map<number, BodyId>();
   /** Rapier colliders carry no user data, so owners (part ids) live here, keyed by the opaque handle. */
   private readonly owners = new Map<number, string>();
+  /**
+   * The body each collider is on, by handle, kept as colliders are made and removed: asking Rapier for a collider's
+   * parent is a call into WASM and an object made each time, and a gun's sight asks for every collider its ray meets.
+   */
+  private readonly colliderBody = new Map<number, BodyId>();
+  /** Every collider of each body (handles, in creation order), to forget them with it. */
+  private readonly collidersAt = new Map<BodyId, number[]>();
+  /** Bodies made fixed (terrain): a body's kind never changes. */
+  private readonly fixedBodies = new Set<BodyId>();
+  /** The colliders of one cell each (`owners`) by owner, in creation order: a part id can be on more than one robot. */
+  private readonly ownerHandles = new Map<string, number[]>();
   /** Colliders that are several cells (`addCellBox`): which part each cell is. A collider is here or in `owners`. */
   private readonly boxes = new Map<number, CellBox>();
   /**
@@ -332,6 +343,7 @@ export class PhysicsWorld {
     const id = this.nextId++;
     this.bodies.set(id, body);
     this.byHandle.set(body.handle, id);
+    if (spec.kind === 'fixed') this.fixedBodies.add(id);
     this.prev.set(id, readState(body));
     return id;
   }
@@ -343,8 +355,12 @@ export class PhysicsWorld {
     const collider = this.makeCollider(desc, this.body(bodyId), shape.shape === 'box' ? `b${shape.hx},${shape.hy}` : `r${shape.radius}`);
     this.readings.delete(bodyId);
     this.fresh.push({ handle: collider.handle, r: shape.shape === 'box' ? shape.hx + shape.hy : shape.radius, x: NaN, y: NaN });
+    this.noteCollider(bodyId, collider.handle);
     if (owner !== undefined) {
       this.owners.set(collider.handle, owner);
+      const list = this.ownerHandles.get(owner);
+      if (list) list.push(collider.handle);
+      else this.ownerHandles.set(owner, [collider.handle]);
       this.own(bodyId, collider.handle, 1);
     }
   }
@@ -364,7 +380,16 @@ export class PhysicsWorld {
     this.readings.delete(bodyId);
     this.fresh.push({ handle: collider.handle, r: hx + hy, x: NaN, y: NaN });
     this.boxes.set(collider.handle, { body: bodyId, half, x: rect.x, y: rect.y, w: rect.w, h: rect.h, owners: rect.owners });
+    this.noteCollider(bodyId, collider.handle);
     this.own(bodyId, collider.handle, rect.owners.length);
+  }
+
+  /** A collider made on a body (`colliderBody`, `collidersAt`). */
+  private noteCollider(bodyId: BodyId, handle: number): void {
+    this.colliderBody.set(handle, bodyId);
+    const list = this.collidersAt.get(bodyId);
+    if (list) list.push(handle);
+    else this.collidersAt.set(bodyId, [handle]);
   }
 
   private own(bodyId: BodyId, handle: number, cells: number): void {
@@ -381,10 +406,23 @@ export class PhysicsWorld {
     this.helpers.delete(id);
     const body = this.body(id);
     for (const handle of this.owned.get(id)?.handles ?? []) {
+      const owner = this.owners.get(handle);
+      if (owner !== undefined) {
+        const list = this.ownerHandles.get(owner);
+        const at = list ? list.indexOf(handle) : -1;
+        if (list && at >= 0) {
+          if (list.length === 1) this.ownerHandles.delete(owner);
+          else list.splice(at, 1);
+        }
+      }
       this.owners.delete(handle);
       this.boxes.delete(handle);
     }
     this.owned.delete(id);
+    // Rapier removes a body's colliders with it.
+    for (const handle of this.collidersAt.get(id) ?? []) this.colliderBody.delete(handle);
+    this.collidersAt.delete(id);
+    this.fixedBodies.delete(id);
     for (const jointId of this.jointsAt.get(id) ?? []) {
       this.joints.delete(jointId);
       this.sliders.delete(jointId);
@@ -740,10 +778,29 @@ export class PhysicsWorld {
     const s = this.slider(jointId);
     const { ax, ay } = this.sliderState(s);
     const against = s.integral > 0 ? -0.5 : 0.5;
+    // `contactPoints` of each body in turn, stopping at the first that counts: no list is made.
+    let pressed = false;
     for (const id of bodies) {
-      for (const c of this.contactPoints(id)) {
-        const along = c.nx * ax + c.ny * ay;
-        if (s.integral > 0 ? along < against : along > against) return true;
+      for (const handle of this.owned.get(id)?.handles ?? []) {
+        const collider = this.world.getCollider(handle);
+        this.world.contactPairsWith(collider, (other) => {
+          if (pressed) return;
+          this.world.contactPair(collider, other, (manifold, flipped) => {
+            if (pressed) return;
+            const n = manifold.normal();
+            const sign = flipped ? 1 : -1;
+            for (let i = 0; i < manifold.numSolverContacts(); i++) {
+              const p = manifold.solverContactPoint(i);
+              if (!p) continue;
+              const along = sign * n.x * ax + sign * n.y * ay;
+              if (s.integral > 0 ? along < against : along > against) {
+                pressed = true;
+                return;
+              }
+            }
+          });
+        });
+        if (pressed) return true;
       }
     }
     return false;
@@ -859,9 +916,9 @@ export class PhysicsWorld {
     let found: BodyId | undefined;
     this.world.forEachCollider((c) => {
       if (found !== undefined) return;
-      const parent = c.parent();
-      if (!parent || !parent.isDynamic()) return;
-      if (c.containsPoint({ x, y })) found = this.byHandle.get(parent.handle);
+      const body = this.colliderBody.get(c.handle);
+      if (body === undefined || this.fixedBodies.has(body)) return;
+      if (c.containsPoint({ x, y })) found = body;
     });
     return found;
   }
@@ -919,11 +976,12 @@ export class PhysicsWorld {
    * the bodies in `skip` do not count.
    */
   overlapsShapes(shapes: readonly { x: number; y: number; shape: ShapeSpec }[], margin = 0.02, skip?: ReadonlySet<BodyId>): boolean {
+    // Nothing skipped: any collider at all answers it, the first one found.
+    if (!skip) return this.anyOverlap(shapes, margin);
     let hit = false;
     this.scanOverlaps(shapes, margin, (c) => {
-      const parent = c.parent();
-      const id = parent ? this.byHandle.get(parent.handle) : undefined;
-      if (skip && id !== undefined && skip.has(id)) return false;
+      const id = this.colliderBody.get(c.handle);
+      if (id !== undefined && skip.has(id)) return false;
       hit = true;
       return true;
     });
@@ -937,12 +995,58 @@ export class PhysicsWorld {
   overlappingBodies(shapes: readonly { x: number; y: number; shape: ShapeSpec }[], margin = 0.02): BodyId[] {
     const found: BodyId[] = [];
     this.scanOverlaps(shapes, margin, (c) => {
-      const parent = c.parent();
-      const id = parent && parent.isDynamic() ? this.byHandle.get(parent.handle) : undefined;
+      const body = this.colliderBody.get(c.handle);
+      const id = body !== undefined && !this.fixedBodies.has(body) ? body : undefined;
       if (id !== undefined && !found.includes(id)) found.push(id);
       return false;
     });
     return found;
+  }
+
+  /**
+   * Whether any collider overlaps any shape, as `scanOverlaps` finds them (the query index, then the colliders created
+   * since), stopping at the first: the order they are found in does not matter for a yes or no.
+   */
+  private anyOverlap(shapes: readonly { x: number; y: number; shape: ShapeSpec }[], margin: number): boolean {
+    const shrink = (v: number): number => Math.max(0.001, v - margin);
+    const probes = shapes.map((s) => ({
+      pos: { x: s.x, y: s.y },
+      shape: s.shape.shape === 'box' ? new RAPIER.Cuboid(shrink(s.shape.hx), shrink(s.shape.hy)) : new RAPIER.Ball(shrink(s.shape.radius)),
+    }));
+    let hit = false;
+    for (const p of probes) {
+      this.world.intersectionsWithShape(p.pos, 0, p.shape, () => {
+        hit = true;
+        return false;
+      });
+      if (hit) return true;
+    }
+    const reach = shapes.map((s) => (s.shape.shape === 'box' ? shrink(s.shape.hx) + shrink(s.shape.hy) : shrink(s.shape.radius)));
+    for (const f of this.fresh) {
+      const handle = f.handle;
+      const c = this.world.getCollider(handle);
+      if (!c || c.handle !== handle) continue;
+      if (f.x !== f.x) {
+        const t = c.translation();
+        f.x = t.x;
+        f.y = t.y;
+      }
+      let near = false;
+      for (let i = 0; i < probes.length; i++) {
+        const dx = f.x - shapes[i]!.x;
+        const dy = f.y - shapes[i]!.y;
+        const d = f.r + reach[i]! + FRESH_SLACK;
+        if (dx * dx + dy * dy <= d * d) {
+          near = true;
+          break;
+        }
+      }
+      if (!near) continue;
+      const pos = { x: f.x, y: f.y };
+      const rot = c.rotation();
+      if (probes.some((p) => c.shape.intersectsShape(pos, rot, p.shape, p.pos, 0))) return true;
+    }
+    return false;
   }
 
   /**
@@ -1034,12 +1138,31 @@ export class PhysicsWorld {
       const body = this.bodyOf(handle);
       return body === undefined || !c.skip(body, owner);
     });
+    // With `only`, before any box is walked, the filter lets every collider through but those of `only` that `skip`
+    // leaves out. When that is at most one collider of a single cell, Rapier leaves it out itself (the query filter's
+    // excluded collider, the same test in the same place as the filter's answer), and nothing calls back into JS for
+    // each collider the ray meets.
+    let plain = false;
+    let exclude: number | undefined;
+    if (only !== undefined && skip) {
+      plain = true;
+      for (const h of this.ownerHandles.get(only) ?? []) {
+        const body = this.colliderBody.get(h);
+        if (body === undefined || !skip(body, only)) continue;
+        if (exclude !== undefined) {
+          plain = false;
+          break;
+        }
+        exclude = h;
+      }
+    }
     let reach = length;
     let best: { body: BodyId; owner: string | undefined; distance: number } | undefined;
     for (;;) {
       const { a, b } = this.vectors(x, y, dx, dy);
+      const first = plain && walked === undefined;
       // `world.castRay` as Rapier's own wrappers make it, with kept vectors and no objects for each collider asked about.
-      const raw = this.world.broadPhase.raw.castRay(this.world.narrowPhase.raw, this.world.bodies.raw, colliders.raw, a, b, reach, true, undefined as unknown as number, undefined, undefined, undefined, filter);
+      const raw = this.world.broadPhase.raw.castRay(this.world.narrowPhase.raw, this.world.bodies.raw, colliders.raw, a, b, reach, true, undefined as unknown as number, undefined, first ? exclude : undefined, undefined, (first ? undefined : filter) as unknown as (handle: number) => boolean);
       if (!raw) return best;
       const handle = raw.colliderHandle();
       const distance = raw.timeOfImpact();
@@ -1082,8 +1205,7 @@ export class PhysicsWorld {
 
   /** The body a collider is on. */
   private bodyOf(handle: number): BodyId | undefined {
-    const parent = this.world.colliders.get(handle)?.parent();
-    return parent ? this.byHandle.get(parent.handle) : undefined;
+    return this.colliderBody.get(handle);
   }
 
   /**
@@ -1299,6 +1421,25 @@ export class PhysicsWorld {
     return out;
   }
 
+  /**
+   * Whether the body's part colliders touched anything on the last step: whether `contactPoints` would list any. Reads
+   * no points and makes no list.
+   */
+  hasContact(id: BodyId): boolean {
+    let found = false;
+    for (const handle of this.owned.get(id)?.handles ?? []) {
+      const collider = this.world.getCollider(handle);
+      this.world.contactPairsWith(collider, (other) => {
+        if (found) return;
+        this.world.contactPair(collider, other, (manifold) => {
+          if (!found && manifold.numSolverContacts() > 0) found = true;
+        });
+      });
+      if (found) return true;
+    }
+    return false;
+  }
+
   /** Owners of every collider that has one, in creation order, then each cell of every box of cells. */
   colliderOwners(): string[] {
     return [...this.owners.values(), ...[...this.boxes.values()].flatMap((b) => b.owners)];
@@ -1307,7 +1448,9 @@ export class PhysicsWorld {
   createFixedBox(cx: number, cy: number, w: number, h: number, angle = 0): BodyId {
     const id = this.createBody({ x: cx, y: cy, angle, kind: 'fixed' });
     const desc = RAPIER.ColliderDesc.cuboid(w / 2, h / 2);
-    this.fresh.push({ handle: this.world.createCollider(desc, this.body(id)).handle, r: w / 2 + h / 2, x: NaN, y: NaN });
+    const handle = this.world.createCollider(desc, this.body(id)).handle;
+    this.fresh.push({ handle, r: w / 2 + h / 2, x: NaN, y: NaN });
+    this.noteCollider(id, handle);
     return id;
   }
 
