@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import variant from '@jitl/quickjs-wasmfile-release-sync';
-import { createQuickJsHost, inputToFrame, parseWorldFile, World, type ScriptHost, type ScriptInput, type ScriptResult } from '@robots/sim-core';
+import { createQuickJsHost, inputToFrame, parseWorldFile, World, type ScriptHost, type ScriptInput, type ScriptInstance, type ScriptResult } from '@robots/sim-core';
+import { GOLDEN_SCENES, runScene } from '../src/scenes';
 import { createV8Host, powProblem, quickJsOnly, type V8Host } from '../src/v8Host';
 import { runDuels, DuelPool } from '../src/duelPool';
 import { draftFolder } from './cli';
@@ -156,6 +157,92 @@ describe('V8 script host', () => {
     sameOnBoth(`function tick() { set('p', 'c', Math.PI ** 3); set('p', 'd', Math.atan2(1 ** 3, 2)); }`);
     expect(total()).toBe(before + 1);
   });
+
+  it('a call hands back the same writes, logs and sleep on both engines, whether or not it has more to say than a sleep', () => {
+    const src = `var n = 0;
+      function tick() {
+        n++;
+        set('a', 'x', n); set('a', 'y', -0); set('b', 'z', 1 / 3);
+        if (n % 2 === 0) sleep(n === 2 ? 30 : 7);
+        if (n === 3) log('three');
+        if (n === 4) sleep(99);
+      }`;
+    const run = (host: ScriptHost): ScriptResult[] => {
+      const r = host.compile(src, { name: 'sleepy.js', seed: 1 });
+      if (!r.ok) throw new Error(r.error.message);
+      const frame = inputToFrame(input(), ++layouts);
+      const out = [1, 2, 3, 4, 5].map(() => r.instance.tick(frame));
+      r.instance.dispose();
+      return out;
+    };
+    const q = run(quick);
+    expect(run(v8)).toEqual(q);
+    expect(q.map((o) => (o.ok ? o.sleep : 'failed'))).toEqual([undefined, 30, undefined, 30, undefined]);
+    expect(q[2]).toMatchObject({ ok: true, logs: ['three'] });
+    expect(q.map((o) => (o.ok ? Object.is(o.writes[1]?.value, 0) : false))).toEqual([true, true, true, true, true]);
+  });
+
+  it('a param named __proto__ reads as on QuickJS (an object literal there, not JSON)', () => {
+    const params = JSON.parse('{"__proto__": 5, "speed": 2}') as Record<string, number>;
+    const src = `var a = param('__proto__', 3), b = param('speed', 1); function tick() { set('p', 'a', a); set('p', 'b', b); }`;
+    const on = (host: ScriptHost): number[] => {
+      const r = host.compile(src, { name: 'proto.js', seed: 1, params });
+      if (!r.ok) throw new Error(r.error.message);
+      const out = r.instance.tick(inputToFrame(input(), ++layouts));
+      r.instance.dispose();
+      return out.ok ? out.writes.map((w) => w.value) : [];
+    };
+    expect(on(v8)).toEqual(on(quick));
+    expect(on(quick)).toEqual([3, 2]);
+  });
+
+  // As parity.test.ts on QuickJS: on every call, what a script holds is what the old JSON input gave it, key order and
+  // all (V8 reads parts through getters shared by every part, lazyPoses). A few scenes, with parts lost and layouts patched.
+  for (const name of ['drone-bombed', 'battle-2v2', 'fab-drone', 'hunter-flares']) {
+    it(`scripts on V8 see what QuickJS's see: ${name}`, async () => {
+      const scene = GOLDEN_SCENES.find((s) => s.name === name);
+      if (!scene) throw new Error(`no scene ${name}`);
+      const inner = await createV8Host();
+      let expected = '';
+      let calls = 0;
+      const mismatches: string[] = [];
+      const check = (instance: ScriptInstance, when: string): void => {
+        calls++;
+        const raw = instance.inspect?.() ?? '';
+        const seen = raw === '' ? raw : JSON.stringify(JSON.parse(raw));
+        if (seen !== expected && mismatches.length < 3) mismatches.push(`${when}\n  saw:      ${seen.slice(0, 600)}\n  expected: ${expected.slice(0, 600)}`);
+      };
+      const host: ScriptHost = {
+        compile(source, opts) {
+          const r = inner.compile(source, { ...opts, inspect: true });
+          if (!r.ok) return r;
+          const i = r.instance;
+          return {
+            ok: true,
+            instance: {
+              params: i.params,
+              setup: (frame, services) => {
+                const out = i.setup(frame, services);
+                if (out.ok) check(i, `${opts.name} setup`);
+                return out;
+              },
+              tick: (frame, services) => {
+                const out = i.tick(frame, services);
+                if (out.ok) check(i, `${opts.name} tick`);
+                return out;
+              },
+              dispose: () => i.dispose(),
+              inspect: () => i.inspect?.() ?? '',
+            },
+          };
+        },
+      };
+      await runScene(scene, { scripts: host, scriptProbe: (_robot, reference) => void (expected = JSON.stringify(reference())) });
+      expect(mismatches).toEqual([]);
+      expect(calls).toBeGreaterThan(100);
+      expect(inner.unsure).toBeUndefined();
+    }, 60_000);
+  }
 
   it('a script that catches errors runs on QuickJS (V8 words its errors differently)', async () => {
     const h = await createV8Host();

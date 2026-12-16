@@ -3,6 +3,9 @@ import vm from 'node:vm';
 import variant from '@jitl/quickjs-wasmfile-release-sync';
 import { createQuickJsHost, createQuickJsSyntaxCheck, PRELUDE, Prng, readScanText, readScriptResult, readScriptSpecs, type CompileOptions, type CompileResult, type ScriptError, type ScriptFrame, type ScriptHost, type ScriptInstance, type ScriptResult } from '@robots/sim-core';
 
+/** `readScriptResult`'s second argument: how a call's result is read with `__binWrites` (sim-core's `BinResult`). */
+type BinResult = NonNullable<Parameters<typeof readScriptResult>[1]>;
+
 /**
  * Robot scripts on Node's own engine (V8, `node:vm`) instead of QuickJS, for headless runs only (the browser and every
  * default stay on QuickJS). Experimental: see `docs` in the branch report. The same prelude and scripts run, and a run
@@ -90,6 +93,8 @@ const CLEAN = new vm.Script(
   put(function pow(x, y) { x = +x; y = +y; return !finite(y) && abs(x) === 1 ? NaN : pow_(x, y); });
   put(function hypot(a, b) {
     var n = arguments.length, r = 0;
+    // Two arguments (nearly every call): what the loop below does for them, without reading arguments.
+    if (n === 2) return hypot_(+a, +b);
     if (n > 0) {
       r = +arguments[0];
       if (n === 1) r = abs(r);
@@ -121,15 +126,18 @@ const SORT = new vm.Script(
     if (t === 'number' || t === 'boolean') return is(a, b);
     return false;
   }
-  function sortSlots(v, method) {
+  // The slots as three lists side by side, each slot's value, its text (null until the default order needs it) and
+  // the index it came from, moved together: no object made per slot.
+  function sortSlots(vals, strs, poss, method) {
     var failed = false, error;
-    function cmp(a, b) {
+    function cmp(i, j) {
       if (failed) return 0;
       var c;
       if (method !== undefined) {
-        if (!same(a.val, b.val)) {
+        var a = vals[i], b = vals[j];
+        if (!same(a, b)) {
           try {
-            var r = +method(a.val, b.val);
+            var r = +method(a, b);
           } catch (e) {
             failed = true;
             error = e;
@@ -139,20 +147,27 @@ const SORT = new vm.Script(
           if (c !== 0) return c;
         }
       } else {
+        var sa, sb;
         try {
-          if (a.str === null) a.str = ${'`'}${'$'}{a.val}${'`'};
-          if (b.str === null) b.str = ${'`'}${'$'}{b.val}${'`'};
+          if (strs[i] === null) strs[i] = ${'`'}${'$'}{vals[i]}${'`'};
+          if (strs[j] === null) strs[j] = ${'`'}${'$'}{vals[j]}${'`'};
         } catch (e) {
           failed = true;
           error = e;
           return 0;
         }
-        c = a.str < b.str ? -1 : a.str > b.str ? 1 : 0;
+        sa = strs[i];
+        sb = strs[j];
+        c = sa < sb ? -1 : sa > sb ? 1 : 0;
         if (c !== 0) return c;
       }
-      return a.pos > b.pos ? 1 : a.pos < b.pos ? -1 : 0;
+      return poss[i] > poss[j] ? 1 : poss[i] < poss[j] ? -1 : 0;
     }
-    function swap(i, j) { var t = v[i]; v[i] = v[j]; v[j] = t; }
+    function swap(i, j) {
+      var t = vals[i]; vals[i] = vals[j]; vals[j] = t;
+      t = poss[i]; poss[i] = poss[j]; poss[j] = t;
+      if (strs !== null) { t = strs[i]; strs[i] = strs[j]; strs[j] = t; }
+    }
     function block(i, j, n) { for (var k = 0; k < n; k++) swap(i + k, j + k); }
     function heap(base, n) {
       var i, c, r;
@@ -160,24 +175,24 @@ const SORT = new vm.Script(
       for (i = n >> 1; i > 0; ) {
         i--;
         for (r = i; (c = r * 2 + 1) < n; r = c) {
-          if (c < n - 1 && cmp(v[base + c], v[base + c + 1]) <= 0) c++;
-          if (cmp(v[base + r], v[base + c]) > 0) break;
+          if (c < n - 1 && cmp(base + c, base + c + 1) <= 0) c++;
+          if (cmp(base + r, base + c) > 0) break;
           swap(base + r, base + c);
         }
       }
       for (i = n - 1; i > 0; i--) {
         swap(base, base + i);
         for (r = 0; (c = r * 2 + 1) < i; r = c) {
-          if (c < i - 1 && cmp(v[base + c], v[base + c + 1]) <= 0) c++;
-          if (cmp(v[base + r], v[base + c]) > 0) break;
+          if (c < i - 1 && cmp(base + c, base + c + 1) <= 0) c++;
+          if (cmp(base + r, base + c) > 0) break;
           swap(base + r, base + c);
         }
       }
     }
     function med3(a, b, c) {
-      return cmp(v[a], v[b]) < 0 ? (cmp(v[b], v[c]) < 0 ? b : cmp(v[a], v[c]) < 0 ? c : a) : cmp(v[b], v[c]) > 0 ? b : cmp(v[a], v[c]) < 0 ? a : c;
+      return cmp(a, b) < 0 ? (cmp(b, c) < 0 ? b : cmp(a, c) < 0 ? c : a) : cmp(b, c) > 0 ? b : cmp(a, c) < 0 ? a : c;
     }
-    var n0 = v.length;
+    var n0 = vals.length;
     if (n0 >= 2) {
       var stack = [0, n0, 0];
       while (stack.length > 0) {
@@ -194,7 +209,7 @@ const SORT = new vm.Script(
           pi = ptr + 1;
           pj = pgt = top = ptr + nmemb;
           for (;;) {
-            while (pi < pj && (c = cmp(v[ptr], v[pi])) >= 0) {
+            while (pi < pj && (c = cmp(ptr, pi)) >= 0) {
               if (c === 0) {
                 swap(plt, pi);
                 lt++;
@@ -203,7 +218,7 @@ const SORT = new vm.Script(
               i++;
               pi++;
             }
-            while (pi < --pj && (c = cmp(v[ptr], v[pj])) <= 0) {
+            while (pi < --pj && (c = cmp(ptr, pj)) <= 0) {
               if (c === 0) {
                 gt--;
                 pgt--;
@@ -234,7 +249,7 @@ const SORT = new vm.Script(
             nmemb = lt;
           }
         }
-        for (pi = ptr + 1, top = ptr + nmemb; pi < top; pi++) for (pj = pi; pj > ptr && cmp(v[pj - 1], v[pj]) > 0; pj--) swap(pj, pj - 1);
+        for (pi = ptr + 1, top = ptr + nmemb; pi < top; pi++) for (pj = pi; pj > ptr && cmp(pj - 1, pj) > 0; pj--) swap(pj, pj - 1);
       }
     }
     if (failed) throw error;
@@ -248,7 +263,7 @@ const SORT = new vm.Script(
   function sort(comparefn) {
     if (comparefn !== undefined && typeof comparefn !== 'function') throw new TypeError('not a function');
     if (this === undefined || this === null) throw new TypeError('cannot convert to object');
-    var obj = Object(this), len = toLength(obj.length), v = [], undef = 0, i, x;
+    var obj = Object(this), len = toLength(obj.length), vals = [], strs = null, poss = [], count = 0, undef = 0, i, x;
     for (i = 0; i < len; i++) {
       if (!(i in obj)) continue;
       x = obj[i];
@@ -256,11 +271,17 @@ const SORT = new vm.Script(
         undef++;
         continue;
       }
-      v.push({ val: x, str: null, pos: i });
+      vals[count] = x;
+      poss[count] = i;
+      count++;
     }
-    sortSlots(v, comparefn);
+    if (comparefn === undefined) {
+      strs = [];
+      for (i = 0; i < count; i++) strs[i] = null;
+    }
+    sortSlots(vals, strs, poss, comparefn);
     var n = 0;
-    for (; n < v.length; n++) if (v[n].pos !== n) obj[n] = v[n].val;
+    for (; n < count; n++) if (poss[n] !== n) obj[n] = vals[n];
     for (i = n; undef-- > 0; i++) obj[i] = undefined;
     for (; i < len; i++) delete obj[i];
     return obj;
@@ -276,6 +297,29 @@ const SORT = new vm.Script(
   define(Array.prototype, 'toSorted', { value: toSorted, writable: true, enumerable: false, configurable: true });
 })`,
   { filename: 'v8-sort.js' },
+);
+
+/**
+ * The globals the prelude reads (QuickJS's host defines them the same way, as `var`s, in the text before its prelude),
+ * set from their JSON by a function compiled once instead of a new script per context. Run after `CLEAN`, before any
+ * script of the context: its JSON is the engine's own. `__lazyPoses`, `__binWrites`, `__plainSlice` and
+ * `__sharedGetters`: prelude.ts.
+ */
+const INIT = new vm.Script(
+  String.raw`var __seed, __params, __inspect, __arena, __ground, __lazyPoses, __binWrites, __plainSlice, __sharedGetters;
+(function (seed, params, inspect, arena, ground) {
+  var parse = JSON.parse;
+  __seed = parse(seed);
+  __params = parse(params);
+  __inspect = inspect;
+  __arena = parse(arena);
+  __ground = parse(ground);
+  __lazyPoses = true;
+  __binWrites = true;
+  __plainSlice = true;
+  __sharedGetters = true;
+})`,
+  { filename: 'v8-init.js' },
 );
 
 const PRELUDE_SCRIPT = new vm.Script(PRELUDE, { filename: 'prelude.js' });
@@ -391,12 +435,30 @@ function powIn(code: string): string | undefined {
 }
 
 type Services = Parameters<ScriptInstance['tick']>[1];
-type Entry = Record<'layout' | 'patch' | 'partSpecs' | 'setup' | 'tick' | 'specs' | 'hasTick' | 'inspect', (...a: unknown[]) => unknown>;
+type Entry = Record<'layout' | 'patch' | 'partSpecs' | 'setup' | 'tick' | 'specs' | 'hasTick' | 'inspect' | 'useOut', (...a: unknown[]) => unknown> & { text?: unknown };
+
+/** A buffer of the script's own realm kept from call to call, and the host's view of it as doubles. */
+interface Kept {
+  buf: ArrayBuffer;
+  view: Float64Array;
+}
+
+/** Room for every write one call may hand back, each a pair number and a value (quickjs.ts, `MAX_WRITES`). */
+const OUT_BYTES = 1000 * 16;
+
+/**
+ * QuickJS for the scripts the V8 host hands over, and its syntax check: one each per process, made when the first V8
+ * host is, as the QuickJS host of a QuickJS run is (`scriptHost`). Every script has its own QuickJS runtime either way.
+ */
+let quickShared: Promise<{ quick: ScriptHost; syntax: (source: string, name: string) => string | undefined }> | undefined;
+function quickJs(): NonNullable<typeof quickShared> {
+  quickShared ??= Promise.all([createQuickJsHost(variant), createQuickJsSyntaxCheck(variant)]).then(([quick, syntax]) => ({ quick, syntax }));
+  return quickShared;
+}
 
 /** A V8 host, with QuickJS for the scripts it hands over (`V8Host`). One per run: `unsure` is the run's. */
 export async function createV8Host(): Promise<V8Host> {
-  const quick = await createQuickJsHost(variant);
-  const syntax = await createQuickJsSyntaxCheck(variant);
+  const { quick, syntax } = await quickJs();
   const w = libmExports();
   const verdicts = new Map<string, string | undefined>();
   const scripts = new Map<string, vm.Script>();
@@ -427,6 +489,8 @@ export async function createV8Host(): Promise<V8Host> {
       try {
         (CLEAN.runInContext(g) as (w: unknown, unsure: (why: string) => void) => void)(w, (why) => void doubt(why));
         (SORT.runInContext(g) as () => void)();
+        // The context's own ArrayBuffer, taken before any script of it runs (one could replace the global).
+        const AB = g.ArrayBuffer as ArrayBufferConstructor;
         const seed = new Prng(opts.seed >>> 0).state();
         const services: { current?: Services } = {};
         g.__scan = (id: unknown, optsText: unknown): string => {
@@ -439,7 +503,12 @@ export async function createV8Host(): Promise<V8Host> {
         };
         g.__send = (to: unknown, json: unknown): string => (typeof to === 'string' && typeof json === 'string' && (services.current?.send(to, json) ?? false) ? 'true' : 'false');
         g.__repair = (op: unknown, json: unknown): string => (typeof op === 'string' && typeof json === 'string' ? (services.current?.repair?.(op, json) ?? 'null') : 'null');
-        vm.runInContext(`var __seed = ${JSON.stringify([...seed])}; var __params = ${JSON.stringify(opts.params ?? {})}; var __inspect = ${opts.inspect === true}; var __arena = ${opts.arena ? JSON.stringify({ x: opts.arena.x, y: opts.arena.y }) : 'null'}; var __ground = ${opts.ground ? JSON.stringify({ x: opts.ground.x, y: opts.ground.y }) : 'null'};`, g);
+        const params = JSON.stringify(opts.params ?? {});
+        const arena = opts.arena ? JSON.stringify({ x: opts.arena.x, y: opts.arena.y }) : 'null';
+        const ground = opts.ground ? JSON.stringify({ x: opts.ground.x, y: opts.ground.y }) : 'null';
+        // A param named __proto__ is a key in JSON and the prototype in an object literal (QuickJS's): as text, then.
+        if (params.includes('"__proto__"')) vm.runInContext(`var __seed = ${JSON.stringify([...seed])}; var __params = ${params}; var __inspect = ${opts.inspect === true}; var __arena = ${arena}; var __ground = ${ground}; var __lazyPoses = true; var __binWrites = true; var __plainSlice = true; var __sharedGetters = true;`, g);
+        else (INIT.runInContext(g) as (seed: string, params: string, inspect: boolean, arena: string, ground: string) => void)(JSON.stringify([...seed]), params, opts.inspect === true, arena, ground);
         const entry = PRELUDE_SCRIPT.runInContext(g) as Entry;
         const key = `${opts.name}\n${source}`;
         let user = scripts.get(key);
@@ -450,7 +519,10 @@ export async function createV8Host(): Promise<V8Host> {
         user.runInContext(g);
         if (entry.hasTick() !== 'true') return { ok: false, error: { kind: 'compile', message: `${opts.name} does not define function tick()` } };
         const specs = entry.specs();
-        return { ok: true, instance: new V8Instance(g, entry, readScriptSpecs(typeof specs === 'string' ? specs : ''), services, doubt) };
+        // The writes buffer, made here so the writes are read where the prelude puts them (as the QuickJS host does).
+        const out = new AB(OUT_BYTES);
+        entry.useOut(out);
+        return { ok: true, instance: new V8Instance(g, entry, readScriptSpecs(typeof specs === 'string' ? specs : ''), services, doubt, AB, out) };
       } catch (e) {
         return { ok: false, error: doubt(`${opts.name} threw while compiling: ${e instanceof Error ? e.message : String(e)}`) };
       }
@@ -467,13 +539,23 @@ class V8Instance implements ScriptInstance {
   private readonly doubt: (why: string) => ScriptError;
   private layoutId: number | undefined;
   private specsSeen: string | undefined;
+  /** The context's ArrayBuffer, and the buffers the numbers and contacts cross in (as `Wire.put`'s in quickjs.ts). */
+  private readonly AB: ArrayBufferConstructor;
+  private numbers: Kept | undefined;
+  private contacts: Kept | undefined;
+  /** The extras text the prelude was handed last, after a call that went through; undefined to send it again. */
+  private sentExtras: string | undefined;
+  /** How a call's result is read: the pairs the prelude has numbered, and its writes in the buffer `useOut` was given. */
+  private readonly bin: BinResult;
 
-  constructor(g: Record<string, unknown>, entry: Entry, params: ScriptInstance['params'], services: { current?: Services }, doubt: (why: string) => ScriptError) {
+  constructor(g: Record<string, unknown>, entry: Entry, params: ScriptInstance['params'], services: { current?: Services }, doubt: (why: string) => ScriptError, AB: ArrayBufferConstructor, out: ArrayBuffer) {
     this.g = g;
     this.entry = entry;
     this.params = params;
     this.services = services;
     this.doubt = doubt;
+    this.AB = AB;
+    this.bin = { code: 0, nums: new Float64Array(out), at: 0, pairs: [] };
   }
 
   setup(frame: ScriptFrame, services?: Services): ScriptResult {
@@ -494,12 +576,17 @@ class V8Instance implements ScriptInstance {
     this.g = undefined;
   }
 
-  /** Bytes copied into an ArrayBuffer of the script's own realm, as QuickJS copies them into its memory. */
-  private buffer(n: Uint8Array | Float64Array | Int32Array): ArrayBuffer {
-    const Ctor = (this.g as { ArrayBuffer: ArrayBufferConstructor }).ArrayBuffer;
-    const out = new Ctor(n.byteLength);
-    new Uint8Array(out).set(new Uint8Array(n.buffer, n.byteOffset, n.byteLength));
-    return out;
+  /**
+   * `nums` copied into a buffer of the script's own realm kept from call to call (a new one when it has too little
+   * room), as QuickJS copies them into its memory (`Wire.put`): the prelude reads only as far as the numbers go.
+   */
+  private put(kept: Kept | undefined, nums: Float64Array): Kept {
+    if (kept === undefined || kept.buf.byteLength < nums.byteLength) {
+      const buf = new this.AB(Math.max(8, nums.byteLength));
+      kept = { buf, view: new Float64Array(buf) };
+    }
+    kept.view.set(nums);
+    return kept;
   }
 
   /** As `QuickJsInstance.call`, step for step: part specs, then layout or patch, then the call. */
@@ -519,9 +606,27 @@ class V8Instance implements ScriptInstance {
         else this.entry.patch(patch);
         this.layoutId = frame.layout.id;
       }
+      const numbers = this.put(this.numbers, frame.numbers);
+      this.numbers = numbers;
       const c = frame.contacts;
-      const text = fn(this.buffer(frame.numbers), frame.extras, c === undefined ? undefined : this.buffer(c));
-      return readScriptResult(typeof text === 'string' ? text : '');
+      let contacts: ArrayBuffer | undefined;
+      if (c !== undefined) {
+        this.contacts = this.put(this.contacts, c);
+        contacts = this.contacts.buf;
+      }
+      // The extras text this script was sent last call, again: none is sent (the prelude keeps the last).
+      const extras = frame.extras === this.sentExtras ? undefined : frame.extras;
+      this.sentExtras = undefined;
+      const code = fn(numbers.buf, extras, contacts);
+      this.sentExtras = frame.extras;
+      const bin = this.bin;
+      bin.code = typeof code === 'number' ? code : Number.NaN;
+      let text = '';
+      if (code === -1) {
+        const t = this.entry.text;
+        text = typeof t === 'string' ? t : '';
+      }
+      return readScriptResult(text, bin);
     } catch (e) {
       return { ok: false, error: this.doubt(`a script threw: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)}`) };
     }

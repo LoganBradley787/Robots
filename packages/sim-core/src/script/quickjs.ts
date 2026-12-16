@@ -89,7 +89,7 @@ export async function createQuickJsHost(variant: QuickJSSyncVariant): Promise<Sc
             [repairFn, (a, b) => repairText(() => w.text(a), () => w.text(b))],
           ]),
         );
-        const setup = `var __seed = ${JSON.stringify([...seed])}; var __params = ${JSON.stringify(opts.params ?? {})}; var __inspect = ${opts.inspect === true}; var __arena = ${opts.arena ? JSON.stringify({ x: opts.arena.x, y: opts.arena.y }) : 'null'}; var __ground = ${opts.ground ? JSON.stringify({ x: opts.ground.x, y: opts.ground.y }) : 'null'}; var __lazyPoses = true; var __binWrites = true;\n${PRELUDE}`;
+        const setup = `var __seed = ${JSON.stringify([...seed])}; var __params = ${JSON.stringify(opts.params ?? {})}; var __inspect = ${opts.inspect === true}; var __arena = ${opts.arena ? JSON.stringify({ x: opts.arena.x, y: opts.arena.y }) : 'null'}; var __ground = ${opts.ground ? JSON.stringify({ x: opts.ground.x, y: opts.ground.y }) : 'null'}; var __lazyPoses = true; var __binWrites = true; var __plainSlice = false; var __sharedGetters = false;\n${PRELUDE}`;
         meter.arm(limits.budgetPerTick * COMPILE_BUDGET_TICKS);
         meter.guard.arm();
         const pre = c.evalCode(setup, 'prelude.js');
@@ -432,8 +432,8 @@ class QuickJsInstance implements ScriptInstance {
   private peak = 0;
   /** The extras text the prelude was handed last, after a call that went through; undefined to send it again. */
   private sentExtras: string | undefined;
-  /** Each target and channel pair the prelude has numbered, by its number (`__binWrites`). */
-  private readonly pairs: { target: string; channel: string }[] = [];
+  /** How to read a call's result (`__binWrites`): the pairs the prelude has numbered, and where its writes are. */
+  private readonly bin: BinResult = { code: 0, nums: new Float64Array(0), at: 0, pairs: [] };
   /** The buffers a call's numbers, contacts and writes cross in, and the raw call (`Wire`). */
   private readonly wire: Wire;
 
@@ -491,54 +491,22 @@ class QuickJsInstance implements ScriptInstance {
   }
 
   /**
-   * A call's result as the prelude hands it with `__binWrites`: the count of its writes alone, or JSON with the count,
-   * the pairs it numbered in this call, and its logs, marks, keys and sleep. The writes themselves are read from the
-   * entry's `out` buffer. The same result `readResult` makes of the JSON a call used to hand back: a value -0 comes
-   * as 0, as it did through JSON, and the target and channel are cut to 100 characters.
+   * A call's result as the prelude hands it with `__binWrites` (`readResult` with a `BinResult`): the entry's text is
+   * read only when the code says the call handed back JSON (-1); the writes are read from the entry's `out` buffer.
    */
   private readOut(code: number): ScriptResult {
-    let n = code;
-    let rest: Extract<ScriptResult, { ok: true }> | undefined;
+    let text = '';
     if (code === -1) {
       const handle = this.ctx.getProp(this.entries.entry, 'text');
-      const text = this.ctx.getString(handle);
+      text = this.ctx.getString(handle);
       handle.dispose();
-      if (text.charCodeAt(0) !== 123) return badOutput();
-      let raw: unknown;
-      try {
-        raw = JSON.parse(text);
-      } catch {
-        return badOutput();
-      }
-      const o = raw as { n?: unknown; pairs?: unknown; writes?: unknown } | null;
-      // The JSON result as it was before `__binWrites` (a script put a toJSON where JSON.stringify looks for one).
-      if (o && Array.isArray(o.writes)) return readOutput(raw);
-      if (!o || typeof o.n !== 'number' || !Array.isArray(o.pairs)) return badOutput();
-      for (const p of o.pairs) {
-        if (!Array.isArray(p) || typeof p[0] !== 'string' || typeof p[1] !== 'string') return badOutput();
-        this.pairs.push({ target: p[0].slice(0, 100), channel: p[1].slice(0, 100) });
-      }
-      n = o.n;
-      const read = readOutput({ ...(raw as object), writes: [] });
-      if (!read.ok) return read;
-      rest = read;
     }
-    if (!Number.isInteger(n) || n < 0 || n > MAX_WRITES) return badOutput();
-    const writes: ScriptWrite[] = [];
-    if (n > 0) {
-      // Read where the prelude wrote them: the buffer the host made (`useOut`), which holds every write a call may make.
-      const out = this.wire.out as WireBuffer;
-      const nums = this.wire.doubles();
-      const at = out.ptr >>> 3;
-      for (let i = 0; i < n; i++) {
-        const pair = this.pairs[nums[at + 2 * i] as number];
-        const value = nums[at + 2 * i + 1] as number;
-        if (pair === undefined) return badOutput();
-        if (Number.isFinite(value)) writes.push({ target: pair.target, channel: pair.channel, value: value === 0 ? 0 : value });
-      }
-    }
-    if (rest === undefined) return { ok: true, writes, logs: [], marks: [] };
-    return { ...rest, writes };
+    // Read where the prelude wrote them: the buffer the host made (`useOut`), which holds every write a call may make.
+    const bin = this.bin;
+    bin.code = code;
+    bin.nums = this.wire.doubles();
+    bin.at = (this.wire.out as WireBuffer).ptr >>> 3;
+    return readResult(text, bin);
   }
 
   private call(entry: QuickJSHandle, frame: ScriptFrame, services?: ScriptServices): ScriptResult {
@@ -571,13 +539,17 @@ class QuickJsInstance implements ScriptInstance {
       const wire = this.wire;
       const buf = wire.put('numbers', frame.numbers);
       // The extras text this script was sent last call, again: none is sent (the prelude keeps the last).
-      const extras = frame.extras === this.sentExtras ? undefined : ctx.newString(frame.extras);
+      const extras = frame.extras === this.sentExtras ? 0 : wire.newString(frame.extras);
       this.sentExtras = undefined;
       const c = frame.contacts;
-      const contacts = c === undefined ? 0 : wire.put('contacts', c);
-      const r = runWired(ctx, this.meter, wire, entry, buf, extras === undefined ? 0 : (extras.value as number), contacts, 0);
+      let r: RunResult;
+      try {
+        const contacts = c === undefined ? 0 : wire.put('contacts', c);
+        r = runWired(ctx, this.meter, wire, entry, buf, extras, contacts, 0);
+      } finally {
+        if (extras !== 0) wire.free(extras);
+      }
       if (this.meter.used > this.peak) this.peak = this.meter.used;
-      extras?.dispose();
       if (!r.ok) return r;
       this.sentExtras = frame.extras;
       return this.readOut(r.code);
@@ -641,6 +613,7 @@ class Wire {
   private readonly kept = new Map<'numbers' | 'contacts', WireBuffer>();
   private f64: Float64Array | undefined;
   private u8: Uint8Array | undefined;
+  private words: Int32Array | undefined;
 
   constructor(ctx: QuickJSContext) {
     this.c = ctx as unknown as ContextInternals;
@@ -669,7 +642,8 @@ class Wire {
       b = this.buffer(nums.byteLength);
       this.kept.set(name, b);
     }
-    this.bytes().set(new Uint8Array(nums.buffer, nums.byteOffset, nums.byteLength), b.ptr);
+    // b.ptr is on an 8-byte boundary (`buffer`), so the doubles go in as doubles: the same bytes, no view made.
+    this.doubles().set(nums, b.ptr >>> 3);
     return b.value;
   }
 
@@ -682,7 +656,12 @@ class Wire {
 
   /** Calls `fn` with up to three arguments (0 for undefined); the result's value pointer, never 0. */
   call(fn: QuickJSHandle, a: number, b: number, c: number): number {
-    const words = new Int32Array(this.c.module.HEAPU8.buffer, this.argv, 3);
+    const buffer = this.c.module.HEAPU8.buffer;
+    let words = this.words;
+    if (words?.buffer !== buffer) {
+      words = new Int32Array(buffer, this.argv, 3);
+      this.words = words;
+    }
     words[0] = a === 0 ? this.undef : a;
     words[1] = b === 0 ? this.undef : b;
     words[2] = c === 0 ? this.undef : c;
@@ -828,8 +807,30 @@ const MAX_LOGS = 5;
 const MAX_LOG_CHARS = 300;
 const MAX_MARKS = 4;
 
-/** Checks the shape of a tick's output. Anything malformed is the script's error, never the host's. */
-export function readResult(text: string): ScriptResult {
+/**
+ * A call's result as the prelude hands it with `__binWrites` (the QuickJS host's and the CLI's V8 host's): `code` is
+ * what the call handed back, `nums` holds its writes from `at` on (pair number and value, `useOut`), and `pairs` is
+ * each target and channel pair the prelude has numbered, by its number, added to as results bring new ones.
+ */
+export interface BinResult {
+  code: number;
+  nums: Float64Array;
+  at: number;
+  pairs: { target: string; channel: string }[];
+}
+
+/** What a `__binWrites` code holds besides the count of the writes: the ticks to sleep, times this (prelude.ts, resultCode). */
+const SLEEP_UNIT = 1024;
+
+/**
+ * Checks the shape of a tick's output. Anything malformed is the script's error, never the host's. With `bin`, the
+ * output of a call with `__binWrites`: the count of its writes alone, or with the ticks to sleep (`SLEEP_UNIT`), or
+ * -1 and `text`, JSON with the count, the pairs it numbered in this call, and its logs, marks, keys and sleep. The
+ * writes themselves are read from `bin.nums`. The same result as the JSON a call used to hand back: a value -0 comes
+ * as 0, as it did through JSON, and the target and channel are cut to 100 characters.
+ */
+export function readResult(text: string, bin?: BinResult): ScriptResult {
+  if (bin !== undefined) return readBin(text, bin);
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -837,6 +838,55 @@ export function readResult(text: string): ScriptResult {
     return badOutput();
   }
   return readOutput(raw);
+}
+
+function readBin(text: string, bin: BinResult): ScriptResult {
+  const code = bin.code;
+  let n = code;
+  let sleep = 0;
+  let rest: Extract<ScriptResult, { ok: true }> | undefined;
+  if (code === -1) {
+    if (text.charCodeAt(0) !== 123) return badOutput();
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      return badOutput();
+    }
+    const o = raw as { n?: unknown; pairs?: unknown; writes?: unknown } | null;
+    // The JSON result as it was before `__binWrites` (a script put a toJSON where JSON.stringify looks for one).
+    if (o && Array.isArray(o.writes)) return readOutput(raw);
+    if (!o || typeof o.n !== 'number' || !Array.isArray(o.pairs)) return badOutput();
+    for (const p of o.pairs) {
+      if (!Array.isArray(p) || typeof p[0] !== 'string' || typeof p[1] !== 'string') return badOutput();
+      bin.pairs.push({ target: p[0].slice(0, 100), channel: p[1].slice(0, 100) });
+    }
+    n = o.n;
+    const read = readOutput({ ...(raw as object), writes: [] });
+    if (!read.ok) return read;
+    rest = read;
+  } else if (code >= SLEEP_UNIT) {
+    // Only writes on pairs the host has, and a sleep (`sleep(n)`, 1 to SLEEP_MAX).
+    n = code % SLEEP_UNIT;
+    sleep = (code - n) / SLEEP_UNIT;
+    if (!Number.isInteger(sleep) || sleep > SLEEP_MAX) return badOutput();
+  }
+  if (!Number.isInteger(n) || n < 0 || n > MAX_WRITES) return badOutput();
+  const writes: ScriptWrite[] = [];
+  if (n > 0) {
+    const nums = bin.nums;
+    const at = bin.at;
+    const pairs = bin.pairs;
+    for (let i = 0; i < n; i++) {
+      const pair = pairs[nums[at + 2 * i] as number];
+      const value = nums[at + 2 * i + 1] as number;
+      if (pair === undefined) return badOutput();
+      if (Number.isFinite(value)) writes.push({ target: pair.target, channel: pair.channel, value: value === 0 ? 0 : value });
+    }
+  }
+  if (rest !== undefined) return { ...rest, writes };
+  if (sleep > 0) return { ok: true, writes, logs: [], marks: [], sleep };
+  return { ok: true, writes, logs: [], marks: [] };
 }
 
 /** `readResult` of the parsed JSON. */

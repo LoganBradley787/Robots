@@ -5,13 +5,16 @@
  * handle to, so reassigning globals (`__tick = 5`, `JSON.stringify = ...`) can only break the script itself.
  * `Math.random` becomes a seeded sfc32 and cannot be redefined; `Date` is not created (no Date intrinsic).
  * `__seed`, `__params`, `__inspect`, `__arena`, and `__ground` are defined by the host just before this runs and are read once here.
- * `__lazyPoses` (QuickJS): parts' places and angles, and their in and out values, are read when a script reads them, not
- * copied into every part each call.
- * `__binWrites` (QuickJS): `set()` calls go back as numbers (`out` on the entry object) and each target and channel as
- * text once, not as JSON text every call (see `result`).
+ * `__lazyPoses`: parts' places and angles, and their in and out values, are read when a script reads them, not copied
+ * into every part each call.
+ * `__binWrites`: `set()` calls go back as numbers (`out` on the entry object) and each target and channel as text once,
+ * not as JSON text every call (see `result`).
+ * `__plainSlice` (V8): the parts list is copied without giving it a constructor of its own until a script changes
+ * Array's (see `partsCopy`).
+ * `__sharedGetters` (V8): with lazyPoses, every part's getters are the same functions (see `Rows`).
  */
 export const PRELUDE = String.raw`
-(function (seed, given, hostScan, hostSend, inspecting, arena, hostRepair, ground, lazyPoses, binWrites) {
+(function (seed, given, hostScan, hostSend, inspecting, arena, hostRepair, ground, lazyPoses, binWrites, plainSlice, sharedGetters) {
   delete globalThis.__scan;
   delete globalThis.__send;
   delete globalThis.__repair;
@@ -292,8 +295,12 @@ export const PRELUDE = String.raw`
   var poses = null;
   // With lazyPoses (QuickJS), a part's place and angle are read from the numbers of the call that is running (F) when the
   // script reads them, not copied into every part on every call: the copy was the biggest part of a QuickJS refill
-  // (Anvil-nano: 11% fewer instructions over a duel). On V8 the copy is cheap and the getters were not (each part's own
-  // getters gave it its own hidden class: 18% more instructions), so V8 copies. A script sees the same values either way. Each row knows where its numbers start (at, counted from the first part's); a row the
+  // (Anvil-nano: 11% fewer instructions over a duel). A script sees the same values either way. On QuickJS each part
+  // has getters of its own, closures on its row; with sharedGetters (V8) they are the same functions for every part
+  // (Rows, below), each finding its row in the object it is called on: on V8 each part's own getters gave every part
+  // object a hidden class of its own (a slow, dictionary object), which made the getters cost more than the copy.
+  // QuickJS shares an object's shape whatever its getters are, and there a closure's row is quicker to reach than a
+  // private field (shared getters: 16% more time reading every part's place). Each row knows where its numbers start (at, counted from the first part's); a row the
   // layout dropped keeps what it last read (sx, sy, sa), as the old copied values stayed in a part object a script held.
   // A script's own write lasts until the next call, as a copied value did (ox, oxAt: the call it was written in).
   var F = null;
@@ -365,8 +372,10 @@ export const PRELUDE = String.raw`
     if (lazyPoses) {
       // Places and values are read when asked (readX, readV), so there are no pos list and no shapes to fill: only the
       // part objects in order and where each row's numbers start.
-      defineProperty(objs, 'constructor', { value: undefined });
-      plainObjs = true;
+      if (!plainSlice) {
+        defineProperty(objs, 'constructor', { value: undefined });
+        plainObjs = true;
+      }
       shapes = [];
       var at = BASE;
       for (var i = 0; i < n; i++) {
@@ -479,8 +488,8 @@ export const PRELUDE = String.raw`
   var speciesGet = describe(Array, Symbol.species).get;
   var plainObjs = false;
   function partsCopy() {
-    // With lazyPoses (QuickJS) objs always has its own constructor, undefined (refillLists): no fast path to lose
-    // there, and no two descriptors to read every call.
+    // With lazyPoses and without plainSlice (QuickJS) objs always has its own constructor, undefined (refillLists): no
+    // fast path to lose there, and no two descriptors to read every call.
     if (!plainObjs) {
       var c = describe(ArrayProto, 'constructor');
       var sp = describe(ArrayCtor, speciesKey);
@@ -641,11 +650,11 @@ export const PRELUDE = String.raw`
   }
   /** Turns each value of a part's in or out object into a getter and setter on its row, in place (the keys keep their order). */
   function lazyValues(r, o, names, off) {
-    for (var j = 0; j < names.length; j++) defineProperty(o, names[j], valueProp(r, off + j));
+    for (var j = 0; j < names.length; j++) defineProperty(o, names[j], sharedGetters ? valueProp(off + j) : ownValueProp(r, off + j));
   }
-  // The getters below are readX, readY, readA and readV written out (and num), one call per read instead of three: a
-  // titan's pilot reads thousands of places on some ticks.
-  function valueProp(r, j) {
+  // A part's own getters (without sharedGetters). The getters below are readX, readY, readA and readV written out (and
+  // num), one call per read instead of three: a titan's pilot reads thousands of places on some ticks.
+  function ownValueProp(r, j) {
     return {
       get: function () {
         var at = r.ovAt;
@@ -658,6 +667,128 @@ export const PRELUDE = String.raw`
       enumerable: true,
       configurable: true
     };
+  }
+  function ownPos(r) {
+    return {
+      get x() {
+        if (r.oxAt === calls) return r.ox;
+        if (r.gen !== gen) return r.sx;
+        var v = F[r.at];
+        return v - v === 0 ? v : null;
+      },
+      set x(v) { if (r.gen !== gen) r.sx = v; else { r.ox = v; r.oxAt = calls; } },
+      get y() {
+        if (r.oyAt === calls) return r.oy;
+        if (r.gen !== gen) return r.sy;
+        var v = F[r.at + 1];
+        return v - v === 0 ? v : null;
+      },
+      set y(v) { if (r.gen !== gen) r.sy = v; else { r.oy = v; r.oyAt = calls; } }
+    };
+  }
+  function ownAngle(r) {
+    return {
+      get: function () {
+        if (r.oaAt === calls) return r.oa;
+        if (r.gen !== gen) return r.sa;
+        var v = F[r.at + 2];
+        return v - v === 0 ? v : null;
+      },
+      set: function (v) { if (r.gen !== gen) r.sa = v; else { r.oa = v; r.oaAt = calls; } },
+      enumerable: true,
+      configurable: false
+    };
+  }
+  // With sharedGetters (V8), the getters and setters of every part (with lazyPoses), and its mid: one function of each
+  // for all parts, which finds the part's row in the object it is called on (#r, put there by stamp). V8 gives an object
+  // whose accessors are other functions than its like's a hidden class of its own (a dictionary object), so with a
+  // part's own getters every part, its pos, in and out were slow to read from any script. Class fields are private: no
+  // key, no symbol, nothing JSON or a script's walk over the object can see.
+  class RowBase {
+    constructor(o) { return o; }
+  }
+  class Rows extends RowBase {
+    #r;
+    constructor(o, r) {
+      super(o);
+      this.#r = r;
+    }
+    static getX() {
+      var r = this.#r;
+      if (r.oxAt === calls) return r.ox;
+      if (r.gen !== gen) return r.sx;
+      var v = F[r.at];
+      return v - v === 0 ? v : null;
+    }
+    static setX(v) { var r = this.#r; if (r.gen !== gen) r.sx = v; else { r.ox = v; r.oxAt = calls; } }
+    static getY() {
+      var r = this.#r;
+      if (r.oyAt === calls) return r.oy;
+      if (r.gen !== gen) return r.sy;
+      var v = F[r.at + 1];
+      return v - v === 0 ? v : null;
+    }
+    static setY(v) { var r = this.#r; if (r.gen !== gen) r.sy = v; else { r.oy = v; r.oyAt = calls; } }
+    static getA() {
+      var r = this.#r;
+      if (r.oaAt === calls) return r.oa;
+      if (r.gen !== gen) return r.sa;
+      var v = F[r.at + 2];
+      return v - v === 0 ? v : null;
+    }
+    static setA(v) { var r = this.#r; if (r.gen !== gen) r.sa = v; else { r.oa = v; r.oaAt = calls; } }
+    static mid() { return midOf(this.#r.o); }
+    static value(j) {
+      return {
+        get: function value() {
+          var r = this.#r;
+          var at = r.ovAt;
+          if (at !== null && at[j] === calls) return r.ov[j];
+          if (r.gen !== gen) return r.sv === null ? 0 : r.sv[j];
+          var v = F[r.at + 3 + j];
+          return v - v === 0 ? v : null;
+        },
+        set: function value(v) { writeV(this.#r, j, v); }
+      };
+    }
+  }
+  /** Puts row r in o, for the getters above. */
+  function stamp(o, r) { new Rows(o, r); }
+  // The descriptors, made once: the same getter and setter for every part, so every part object of one shape shares
+  // V8's hidden class. Value j's (valueProp) are made the first time a part has a jth value. Each without a prototype,
+  // so nothing a script puts on Object.prototype (a get, a value) is read as part of one.
+  function accessor(get, set, enumerable, configurable) {
+    var d = create(null);
+    d.get = get;
+    if (set !== undefined) d.set = set;
+    d.enumerable = enumerable;
+    d.configurable = configurable;
+    return d;
+  }
+  var posX = accessor(Rows.getX, Rows.setX, true, true);
+  var posY = accessor(Rows.getY, Rows.setY, true, true);
+  var angleProp = accessor(Rows.getA, Rows.setA, true, false);
+  var midProp = accessor(Rows.mid, undefined, false, false);
+  var valueProps = create(null);
+  function valueProp(j) {
+    var d = valueProps[j];
+    if (d === undefined) {
+      var made = Rows.value(j);
+      d = accessor(made.get, made.set, true, true);
+      valueProps[j] = d;
+    }
+    return d;
+  }
+  // A data field added to a part being made, as the literal made it (writable, enumerable, configurable, then frozen).
+  var field = create(null);
+  field.value = undefined;
+  field.writable = true;
+  field.enumerable = true;
+  field.configurable = true;
+  function addField(o, name, v) {
+    field.value = v;
+    defineProperty(o, name, field);
+    field.value = undefined;
   }
   /** A row the layout drops keeps what it read on the last call it was current in. */
   function drop(r) {
@@ -693,71 +824,91 @@ export const PRELUDE = String.raw`
     // on an empty object in that order (lazyValues), the same keys with the same attributes.
     var inO = lazyPoses ? {} : parse(zeros(l[4]));
     var outO = lazyPoses ? {} : parse(zeros(l[5]));
-    var r = { pos: null, type: l[1], tags: freeze(l[2]), inN: l[4], inO: inO, outN: l[5], outO: outO, o: null, shape: lazyPoses ? null : shapeOf(l[4], l[5]), at: 0, w: 3 + l[4].length + l[5].length, gen: -1, sx: 0, sy: 0, sa: 0, ox: 0, oxAt: -1, oy: 0, oyAt: -1, oa: 0, oaAt: -1, sv: null, ov: null, ovAt: null };
-    if (lazyPoses) {
+    var pos = !lazyPoses ? { x: 0, y: 0 } : sharedGetters ? {} : null;
+    var r = { pos: pos, type: l[1], tags: freeze(l[2]), inN: l[4], inO: inO, outN: l[5], outO: outO, o: null, shape: lazyPoses ? null : shapeOf(l[4], l[5]), at: 0, w: 3 + l[4].length + l[5].length, gen: -1, sx: 0, sy: 0, sa: 0, ox: 0, oxAt: -1, oy: 0, oyAt: -1, oa: 0, oaAt: -1, sv: null, ov: null, ovAt: null };
+    var sp = specOf(r.type);
+    var turned = l.length > 7 && l[6] !== null && l[7] !== null;
+    var mid = turned ? (l.length > 8 && l[8] !== null ? freeze({ x: l[8][0], y: l[8][1] }) : noCenter) : null;
+    var o;
+    if (lazyPoses && !sharedGetters) {
+      // Each with getters of its own, as literals (the same keys with the same attributes as without lazyPoses).
       if (l[4].length > 0) lazyValues(r, inO, l[4], 0);
       if (l[5].length > 0) lazyValues(r, outO, l[5], l[4].length);
+      pos = ownPos(r);
+      r.pos = pos;
+      o = turned
+        ? sp === undefined
+          ? { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, rot: l[6], on: l[7], center: mid }
+          : { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, rot: l[6], on: l[7], center: mid, spec: sp }
+        : sp === undefined
+          ? { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO }
+          : { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, spec: sp };
+      defineProperty(o, 'angle', ownAngle(r));
+      defineProperty(o, 'mid', { get: function () { return midOf(o); }, enumerable: false, configurable: false }); // not in its keys or JSON
+      // Every field locked (angle is a getter), which is what freeze does in one call.
+      freeze(o);
+      seal(pos);
+      seal(inO);
+      seal(outO);
+      r.o = o;
+      return r;
     }
-    var pos = !lazyPoses ? { x: 0, y: 0 } : {
-      get x() {
-        if (r.oxAt === calls) return r.ox;
-        if (r.gen !== gen) return r.sx;
-        var v = F[r.at];
-        return v - v === 0 ? v : null;
-      },
-      set x(v) { if (r.gen !== gen) r.sx = v; else { r.ox = v; r.oxAt = calls; } },
-      get y() {
-        if (r.oyAt === calls) return r.oy;
-        if (r.gen !== gen) return r.sy;
-        var v = F[r.at + 1];
-        return v - v === 0 ? v : null;
-      },
-      set y(v) { if (r.gen !== gen) r.sy = v; else { r.oy = v; r.oyAt = calls; } },
-    };
-    r.pos = pos;
-    var angle = !lazyPoses ? null : {
-      get: function () {
-        if (r.oaAt === calls) return r.oa;
-        if (r.gen !== gen) return r.sa;
-        var v = F[r.at + 2];
-        return v - v === 0 ? v : null;
-      },
-      set: function (v) { if (r.gen !== gen) r.sa = v; else { r.oa = v; r.oaAt = calls; } },
-      enumerable: true,
-      configurable: false,
-    };
+    if (lazyPoses) {
+      stamp(inO, r);
+      lazyValues(r, inO, l[4], 0);
+      stamp(outO, r);
+      lazyValues(r, outO, l[5], l[4].length);
+      stamp(pos, r);
+      defineProperty(pos, 'x', posX);
+      defineProperty(pos, 'y', posY);
+      // The same keys in the same order as the literals below, angle a getter in its place: the fields after it are
+      // added (defineProperty, so no setter a script put on Object.prototype sees them), since V8 makes a slow object
+      // of one whose field is turned into a getter, and the getter cannot be in a literal (one function for all parts).
+      o = { id: l[0], type: r.type, tags: r.tags, pos: pos };
+      defineProperty(o, 'angle', angleProp);
+      addField(o, 'mass', l[3]);
+      addField(o, 'in', inO);
+      addField(o, 'out', outO);
+      if (turned) {
+        addField(o, 'rot', l[6]);
+        addField(o, 'on', l[7]);
+        addField(o, 'center', mid);
+      }
+      if (sp !== undefined) addField(o, 'spec', sp);
+      stamp(o, r);
+      defineProperty(o, 'mid', midProp); // not in its keys or JSON: what scripts saw before stays the same
+      // Only the numbers change from tick to tick: nothing can be replaced, added, or deleted, so a script's own writes
+      // last one tick at most. Every field is locked (angle is a getter), which is what freeze does in one call: each
+      // data field read-only and every field fixed, the object closed.
+      freeze(o);
+      seal(pos);
+      seal(inO);
+      seal(outO);
+      r.o = o;
+      return r;
+    }
     // How it was built turned, the joint that carries it (M16) and where its middle is come after out, and its type's spec last; each
     // only when the host sent it: without them a part is as it was before M16. Always a literal, never a property
     // added later, so a setter a script puts on Object.prototype never sees the part being made.
-    var sp = specOf(r.type);
-    var o;
-    if (l.length > 7 && l[6] !== null && l[7] !== null) {
-      var mid = l.length > 8 && l[8] !== null ? freeze({ x: l[8][0], y: l[8][1] }) : noCenter;
+    if (turned) {
       o = sp === undefined
         ? { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, rot: l[6], on: l[7], center: mid }
         : { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, rot: l[6], on: l[7], center: mid, spec: sp };
-      if (!lazyPoses) {
-        defineProperty(o, 'rot', lock);
-        defineProperty(o, 'on', lock);
-        defineProperty(o, 'center', lock);
-      }
+      defineProperty(o, 'rot', lock);
+      defineProperty(o, 'on', lock);
+      defineProperty(o, 'center', lock);
     } else {
       o = sp === undefined
         ? { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO }
         : { id: l[0], type: r.type, tags: r.tags, pos: pos, angle: 0, mass: l[3], in: inO, out: outO, spec: sp };
     }
-    if (angle !== null) defineProperty(o, 'angle', angle);
-    defineProperty(o, 'mid', { get: function () { return midOf(o); }, enumerable: false, configurable: false }); // not in its keys or JSON: what scripts saw before stays the same
+    stamp(o, r);
+    defineProperty(o, 'mid', midProp); // not in its keys or JSON: what scripts saw before stays the same
     // Only the numbers change from tick to tick: nothing can be replaced, added, or deleted, so the refill always
-    // reaches what the script sees and a script's own writes last one tick at most. With lazyPoses every field is
-    // locked (angle is a getter there), which is what freeze does in one call: each data field read-only and every
-    // field fixed, the object closed. Without, angle stays writable for the refill.
-    if (lazyPoses) freeze(o);
-    else {
-      if (sp !== undefined) defineProperty(o, 'spec', lock);
-      for (var j = 0; j < fixed.length; j++) defineProperty(o, fixed[j], lock);
-      seal(o);
-    }
+    // reaches what the script sees and a script's own writes last one tick at most. Angle stays writable for the refill.
+    if (sp !== undefined) defineProperty(o, 'spec', lock);
+    for (var j = 0; j < fixed.length; j++) defineProperty(o, fixed[j], lock);
+    seal(o);
     seal(pos);
     seal(inO);
     seal(outO);
@@ -988,7 +1139,8 @@ export const PRELUDE = String.raw`
     return stringify({ writes: writes, logs: logs, marks: marks, keys: asked, sleep: sleepFor });
   }
   // With binWrites a call hands back a number, so the host reads no text the usual time: the count of its writes when
-  // they are all on pairs the host has and there is nothing else to say, else -1 with JSON in the entry's text: the
+  // they are all on pairs the host has and there is nothing else to say but how long to sleep (the count plus 1024
+  // times the ticks to sleep: the count is at most 1000, sleep at most 30), else -1 with JSON in the entry's text: the
   // count, the pairs numbered since the last JSON, logs, marks, keys and sleep.
   function resultCode() {
     // A toJSON a script put on objects or arrays changes the JSON result (and so breaks it, as it always did): that
@@ -1002,7 +1154,7 @@ export const PRELUDE = String.raw`
       entry.text = result();
       return -1;
     }
-    if (newPairs.length === 0 && logs.length === 0 && marks.length === 0 && asked.length === 0 && sleepFor === 0) return wcount;
+    if (newPairs.length === 0 && logs.length === 0 && marks.length === 0 && asked.length === 0) return wcount + sleepFor * 1024;
     entry.text = stringify({ n: wcount, pairs: newPairs, logs: logs, marks: marks, keys: asked, sleep: sleepFor });
     newPairs = [];
     return -1;
@@ -1042,5 +1194,5 @@ export const PRELUDE = String.raw`
     hasTick: function () { return typeof globalThis.tick === 'function' ? 'true' : 'false'; }
   };
   return entry;
-})(__seed, __params, typeof __scan === 'function' ? __scan : null, typeof __send === 'function' ? __send : null, __inspect === true, typeof __arena === 'object' ? __arena : null, typeof __repair === 'function' ? __repair : null, typeof __ground === 'object' ? __ground : null, typeof __lazyPoses === 'boolean' && __lazyPoses, typeof __binWrites === 'boolean' && __binWrites)
+})(__seed, __params, typeof __scan === 'function' ? __scan : null, typeof __send === 'function' ? __send : null, __inspect === true, typeof __arena === 'object' ? __arena : null, typeof __repair === 'function' ? __repair : null, typeof __ground === 'object' ? __ground : null, typeof __lazyPoses === 'boolean' && __lazyPoses, typeof __binWrites === 'boolean' && __binWrites, typeof __plainSlice === 'boolean' && __plainSlice, typeof __sharedGetters === 'boolean' && __sharedGetters)
 `;
