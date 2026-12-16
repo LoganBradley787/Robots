@@ -19,63 +19,71 @@ export const thrust: Behavior = {
     const t = ctx.value('throttle');
     const acts = ctx.part.def.acts;
     if (t === 0 || acts === undefined) return undefined;
-    return new Push(ctx, acts, t);
+    const push = pushOf(ctx, acts);
+    push.load = t;
+    return push;
   },
 };
 
-/** A planned push: an object of a class, not a closure, as it is made for every thruster every tick. */
-class Push implements PlannedAction {
-  readonly load: number;
-  private readonly ctx: BehaviorContext;
-  private readonly acts: Face;
+/**
+ * A context that keeps what its behavior made for it from tick to tick (`PartContext.memo` in the world): a thruster's
+ * push, made once for the context's part. A context without one (a test's) gets a new push every tick.
+ */
+type Keeping = BehaviorContext & { memo?: unknown };
 
-  constructor(ctx: BehaviorContext, acts: Face, t: number) {
+/** The context's push: made the first time it plans, then only its load changes. */
+function pushOf(ctx: Keeping, acts: Face): Push {
+  const kept = ctx.memo;
+  if (kept instanceof Push && kept.ctx === ctx && kept.acts === acts) return kept;
+  const push = new Push(ctx, acts);
+  if ('memo' in ctx) ctx.memo = push;
+  return push;
+}
+
+/**
+ * A planned push: an object of a class, not a closure, made once per context (a behavior pass runs every action it
+ * planned before the next pass plans again, so one push per part is never planned twice at once). What depends only on
+ * the part (its def's `maxForce` and `swivel`, the way it faces) is worked out when it is made.
+ */
+class Push implements PlannedAction {
+  load = 0;
+  readonly ctx: BehaviorContext;
+  readonly acts: Face;
+  private readonly maxForce: number;
+  private readonly swivel: number;
+  /** The part's `acts` face turned with the part, in its body's frame. */
+  private readonly faceX: number;
+  private readonly faceY: number;
+
+  constructor(ctx: BehaviorContext, acts: Face) {
     this.ctx = ctx;
     this.acts = acts;
-    this.load = t;
+    this.maxForce = ctx.config('maxForce');
+    this.swivel = ctx.config('swivel');
+    const face = faceDir(rotateFace(acts, ctx.part.rot));
+    this.faceX = face.x;
+    this.faceY = face.y;
   }
 
+  /** Pushes with `load * grant` of maxForce, as a force for this tick at the part's cell center, tilted by the swivel. */
   run(grant: number): void {
-    const k = constantsOf(this.ctx);
-    push(this.ctx, k, this.acts, this.load * grant, swivelAngle(this.ctx, k.swivel));
+    const ctx = this.ctx;
+    const t = this.load * grant;
+    const tilt = swivelAngle(ctx, this.swivel);
+    let dx = this.faceX;
+    let dy = this.faceY;
+    // Turn the push direction by the swivel (exactly the face direction when there is none).
+    if (tilt !== 0) {
+      dx = cos(tilt) * this.faceX - sin(tilt) * this.faceY;
+      dy = sin(tilt) * this.faceX + cos(tilt) * this.faceY;
+    }
+    const part = ctx.part;
+    ctx.physics.pushAt(ctx.group.bodyId, dx, dy, t * this.maxForce, part.localX, part.localY);
   }
-}
-
-/** A thruster def's `maxForce` and `swivel` (`ctx.config`, read once per def: a def never changes). */
-interface ThrustConstants {
-  maxForce: number;
-  swivel: number;
-}
-
-const constants = new WeakMap<object, ThrustConstants>();
-
-function constantsOf(ctx: BehaviorContext): ThrustConstants {
-  const def = ctx.part.def;
-  let k = constants.get(def);
-  if (!k) {
-    k = { maxForce: ctx.config('maxForce'), swivel: ctx.config('swivel') };
-    constants.set(def, k);
-  }
-  return k;
 }
 
 /** Batch: how far the push is tilted this tick, in radians counterclockwise (0 for a part with no `swivel` config). */
 function swivelAngle(ctx: BehaviorContext, max: number): number {
   if (max <= 0) return 0;
   return (Math.max(-1, Math.min(1, ctx.value('swivel'))) * max * Math.PI) / 180;
-}
-
-/** Pushes with `t` (0 to 1) of maxForce, as a force for this tick at the part's cell center, tilted by `tilt` radians. */
-function push(ctx: BehaviorContext, k: ThrustConstants, acts: Face, t: number, tilt: number): void {
-  const face = faceDir(rotateFace(acts, ctx.part.rot));
-  // Turn the push direction by the swivel (exactly the face direction when there is none).
-  const dir = tilt === 0 ? face : { x: cos(tilt) * face.x - sin(tilt) * face.y, y: sin(tilt) * face.x + cos(tilt) * face.y };
-  const s = ctx.physics.state(ctx.group.bodyId);
-  const { c, n } = ctx.physics.turn(ctx.group.bodyId);
-  const dx = c * dir.x - n * dir.y;
-  const dy = n * dir.x + c * dir.y;
-  const px = s.x + c * ctx.part.localX - n * ctx.part.localY;
-  const py = s.y + n * ctx.part.localX + c * ctx.part.localY;
-  const force = t * k.maxForce;
-  ctx.physics.addForceAt(ctx.group.bodyId, dx * force, dy * force, px, py);
 }

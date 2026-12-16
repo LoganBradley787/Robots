@@ -917,6 +917,24 @@ export class PhysicsWorld {
     this.forced.add(id);
   }
 
+  /**
+   * `addForceAt` of `force` along the body-frame direction (dirX, dirY), at the body-frame point (lx, ly): the numbers a
+   * caller turning them with `state` and `turn` gets, by the same operations, with the body's reading looked up once
+   * (a thruster's push, a thousand a tick on a titan). A waiting kick changes a body's velocity, never its pose.
+   */
+  pushAt(id: BodyId, dirX: number, dirY: number, force: number, lx: number, ly: number): void {
+    const r = this.reading(id);
+    const s = r.state;
+    const t = (r.turn ??= { c: cos(s.angle), n: sin(s.angle) });
+    const c = t.c;
+    const n = t.n;
+    const dx = c * dirX - n * dirY;
+    const dy = n * dirX + c * dirY;
+    const px = s.x + c * lx - n * ly;
+    const py = s.y + n * lx + c * ly;
+    this.addForceAt(id, dx * force, dy * force, px, py);
+  }
+
   /** Two raw vectors kept for calls into Rapier, which only reads them, set to these values. */
   private vectors(ax: number, ay: number, bx: number, by: number): { a: RawVector; b: RawVector } {
     const pair = (this.rawPair ??= { a: RAPIER.VectorOps.intoRaw({ x: 0, y: 0 }), b: RAPIER.VectorOps.intoRaw({ x: 0, y: 0 }) });
@@ -1233,25 +1251,45 @@ export class PhysicsWorld {
    * rules as `castRay`.
    */
   rayHits(x: number, y: number, dx: number, dy: number, length: number, skip?: (body: BodyId, owner: string | undefined) => boolean): { body: BodyId; owner: string | undefined; distance: number }[] {
-    const ray = new RAPIER.Ray({ x, y }, { x: dx, y: dy });
     const out: { body: BodyId; owner: string | undefined; distance: number }[] = [];
-    this.world.intersectionsWithRay(ray, length, true, (hit) => {
-      const box = this.boxes.get(hit.collider.handle);
-      if (box) {
-        if (skip?.(box.body, undefined)) return true;
-        const r = this.rayIn(box.body, x, y, dx, dy);
-        walkCells(box, r.ox, r.oy, r.ux, r.uy, length, (owner, distance) => {
-          if (!skip?.(box.body, owner)) out.push({ body: box.body, owner, distance });
-          return false;
-        });
+    const { a, b } = this.vectors(x, y, dx, dy);
+    // `world.intersectionsWithRay` as Rapier's own wrappers make it (no filter), with kept vectors, and reading only the
+    // handle and time of impact of each hit: no ray, normal or collider objects made for each collider met. A collider's
+    // body is `colliderBody`'s, the body of its parent, as for `castRay`.
+    this.world.broadPhase.raw.intersectionsWithRay(
+      this.world.narrowPhase.raw,
+      this.world.bodies.raw,
+      this.world.colliders.raw,
+      a,
+      b,
+      length,
+      true,
+      (hit: { colliderHandle(): number; time_of_impact(): number; free(): void }) => {
+        const handle = hit.colliderHandle();
+        const toi = hit.time_of_impact();
+        hit.free();
+        const box = this.boxes.get(handle);
+        if (box) {
+          if (skip?.(box.body, undefined)) return true;
+          const r = this.rayIn(box.body, x, y, dx, dy);
+          walkCells(box, r.ox, r.oy, r.ux, r.uy, length, (owner, distance) => {
+            if (!skip?.(box.body, owner)) out.push({ body: box.body, owner, distance });
+            return false;
+          });
+          return true;
+        }
+        const body = this.colliderBody.get(handle);
+        const owner = this.owners.get(handle);
+        if (body !== undefined && !skip?.(body, owner)) out.push({ body, owner, distance: toi });
         return true;
-      }
-      const parent = hit.collider.parent();
-      const body = parent ? this.byHandle.get(parent.handle) : undefined;
-      const owner = this.owners.get(hit.collider.handle);
-      if (body !== undefined && !skip?.(body, owner)) out.push({ body, owner, distance: hit.timeOfImpact });
-      return true;
-    });
+      },
+      undefined as unknown as number,
+      undefined,
+      undefined,
+      undefined,
+      undefined as unknown as (handle: number) => boolean,
+    );
+    if (out.length <= 1) return out;
     return out.sort((a, b) => a.distance - b.distance || a.body - b.body || compareText(a.owner ?? '', b.owner ?? ''));
   }
 

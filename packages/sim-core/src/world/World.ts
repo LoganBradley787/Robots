@@ -4804,6 +4804,8 @@ class PartContext implements BehaviorContext {
   group: BodyGroup;
   controlled = false;
   free = false;
+  /** What the part's behavior keeps on its context from tick to tick (a thruster's planned push). Derived, never hashed. */
+  memo: unknown = undefined;
   readonly sealed: boolean;
   readonly physics: PhysicsWorld;
   readonly robot: Robot;
