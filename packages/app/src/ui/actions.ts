@@ -14,6 +14,8 @@ export interface BuilderActions {
   /** Puts down whatever is in hand (a part, the eraser, a held robot). */
   putDown(): void;
   toggleMirror(): void;
+  fitView(selection?: boolean): void;
+  startCore(x: number, y: number): void;
   undo(): void;
   redo(): void;
   open(file: string): void;

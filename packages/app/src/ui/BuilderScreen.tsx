@@ -1,3 +1,4 @@
+import { BoardTools } from './BoardTools';
 import { useEffect } from 'preact/hooks';
 import type { PartRegistry } from '@robots/sim-core';
 import { isTypingTarget } from '../app/keys';
@@ -59,6 +60,7 @@ export function BuilderScreen({ store, registry, actions }: { store: Store<AppSt
       <TopStrip store={store} actions={actions} />
       <Drawer store={store} registry={registry} actions={actions} />
       <div class="board">
+        <BoardTools store={store} registry={registry} actions={actions} />
         <BoardChips store={store} registry={registry} actions={actions} />
         <FillBanner store={store} actions={actions} />
         <Hotbar store={store} registry={registry} actions={actions} />

@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import type { PartRegistry } from '@robots/sim-core';
 import type { Store } from './store';
 import { useStore } from './store';
@@ -59,7 +60,7 @@ export function BoardChips({ store, registry, actions }: { store: Store<AppState
               <kbd>Esc</kbd>
             </>
           ) : (
-            'Empty hand'
+            <><Icon name="cursor" />Select</>
           )}
         </button>
         <button

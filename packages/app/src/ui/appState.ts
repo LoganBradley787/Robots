@@ -1,3 +1,4 @@
+import type { CameraState } from '../render/camera';
 import type { Blueprint, Issue, Rotation, StaticStats } from '@robots/sim-core';
 import type { Mode } from '../app/modes';
 import type { BlueprintListing } from '../storage/blueprintApi';
@@ -127,6 +128,7 @@ export interface BlueprintMeta {
 
 /** State shared between the canvas screens and the Preact panels. */
 export interface AppState {
+  boardCamera?: CameraState;
   mode: Mode;
   builder: BuilderView;
   doc: DocView;

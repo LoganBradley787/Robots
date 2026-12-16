@@ -3,7 +3,7 @@
  * player sees is the window minus these. One place: the CSS reads them as variables, the board reads them to find
  * its middle.
  */
-export const LAYOUT = { top: 38, hint: 26, drawer: 236, inspector: 312 } as const;
+export const LAYOUT = { top: 46, hint: 30, drawer: 250, inspector: 312 } as const;
 
 /** What the panels cover of the canvas, from each edge, in pixels. */
 export const BOARD_INSETS = { left: LAYOUT.drawer, right: LAYOUT.inspector, top: LAYOUT.top, bottom: LAYOUT.hint } as const;

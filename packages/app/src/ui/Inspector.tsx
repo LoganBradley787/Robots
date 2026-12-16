@@ -1,5 +1,6 @@
+import { massProfile } from '../builder/measure';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { defaultSize, footprintOf, partCells, partMass, type Blueprint, type PartDef, type PartRegistry, type PlacedPart } from '@robots/sim-core';
+import { defaultSize, footprintOf, partMass, type Blueprint, type PartDef, type PartRegistry, type PlacedPart } from '@robots/sim-core';
 import { autoLabel } from '../builder/bindings';
 import type { Store } from './store';
 import { useStore } from './store';
@@ -46,10 +47,12 @@ export function Inspector({ store, registry, actions }: { store: Store<AppState>
         {tab === 'part' && <PartTab store={store} registry={registry} actions={actions} />}
         {tab === 'robot' && (
           <RobotTab
+            light={actions.lightParts}
             store={store}
             registry={registry}
             select={(ids) => {
               // Selecting from here is asking to see them.
+              actions.putDown();
               actions.select(ids);
               actions.showTab('part');
             }}
@@ -403,89 +406,107 @@ function Groups({ draft, ids, actions }: { draft: Blueprint; ids: string[]; acti
   );
 }
 
-/** How full a bar is for a number with no top: it fills quickly at first and reaches the end at `full`. */
-function fill(value: number, full: number): number {
-  return value <= 0 ? 0 : Math.min(1, Math.log1p(value) / Math.log1p(full));
-}
-
-function RobotTab({ store, registry, select }: { store: Store<AppState>; registry: PartRegistry; select(ids: string[]): void }) {
+function RobotTab({ store, registry, select, light }: {
+  store: Store<AppState>;
+  registry: PartRegistry;
+  select(ids: string[]): void;
+  light(ids: readonly string[] | undefined): void;
+}) {
+  useEffect(() => () => light(undefined), [light]);
   const stats = useStore(store, (s) => s.builder.stats);
   const draft = useStore(store, (s) => s.builder.draft);
   const icons = useStore(store, (s) => s.icons);
   // Reactors pay for part of the draw; what they cover does not run down.
   const net = stats.fullDraw - stats.power;
   const lasts = net > 0 ? stats.energy / net : undefined;
-  // Balance: where the weight sits across the robot's width, from its left edge to its right edge.
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const p of draft.parts) {
-    for (const c of registry.has(p.part) ? partCells(p, registry).map((x) => x.cell) : [p]) {
-      lo = Math.min(lo, c.x - 0.5);
-      hi = Math.max(hi, c.x + 0.5);
+  const profile = useMemo(() => massProfile(draft.parts, registry), [draft, registry]);
+  const off = profile ? stats.comX - (profile.bounds.left + profile.bounds.right) / 2 : 0;
+  const at = profile ? .5 + off / profile.bounds.width : .5;
+  const [column, setColumn] = useState<string>();
+  const [order, setOrder] = useState<'count' | 'kg' | 'draw'>('count');
+  const kinds = useMemo(() => {
+    const byType = new Map<string, { type: string; ids: string[]; kg: number; draw: number; count: number }>();
+    for (const p of draft.parts) {
+      const row = byType.get(p.part) ?? { type: p.part, ids: [], kg: 0, draw: 0, count: 0 };
+      row.ids.push(p.id);
+      row.count++;
+      if (registry.has(p.part)) {
+        const def = registry.get(p.part);
+        row.kg += partMass(def, footprintOf(def, p.size));
+        row.draw += def.powerDraw;
+      }
+      byType.set(p.part, row);
     }
-  }
-  const off = stats.massKg > 0 ? stats.comX - (lo + hi) / 2 : 0;
-  const at = stats.massKg > 0 && hi > lo ? (stats.comX - lo) / (hi - lo) : 0.5;
-  const kinds = new Map<string, string[]>();
-  for (const p of draft.parts) kinds.set(p.part, [...(kinds.get(p.part) ?? []), p.id]);
-  const order = registry.ids();
+    return [...byType.values()].sort((a, b) => b[order] - a[order]);
+  }, [draft, registry, order]);
   const groups = groupsOf(draft);
   return (
     <>
+      <div class="sec stats">
+        <div class="h">Mass distribution <span>{plural(stats.parts, 'part')}</span></div>
+        <div class="instrument">
+          <div class="mass-readout">
+            <strong>{num(stats.massKg, 1)} <small>kg</small></strong>
+            <span>{profile ? `${profile.bounds.width} × ${profile.bounds.height} m` : '—'}</span>
+          </div>
+          <div class="profile">
+            {profile?.columns.map((c) => {
+              const range = c.left === c.right ? String(c.left) : `${c.left} to ${c.right}`;
+              const description = `x = ${range} · ${num(c.mass)} kg · ${plural(c.ids.length, 'part')}`;
+              const preview = () => { setColumn(description); light(c.ids); };
+              const clear = () => { setColumn(undefined); light(undefined); };
+              return (
+                <button type="button" key={c.left} title={description} aria-label={description} disabled={!c.ids.length}
+                  onPointerEnter={preview} onPointerLeave={clear}
+                  onFocus={preview} onBlur={clear}
+                  onClick={() => { light(undefined); select(c.ids); }}>
+                  <i style={{ height: `${profile.peak ? 100 * c.mass / profile.peak : 0}%` }} />
+                </button>
+              );
+            })}
+            {stats.massKg > 0 && <span class="fulcrum" style={{ left: `${at * 100}%` }} />}
+          </div>
+          <div class="kv" title={`Center of mass at (${num(stats.comX)}, ${num(stats.comY)})`}>
+            <span>Balance</span>
+            <b>{!stats.massKg ? '—' : Math.abs(off) < .05 ? 'Centered' : `${num(Math.abs(off), 1)} m ${off > 0 ? 'right' : 'left'}`}</b>
+          </div>
+        </div>
+        <p class="dim small">{column ?? (profile ? 'Click a column to select its parts.' : 'Place a core or open a saved robot.')}</p>
+      </div>
+      <div class="sec budget">
+        <div class="h">Energy <span>Full power</span></div>
+        <div class="kv"><span>Stored capacity</span><b>{num(stats.energy)}</b></div>
+        <div class="kv"><span>Generation</span><b>{stats.power > 0 && '+'}{num(stats.power)}/s</b></div>
+        <div class="kv"><span>Consumption</span><b>{stats.fullDraw > 0 && '−'}{num(stats.fullDraw)}/s</b></div>
+        <div class="kv"><span>Net change</span><b>{net < 0 ? '+' : ''}{num(-net)}/s</b></div>
+        <div class="kv duration"><span>Estimated run time</span><b>{!stats.parts ? '—' : lasts === undefined ? 'Continuous' : formatDuration(lasts)}</b></div>
+      </div>
       <div class="sec">
-        <div class="h">
-          Robot <span>{plural(stats.parts, 'part')}</span>
-        </div>
-        <div class="kv">
-          <span>Mass</span>
-          <b>{num(stats.massKg, 1)} kg</b>
-        </div>
-        <div class="bar" title="The bar is full at 1000 kg">
-          <i style={{ width: `${fill(stats.massKg, 1000) * 100}%` }} />
-        </div>
-        <div class="kv">
-          <span>Energy</span>
-          <b>{num(stats.energy)}</b>
-        </div>
-        <div class="bar" title="What its cores and batteries hold. The bar is full at 60000.">
-          <i style={{ width: `${fill(stats.energy, 60000) * 100}%` }} />
-        </div>
-        <div class="kv" title={`With every part working at full power it uses ${num(stats.fullDraw)} a second${stats.power > 0 ? `; its reactors make ${num(stats.power)} of that` : ''}`}>
-          <span>Lasts at full power</span>
-          <b>{stats.parts === 0 ? 'nothing to run' : lasts === undefined ? 'does not run down' : formatDuration(lasts)}</b>
-        </div>
-        <div class="bar" title="The bar is full at 10 minutes">
-          <i style={{ width: `${(stats.parts === 0 ? 0 : lasts === undefined ? 1 : fill(lasts, 600)) * 100}%` }} />
-        </div>
-        <div class="kv" title={stats.massKg > 0 ? `Its weight sits at cell ${stats.comX.toFixed(2)}, ${stats.comY.toFixed(2)} (the round mark on the board)` : ''}>
-          <span>Balance</span>
-          <b>{stats.massKg === 0 ? 'nothing to weigh' : Math.abs(off) < 0.05 ? 'centered' : `${num(Math.abs(off), 1)} ${Math.abs(off) < 1.05 && num(Math.abs(off), 1) === '1' ? 'cell' : 'cells'} ${off > 0 ? 'right' : 'left'}`}</b>
-        </div>
-        <div class="bar" title="Left edge to right edge of the robot; the mark is where its weight sits">
-          <span class="mid" />
-          {stats.massKg > 0 && <span class="mark" style={{ left: `${at * 100}%` }} />}
-        </div>
+        <div class="h">Components <span>{plural(kinds.length, 'type')}</span></div>
+        {kinds.length === 0 ? <p class="dim">Placed parts will appear here.</p> : (
+          <div class="parts-head">
+            <span>Sort by</span>
+            {(['count', 'kg', 'draw'] as const).map((key) => (
+              <button type="button" key={key} aria-pressed={order === key} onClick={() => setOrder(key)}
+                title={key === 'draw' ? 'Highest energy use per second first' : key === 'kg' ? 'Heaviest types first' : 'Most common first'}>
+                {key === 'count' ? 'Qty' : key === 'draw' ? 'Use/s' : key}{order === key && ' ↓'}
+              </button>
+            ))}
+          </div>
+        )}
+        {kinds.map(({ type, ids, kg, draw }) => (
+          <button type="button" class="kind-row" key={type} onPointerEnter={() => light(ids)} onPointerLeave={() => light(undefined)}
+            onClick={() => select(ids)} title={`Select ${ids.length === 1 ? 'it' : 'all ' + ids.length} · ${num(kg)} kg · ${num(draw)} energy/s`}>
+            <span><Sprite src={icons[type]} size={19} />{registry.has(type) ? registry.get(type).name : type}</span>
+            <b>{ids.length}</b><b>{num(kg)}</b><b>{draw ? num(draw) : '—'}</b>
+          </button>
+        ))}
       </div>
       <div class="sec">
         <div class="h">
-          Parts on it <span>click a kind to select them all</span>
+          Groups <span>{groups.length}</span>
         </div>
-        {kinds.size === 0 && <p class="dim">Nothing yet. Take a part from the drawer and click on the board.</p>}
-        {[...kinds]
-          .sort(([a], [b]) => (order.indexOf(a) < 0 ? order.length : order.indexOf(a)) - (order.indexOf(b) < 0 ? order.length : order.indexOf(b)))
-          .map(([type, ids]) => (
-            <button type="button" class="kind-row" key={type} onClick={() => select(ids)} title={`Select ${ids.length === 1 ? 'it' : `all ${ids.length}`}`}>
-              <Sprite src={icons[type]} size={20} />
-              <span>{registry.has(type) ? registry.get(type).name : type}</span>
-              <b>{ids.length}</b>
-            </button>
-          ))}
-      </div>
-      <div class="sec">
-        <div class="h">
-          Groups <span>click one to select its parts</span>
-        </div>
-        {groups.length === 0 && <p class="dim">No groups yet. Select parts and name a group to drive them together.</p>}
+        {groups.length === 0 && <p class="dim">Select parts and give them a group name to control them together.</p>}
         {groups.map((g) => (
           <button type="button" class="chip" key={g.tag} onClick={() => select(g.ids)}>
             {g.tag}

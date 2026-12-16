@@ -1,5 +1,5 @@
 import { addTagToParts, partAt, staticStats, toFileJson, validateBlueprint, type Blueprint, type Issue, type PartRegistry, type StaticStats } from '@robots/sim-core';
-import { panByPixels, zoomBy } from '../render/camera';
+import { panByPixels } from '../render/camera';
 import type { Store } from '../ui/store';
 import type { AppState, CursorNote } from '../ui/appState';
 import { History } from './history';
@@ -475,8 +475,14 @@ export class Builder {
     this.dispatch({ type: 'up', cell });
   }
 
+  fitView(selection = false): void {
+    const ids = selection && this.editor.selection.length ? new Set(this.editor.selection) : undefined;
+    this.scene.show(this.draft, this.registry, this.screen, ids);
+    this.refresh(false);
+  }
+
   onWheel(e: WheelEvent): void {
-    this.scene.cam = zoomBy(this.scene.cam, Math.exp(-e.deltaY * 0.0015));
+    this.scene.zoomAtPointer(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY, this.screen);
     // The overlay's hairlines are drawn for a zoom.
     this.refresh(false);
   }
@@ -535,6 +541,9 @@ export class Builder {
       case 'Space':
         this.spaceDown = true;
         return true;
+      case 'Home':
+        this.fitView(e.shiftKey);
+        return true;
       case 'KeyE':
         this.dispatch({ type: 'eraser' });
         return true;
@@ -569,6 +578,7 @@ export class Builder {
   frame(w: number, h: number): void {
     this.screen = { w, h };
     this.scene.frame(w, h);
+    if (this.store.get().boardCamera !== this.scene.cam) this.store.set({ boardCamera: this.scene.cam });
   }
 
   private shownView(): ScriptShow | undefined {

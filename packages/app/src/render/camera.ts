@@ -40,3 +40,10 @@ export function screenToWorld(cam: CameraState, sx: number, sy: number, screenW:
   const s = cam.zoom * PIXELS_PER_METER;
   return { x: cam.x + (sx - screenW / 2) / s, y: cam.y - (sy - screenH / 2) / s };
 }
+
+/** Zoom about a pointer offset in pixels from the center of the visible board. */
+export function zoomAt(cam: CameraState, factor: number, dx: number, dy: number): CameraState {
+  const next = zoomBy(cam, factor);
+  const shift = (1 / cam.zoom - 1 / next.zoom) / PIXELS_PER_METER;
+  return { ...next, x: cam.x + dx * shift, y: cam.y - dy * shift };
+}

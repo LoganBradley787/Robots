@@ -1,7 +1,8 @@
+import { boundsOf } from './measure';
 import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { movePartsBy, partAt, partCells, type Blueprint, type PartRegistry, type PlacedPart, type Rotation } from '@robots/sim-core';
 import { applyCamera } from '../render/cameraView';
-import { createCamera, screenToWorld, type CameraState } from '../render/camera';
+import { createCamera, screenToWorld, zoomAt, ZOOM_MIN, type CameraState } from '../render/camera';
 import { addPartSprites } from '../render/partDraw';
 import { PIXELS_PER_METER, toScreen } from '../render/units';
 import { copyGhost, eraseTargets, moveSteps, placeCopy, placeHeld, type Cell } from './boardOps';
@@ -118,6 +119,17 @@ export class BuilderScene {
       for (let i = x0; i <= x1; i++) if (keep(i)) line(i - 0.5, y0, i - 0.5, y1);
       for (let i = y0; i <= y1; i++) if (keep(i)) line(x0, i - 0.5, x1, i - 0.5);
       g.stroke({ color, pixelLine: true });
+    }
+    // Registration crosses stay the same size on screen.
+    if (major * cellPx >= 70) {
+      const d = 4 / cellPx;
+      for (let x = Math.ceil(x0 / major) * major - .5; x <= x1; x += major) {
+        for (let y = Math.ceil(y0 / major) * major - .5; y <= y1; y += major) {
+          line(x - d, y, x + d, y);
+          line(x, y - d, x, y + d);
+        }
+      }
+      g.stroke({ color: 0x646967, pixelLine: true });
     }
     if (this.mirror.on) {
       const ax = this.mirror.axisHalfCells / 2;
@@ -322,24 +334,21 @@ export class BuilderScene {
     }
   }
 
-  /**
-   * Puts a robot in the middle of the board, zoomed out as far as it takes to see all of it (never closer than the
-   * usual zoom). `screen` is the canvas size. An empty robot puts cell (0, 0) in the middle.
-   */
-  show(bp: Blueprint, registry: PartRegistry, screen: { w: number; h: number }): void {
-    const cells = bp.parts.flatMap((p) => (registry.has(p.part) ? partCells(p, registry).map((c) => c.cell) : [{ x: p.x, y: p.y }]));
-    if (cells.length === 0) {
+  zoomAtPointer(factor: number, x: number, y: number, screen: { w: number; h: number }): void {
+    this.cam = zoomAt(this.cam, factor, x - screen.w / 2 - this.offset.x, y - screen.h / 2 - this.offset.y);
+  }
+
+  /** Frame an entire blueprint or the selected parts, leaving space for dimensions and the hotbar. */
+  show(bp: Blueprint, registry: PartRegistry, screen: { w: number; h: number }, selection?: ReadonlySet<string>): void {
+    const box = boundsOf(selection ? bp.parts.filter((p) => selection.has(p.id)) : bp.parts, registry);
+    if (!box) {
       this.cam = { ...this.cam, x: 0, y: 0, zoom: 2 };
       return;
     }
-    const xs = cells.map((c) => c.x);
-    const ys = cells.map((c) => c.y);
-    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    // Room around it for the chips at the top and the hotbar at the bottom.
-    const w = Math.max(200, screen.w - this.insets.left - this.insets.right - 80);
-    const h = Math.max(200, screen.h - this.insets.top - this.insets.bottom - 170);
-    const fit = Math.min(w / ((x1 - x0 + 1) * PIXELS_PER_METER), h / ((y1 - y0 + 1) * PIXELS_PER_METER));
-    this.cam = { ...this.cam, x: (x0 + x1) / 2, y: (y0 + y1) / 2, zoom: Math.max(0.25, Math.min(2, fit)) };
+    const w = Math.max(80, screen.w - this.insets.left - this.insets.right - 108);
+    const h = Math.max(80, screen.h - this.insets.top - this.insets.bottom - 190);
+    const fit = Math.min(w / box.width, h / box.height) / PIXELS_PER_METER;
+    this.cam = { ...this.cam, x: (box.left + box.right) / 2, y: (box.bottom + box.top) / 2, zoom: Math.max(ZOOM_MIN, Math.min(selection ? 4 : 2, fit)) };
   }
 
   /** Called every frame while the builder is visible. */

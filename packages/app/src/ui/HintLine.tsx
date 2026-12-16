@@ -141,7 +141,9 @@ const KEYS: ReadonlyArray<{ head: string; rows: ReadonlyArray<[keys: string, wha
     head: 'Look around',
     rows: [
       ['Space+drag', 'move the board (or drag with the middle button)'],
-      ['Wheel', 'zoom'],
+      ['Wheel', 'zoom at the pointer'],
+      ['Home', 'fit robot in view'],
+      ['Shift+Home', 'fit selection in view'],
       ['/', 'search the parts'],
       ['?', 'this list'],
     ],

@@ -31,6 +31,7 @@ export function buildTerrainView(file: WorldFile, tex: TerrainTextures): Contain
   // its texture (the tan band), which showed as a thin tan seam one meter down.
   const fill = tiled(tex.ground, w, Math.max(VISUAL_DEPTH_M, file.ground.thickness) - 1 + SEAM_OVERLAP_M);
   const left = toScreen({ x: -w / 2, y: 0 });
+  fill.tint = 0x85817b;
   top.position.set(left.x, left.y);
   fill.position.set(left.x, left.y + (1 - SEAM_OVERLAP_M) * PIXELS_PER_METER);
   for (const b of file.boxes) {

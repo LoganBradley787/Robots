@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useState } from 'preact/hooks';
 import type { PartRegistry } from '@robots/sim-core';
 import type { Store } from './store';
@@ -62,9 +63,7 @@ export function Hotbar({ store, registry, actions }: { store: Store<AppState>; r
       <span class="sep" />
       <button type="button" class={`slot${eraser ? ' on' : ''}`} title="Eraser (E): click or drag over parts to remove them" aria-label="eraser, key E" onClick={actions.eraser}>
         <span class="key">E</span>
-        <span class="eraser-x" style={{ width: '32px', height: '32px', fontSize: '18px' }}>
-          &#10005;
-        </span>
+        <Icon name="erase" />
       </button>
     </div>
   );

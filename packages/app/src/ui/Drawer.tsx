@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { footprintBox, type PartDef, type PartRegistry } from '@robots/sim-core';
 import { isTypingTarget } from '../app/keys';
@@ -48,6 +49,7 @@ export function Drawer({ store, registry, actions }: { store: Store<AppState>; r
         onChange={setTab}
       />
       <div class="search-row">
+        <Icon name="search" />
         <input
           ref={search}
           class="field"

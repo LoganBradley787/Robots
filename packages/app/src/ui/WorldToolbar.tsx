@@ -17,6 +17,7 @@ export interface WorldActions {
   worldHome(): void;
   worldToggleDebug(): void;
   worldToggleGrid(): void;
+  worldToggleBackground(): void;
   worldReset(): void;
   clearDebris(): void;
   /** M16: arms or disarms the remove cursor (a click removes the robot under it). */
@@ -61,7 +62,7 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
   const onOff = (on: boolean): string => (on ? 'on' : 'off');
   return (
     <div class="transport plate" onContextMenu={(e) => e.preventDefault()}>
-      <Button onClick={actions.toBuilder} title="Back to the builder (Tab)">
+      <Button kind="go" onClick={actions.toBuilder} title="Back to the builder (Tab)">
         &#9664; Builder <kbd>Tab</kbd>
       </Button>
       <span class="sep" />
@@ -77,7 +78,7 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
       <Button class="strip" on={v.stripping} disabled={none && !v.stripping} onClick={actions.toggleStripping} title="Click a part, or drag across a robot, to take parts off it, never its core: as if shot away, but quietly, and its repair may make them again. Logged in replays. Esc, a right click or this button again stops.">
         Strip
       </Button>
-      <BarMenu label="View" title="Camera, grid, debug and sound">
+      <BarMenu label="View" title="Camera, background, grid, debug and sound">
         {() => (
           <>
             <Row
@@ -89,6 +90,8 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
               title={v.follow ? 'Moves the camera, and control, to the next robot of yours' : 'The camera goes back to the robot it was on'}
             />
             <Row label="Home" state="the drop point" onPick={actions.worldHome} title="Camera back to where robots drop in" />
+            <Row label="Background" state={v.scenery ? 'Industrial' : 'Plain'} onPick={actions.worldToggleBackground}
+              title={v.scenery ? 'Switch to a plain background and keep the current grid setting' : 'Show the industrial skyline'} />
             <Row label="Grid" state={onOff(v.grid)} on={v.grid} cap={worldKeyCap('toggleGrid')} onPick={actions.worldToggleGrid} />
             <Row label="Debug overlay" state={onOff(v.debug)} on={v.debug} cap={worldKeyCap('toggleDebug')} onPick={actions.worldToggleDebug} title="Physics outlines, what sensors see, and the tick, hash and timing text at the top left" />
             <div class="mi-sep" />

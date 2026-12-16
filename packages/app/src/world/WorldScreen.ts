@@ -1,3 +1,5 @@
+import { GroundScale } from '../render/GroundScale';
+import { positionSky } from '../render/Sky';
 import { clockText } from '../app/Hud';
 import { Graphics, type Ticker } from 'pixi.js';
 import { World, activeControls, keysScriptsRead, orientRaw, partWorldPose, rotateCell, sampleRobot, type PartRegistry, type Robot, type ScriptSpec, type WorldFile } from '@robots/sim-core';
@@ -77,6 +79,7 @@ export interface WorldView {
   who: string;
   debug: boolean;
   grid: boolean;
+  scenery: boolean;
   follow: boolean;
   robots: number;
   /** Which side the next deploy joins (M8). */
@@ -126,6 +129,7 @@ export interface WorldView {
 }
 
 const READOUT_KEY = 'robots.readout';
+const BACKGROUND_KEY = 'robots.worldBackground';
 
 /** Interpolated world position of the robot's core (or root part), for the camera. */
 function anchorPosition(world: World, robot: Robot, alpha: number): { x: number; y: number } {
@@ -160,6 +164,7 @@ export class WorldScreen {
   private readonly ropes = new RopesView();
   private readonly stepper: FixedStepper;
   private readonly grid: Graphics;
+  private readonly scale = new GroundScale();
   private debugVisible = false;
   private lastHash: string;
   /** Key edges for the robot under control. */
@@ -251,7 +256,12 @@ export class WorldScreen {
     this.farDistance = loadFarDistance(this.settingsStore);
     this.smooth = loadSmooth(this.settingsStore);
     this.sound = new SoundScene(this.settingsStore);
-    this.readoutOpen = this.settingsStore?.getItem(READOUT_KEY) === 'open';
+    try {
+      this.readoutOpen = this.settingsStore?.getItem(READOUT_KEY) === 'open';
+      renderer.sky.renderable = this.settingsStore?.getItem(BACKGROUND_KEY) !== 'plain';
+    } catch {
+      // Keep the defaults if the browser denies storage access.
+    }
     this.cam = createCamera(file.spawn.x, file.spawn.y - 3);
     this.stepper = new FixedStepper(1000 * world.dt);
     world.watchScripts(this.watch);
@@ -273,6 +283,7 @@ export class WorldScreen {
         groundTop: textures.alias(TERRAIN.groundTop),
         block: textures.alias(TERRAIN.block),
       }),
+      this.scale,
     );
   }
 
@@ -800,6 +811,16 @@ export class WorldScreen {
     this.world.setNoSmokeOrJam(this.noSmokeJamWanted);
   }
 
+  toggleBackground(): void {
+    const sky = this.renderer.sky;
+    sky.renderable = !sky.renderable;
+    try {
+      this.settingsStore?.setItem(BACKGROUND_KEY, sky.renderable ? 'industrial' : 'plain');
+    } catch {
+      // The choice still applies for this session.
+    }
+  }
+
   /** Opens or folds the live readout (M16). Folded, the world is asked for no trace. */
   setReadout(open: boolean): void {
     this.readoutOpen = open;
@@ -1235,6 +1256,9 @@ export class WorldScreen {
     this.ropes.draw(this.world.liveRopes());
     const focus = this.world.robots.find((r) => r.id === this.focusId);
     if (focus) this.cam = followTarget(this.cam, anchorPosition(this.world, focus, alpha), ticker.deltaMS / 1000);
+    this.scale.visible = this.grid.visible;
+    if (this.scale.visible) this.scale.update(this.cam, this.renderer.screenWidth, this.file.ground.width);
+    if (this.renderer.sky.renderable) positionSky(this.renderer.sky, this.cam, this.renderer.screenWidth, this.renderer.screenHeight);
     applyCamera(this.renderer.world, this.cam, this.renderer.screenWidth, this.renderer.screenHeight);
     // The robot under the remove cursor, found again now the robots and the camera have moved: the outline is always
     // the robot a click takes (a click finds it the same way, with this camera).
@@ -1291,6 +1315,7 @@ export class WorldScreen {
       who,
       debug: this.debugVisible,
       grid: this.grid.visible,
+      scenery: this.renderer.sky.renderable,
       follow: this.cam.follow,
       robots: present.length,
       deployTeam: this.deploy.team,

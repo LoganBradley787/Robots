@@ -1,6 +1,6 @@
 import { render, h } from 'preact';
 import { Sprite, UPDATE_PRIORITY } from 'pixi.js';
-import { addTagToParts, allScripts, createQuickJsHost, expandBlueprint, inArena, MATCH_ARENA, nearestNames, orientRaw, partWorldPose, setPartsAuto, setPartsArmed, setPartsMakes, setPartsSize, blankBlueprint, defaultRegistry, parseReplay, parseWorldFile, removeTagFromParts, ReplayPlayer, staticStats, toFileJson, type Binding, type Blueprint, type ReplayFile, type ScriptSpec } from '@robots/sim-core';
+import { addTagToParts, allScripts, createQuickJsHost, expandBlueprint, inArena, MATCH_ARENA, nearestNames, orientRaw, partWorldPose, placePart, setPartsAuto, setPartsArmed, setPartsMakes, setPartsSize, blankBlueprint, defaultRegistry, parseReplay, parseWorldFile, removeTagFromParts, ReplayPlayer, staticStats, toFileJson, type Binding, type Blueprint, type ReplayFile, type ScriptSpec } from '@robots/sim-core';
 import './ui/styles.css';
 import quickjsBrowser from '@jitl/quickjs-singlefile-browser-release-sync';
 import { addScript, cleanScriptId, renameScript, updateScript } from './builder/scripts';
@@ -337,6 +337,7 @@ async function boot(): Promise<void> {
     worldHome: worldKeys.home,
     worldToggleDebug: worldKeys.toggleDebug,
     worldToggleGrid: worldKeys.toggleGrid,
+    worldToggleBackground: () => worldScreen.toggleBackground(),
     worldReset: () => {
       void ask(store, {
         title: 'Clear robots?',
@@ -486,6 +487,8 @@ async function boot(): Promise<void> {
       actions.showTab('behaviors');
     },
     fixName: (fix) => builder.fixName(fix),
+    fitView: (selection) => builder.fitView(selection),
+    startCore: (x, y) => builder.edit((bp) => bp.parts.length ? bp : placePart(bp, registry, 'core', x, y, 0)),
     toggleMirror: () => builder.dispatch({ type: 'toggleMirror' }),
     undo: () => builder.undo(),
     redo: () => builder.redo(),
@@ -658,8 +661,21 @@ async function boot(): Promise<void> {
   // builder, and reading pixels back is slow where the browser draws without a graphics card.
   const drawIcons = async (): Promise<void> => {
     const icons: Record<string, string> = {};
+    // Crop directly from the loaded sheet to avoid a GPU readback per tile during startup.
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
     for (const d of registry.list()) {
-      icons[d.id] = await renderer.app.renderer.extract.base64({ target: new Sprite(textures.part(d.sprite.frame)) });
+      const texture = textures.part(d.sprite.frame);
+      const source = texture.source.resource;
+      if (ctx && !texture.rotate && !texture.trim && (source instanceof ImageBitmap || source instanceof HTMLImageElement)) {
+        const { x, y, width, height } = texture.frame;
+        canvas.width = width;
+        canvas.height = height;
+        ctx.drawImage(source, x, y, width, height, 0, 0, width, height);
+        icons[d.id] = canvas.toDataURL();
+      } else {
+        icons[d.id] = await renderer.app.renderer.extract.base64({ target: new Sprite(texture) });
+      }
     }
     store.set({ icons });
   };

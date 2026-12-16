@@ -74,7 +74,8 @@ The toolbar at the bottom has the world controls. These keys also operate them:
 - `[` and `]`: change the time scale. The range is 0.25x to 4x.
 - `,`: make the camera follow your robot again, or move it to the next robot.
 - `\`: show or hide the debug outlines.
-- `` ` ``: show or hide the grid.
+- **View → Background** switches between Industrial and Plain. Your browser remembers the choice.
+- `` ` ``: show or hide the grid and ground measurements independently of the background.
 
 The **Clear robots** button on the toolbar removes all the robots. It asks for confirmation first.
 

@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Store } from './store';
 import { useStore } from './store';
@@ -104,7 +105,7 @@ function TestBox({ anchor, onChoose }: { anchor: { current: HTMLSpanElement | nu
 
 /**
  * The strip across the top (M16): the robot's name and file state at the left, then the file buttons (New, Open,
- * Save, Save as, Delete), Undo and Redo; at the right what the validator says, Script, and the one yellow button, Test.
+ * Save, Save as, Delete), Undo and Redo; at the right what the validator says, Script, and the primary button, Test.
  */
 export function TopStrip({ store, actions }: { store: Store<AppState>; actions: BuilderActions }) {
   const testBox = useStore(store, (s) => s.testBox === true);
@@ -132,32 +133,33 @@ export function TopStrip({ store, actions }: { store: Store<AppState>; actions: 
           'saved'
         )}
       </span>
+      <span class="sep" />
       <Button onClick={actions.newBlank} title="Start a new robot. Unsaved changes are asked about first.">
-        New
+        <Icon name="plus" /><span class="tool-label">New</span>
       </Button>
       <Button onClick={() => store.set((s) => ({ panel: { ...s.panel, overlay: 'library' } }))} title="Open a saved robot">
-        Open
+        <Icon name="folder" /><span class="tool-label">Open</span>
       </Button>
       <Button onClick={actions.save} title="Save (Cmd+S)">
-        Save
+        <Icon name="save" /><span class="tool-label">Save</span>
       </Button>
       <Button onClick={actions.saveAs} title="Save as a new file; the open one stays as it was (Cmd+Shift+S)">
-        Save as
+        <Icon name="copy" /><span class="tool-label">Save as</span>
       </Button>
       <Button kind="danger" onClick={actions.remove} disabled={doc.file === undefined} title={doc.file === undefined ? 'This robot has no file to delete' : 'Removes the file. It asks first. What is on screen stays.'}>
-        Delete
+        <Icon name="trash" /><span class="tool-label">Delete</span>
       </Button>
       <span class="sep" />
       <Button kind="ghost" onClick={actions.undo} disabled={!canUndo} title="Undo (Cmd+Z)">
-        Undo
+        <Icon name="undo" /><span class="tool-label">Undo</span>
       </Button>
       <Button kind="ghost" onClick={actions.redo} disabled={!canRedo} title="Redo (Cmd+Shift+Z)">
-        Redo
+        <Icon name="redo" /><span class="tool-label">Redo</span>
       </Button>
       <span class="gap" />
       <button
         type="button"
-        class={`pill ${status.level === 'ok' ? '' : status.level}`}
+        class={`check-lamp ${status.level === 'ok' ? '' : status.level}`}
         title={status.level === 'err' ? 'Problems stop Test. Click to see them.' : 'What the checker says about this robot. Click to see the list.'}
         onClick={() => store.set((s) => ({ panel: { ...s.panel, problemsOpen: !s.panel.problemsOpen } }))}
       >
@@ -165,11 +167,11 @@ export function TopStrip({ store, actions }: { store: Store<AppState>; actions: 
         {status.text}
       </button>
       <Button on={scriptOpen} onClick={actions.script} title="This robot's scripts">
-        Script
+        <Icon name="code" /><span class="tool-label">Script</span>
       </Button>
       <span ref={testAnchor} style={{ display: 'inline-flex' }}>
         <Button kind="go" onClick={actions.deploy} on={testBox} title="Try it in the world (Tab switches back and forth)">
-          Test &#9654;
+          Test <span aria-hidden="true">▶</span>
         </Button>
       </span>
       {testBox && <TestBox anchor={testAnchor} onChoose={actions.testChoice} />}

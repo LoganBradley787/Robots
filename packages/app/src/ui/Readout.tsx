@@ -66,7 +66,7 @@ export function Readout({ store, actions }: { store: Store<AppState>; actions: R
             {on} of {r.scripts.length} running
           </span>
         )}
-        <span class="caret">&#9652;</span>
+        <span class="caret">&#9662;</span>
       </button>
     );
   }
@@ -80,7 +80,7 @@ export function Readout({ store, actions }: { store: Store<AppState>; actions: R
         </span>
         <span class="gap" />
         <button type="button" class="x" aria-label="fold the readout" title="Fold it away" onClick={() => actions.setReadout(false)}>
-          &#9662;
+          &#9652;
         </button>
       </div>
       {i && (

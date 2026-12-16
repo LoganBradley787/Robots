@@ -19,7 +19,7 @@ export function buildGridView(bounds: GridBounds): Graphics {
   for (const major of [false, true]) {
     for (let x = bounds.minX; x <= bounds.maxX; x++) if ((x % 5 === 0) === major) line(x, bounds.minY, x, bounds.maxY);
     for (let y = bounds.minY; y <= bounds.maxY; y++) if ((y % 5 === 0) === major) line(bounds.minX, y, bounds.maxX, y);
-    g.stroke({ color: 0xffffff, alpha: major ? 0.09 : 0.045, pixelLine: true });
+    g.stroke({ color: 0xffffff, alpha: major ? 0.065 : 0.026, pixelLine: true });
   }
   return g;
 }
