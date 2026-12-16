@@ -110,6 +110,28 @@ describe('spareIndices', () => {
     }
   });
 
+  it('a graph with parts no longer there (dead) answers as the graph without them', () => {
+    for (let seed = 1; seed <= 2000; seed++) {
+      const c = randomCase(seed);
+      const r = rng(seed * 7 + 1);
+      const n = c.next.length;
+      const absent = c.next.map((_, i) => (i !== c.root && r() < 0.2 ? 1 : 0));
+      // The same graph made without them: their ids gone, so no candidate names them and no part is being sold there.
+      const keep: number[] = [];
+      const at = new Int32Array(n).fill(-1);
+      for (let i = 0; i < n; i++) if (absent[i] === 0) at[i] = keep.push(i) - 1;
+      const next = keep.map((i) => (c.next[i] as number[]).filter((j) => absent[j] === 0).map((j) => at[j] as number));
+      const selling = new Uint8Array(keep.length);
+      keep.forEach((i, k) => (selling[k] = c.selling[i] as number));
+      const candidates = c.candidates.map((i) => (i < 0 ? -1 : (at[i] as number)));
+      const sellingDead = new Uint8Array(c.selling);
+      for (let i = 0; i < n; i++) if (absent[i] === 1) sellingDead[i] = 0;
+      const want = reference(next, at[c.root] as number, selling, candidates);
+      const got = spareIndices(c.next, c.root, sellingDead, c.candidates.map((i) => (i >= 0 && absent[i] === 1 ? -1 : i)), absent);
+      expect([seed, got]).toEqual([seed, want]);
+    }
+  });
+
   it('the cases by hand: a leaf, a cut, a ring, a part being sold left touching only the candidate, the root, repeats', () => {
     // 0 - 1 - 2 - 3, 3 a leaf.
     const line = [[1], [0, 2], [1, 3], [2]];

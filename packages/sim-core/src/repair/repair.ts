@@ -916,7 +916,10 @@ export interface LostPart {
   touching: boolean;
 }
 
-/** Which of a robot's own parts attach to which, as `spare` walks it. */
+/**
+ * Which of a robot's own parts attach to which, as `spare` walks it. A part lost since it was made stays in it, `dead`
+ * (out of `index`, and every walk passes it by), so the graph lasts from one rebuild to the next (`refreshed`).
+ */
 interface AttachGraph {
   version: number;
   parts: Robot['parts'];
@@ -926,6 +929,12 @@ interface AttachGraph {
   index: Map<string, number>;
   root: number;
   next: number[][];
+  /** 1 for a part lost since, by index. */
+  dead: number[];
+  /** How many are not dead. */
+  alive: number;
+  /** Each part's cells as the graph took them (`keptCellsOf`), by index: a part whose cells or faces changed is a new one. */
+  cells: CellsKept[];
   /** The scopes whose parts are sealed in a bay, as `sealedParts` reads them, or undefined for none. */
   scopes: ReadonlySet<string> | undefined;
   /** Whether `next` came from the cell map (`touchingOf`), which a landing part can be added to. */
@@ -944,15 +953,62 @@ function attachGraph(robot: Robot): AttachGraph {
   if (had && had.version === robot.version && had.parts === robot.parts && had.size === robot.parts.size && had.core === robot.primaryCoreId) return had;
   // Without a live core the root is the first live part in blueprint order: the parts must be in order first.
   settle(robot);
+  if (had && refreshed(robot, had)) return had;
   const sealed = partLists(robot).sealed;
   const live = [...robot.parts.values()].filter((p) => !sealed.has(p.id));
   const index = new Map(live.map((p, i) => [p.id, i]));
   const root = index.get(robot.primaryCoreId ?? '') ?? 0;
-  const touching = live.length > 0 ? touchingOf(robot, live, index) : [];
+  const cells: CellsKept[] = [];
+  const touching = live.length > 0 ? touchingOf(robot, live, index, cells) : [];
   const next = touching ?? assembledOf(live, root);
-  const graph: AttachGraph = { version: robot.version, parts: robot.parts, size: robot.parts.size, core: robot.primaryCoreId, live, index, root, next, scopes: heldScopes(robot), byCells: touching !== undefined };
+  const dead = live.map(() => 0);
+  const graph: AttachGraph = { version: robot.version, parts: robot.parts, size: robot.parts.size, core: robot.primaryCoreId, live, index, root, next, dead, alive: live.length, cells, scopes: heldScopes(robot), byCells: touching !== undefined };
   attachGraphs.set(robot, graph);
   return graph;
+}
+
+/**
+ * The graph brought up to the robot as it is now, if all that changed since is parts lost: each is marked dead. True if
+ * so. It is the graph a fresh one would be (less the dead): which parts touch which goes by their cells and faces only,
+ * and the graph's parts never shared a cell (`touchingOf`, `claimed`), so a part gone uncovers nothing. Anything else
+ * (a part new to it, sealed or let go by a bay, its cells or faces changed, another core) and it is made again.
+ */
+function refreshed(robot: Robot, graph: AttachGraph): boolean {
+  const core = robot.primaryCoreId;
+  if (!graph.byCells || core === undefined || core !== graph.core || graph.live[graph.root]?.id !== core || graph.dead[graph.root] === 1) return false;
+  const sealed = partLists(robot).sealed;
+  const { live, index, dead, cells } = graph;
+  const seen = new Uint8Array(live.length);
+  let scopes: Set<string> | undefined;
+  let count = 0;
+  for (const part of robot.parts.values()) {
+    if (part.holding === true && part.holds !== undefined) (scopes ??= new Set()).add(part.holds);
+    if (sealed.has(part.id)) {
+      if (index.has(part.id)) return false;
+      continue;
+    }
+    const i = index.get(part.id);
+    if (i === undefined || live[i] !== part || keptCellsOf(part) !== cells[i]) return false;
+    seen[i] = 1;
+    count++;
+  }
+  if (seen[graph.root] === 0) return false;
+  const running = robot.parts.get(core)?.tags[0];
+  if (scopes && running !== undefined) scopes.delete(running);
+  if (count !== graph.alive) {
+    for (let i = 0; i < live.length; i++) {
+      if (seen[i] === 1 || dead[i] === 1) continue;
+      dead[i] = 1;
+      index.delete((live[i] as PartInstance).id);
+    }
+    graph.alive = count;
+    reachKept.delete(graph);
+  }
+  graph.version = robot.version;
+  graph.parts = robot.parts;
+  graph.size = robot.parts.size;
+  graph.scopes = scopes;
+  return true;
 }
 
 /** The scopes a robot's bays hold sealed, as `sealedParts` (`world/partLists.ts`) reads them, or undefined for none. */
@@ -974,7 +1030,7 @@ const KEY_REACH = 16384;
  * another order, which nothing reading the graph goes by. Undefined when the map cannot say: two parts in one cell (a
  * copy in a bay over another part, say), or a part too far out for its cells' numbers.
  */
-function touchingOf(robot: Robot, live: readonly PartInstance[], index: ReadonlyMap<string, number>): number[][] | undefined {
+function touchingOf(robot: Robot, live: readonly PartInstance[], index: ReadonlyMap<string, number>, cells: CellsKept[]): number[][] | undefined {
   const at = cellsOfRobot(robot);
   let count = 0;
   for (const part of robot.parts.values()) {
@@ -986,6 +1042,7 @@ function touchingOf(robot: Robot, live: readonly PartInstance[], index: Readonly
   for (let i = 0; i < live.length; i++) {
     const part = live[i] as PartInstance;
     const k = keptCellsOf(part);
+    cells.push(k);
     const mine = next[i] as number[];
     for (let c = 0; c < k.keys.length; c++) {
       const key = k.keys[c] as number;
@@ -1040,6 +1097,9 @@ function growGraph(robot: Robot, graph: AttachGraph, part: PartInstance): void {
   graph.live.push(part);
   graph.index.set(part.id, n);
   graph.next.push(mine);
+  graph.dead.push(0);
+  graph.alive++;
+  graph.cells.push(k);
   for (let c = 0; c < k.keys.length; c++) {
     const key = k.keys[c] as number;
     for (const f of (k.entries[c] as { faces: readonly Face[] }).faces) {
@@ -1070,7 +1130,7 @@ function growGraph(robot: Robot, graph: AttachGraph, part: PartInstance): void {
     const queue = [n];
     for (let q = 0; q < queue.length; q++) {
       for (const j of graph.next[queue[q] as number] as number[]) {
-        if (reached[j] === 1) continue;
+        if (reached[j] === 1 || graph.dead[j] === 1) continue;
         reached[j] = 1;
         if (selling[j] === 0) queue.push(j);
       }
@@ -1098,7 +1158,7 @@ interface WelderReach {
  */
 function welderReach(robot: Robot, cut?: number): WelderReach {
   const graph = attachGraph(robot);
-  const { live, index, root, next } = graph;
+  const { live, index, root, next, dead } = graph;
   // Without `cut` the answer depends only on the graph and the parts being sold: kept for the next order of the look
   // (a titan heals up to 16 parts a look, each asking it of 3000 parts). Callers only read it.
   let key: string | undefined;
@@ -1123,7 +1183,7 @@ function welderReach(robot: Robot, cut?: number): WelderReach {
   const queue = selling[root] === 1 ? [] : [root];
   for (let k = 0; k < queue.length; k++) {
     for (const j of next[queue[k] as number] as number[]) {
-      if (reached[j] === 1) continue;
+      if (reached[j] === 1 || dead[j] === 1) continue;
       reached[j] = 1;
       if (selling[j] === 0) queue.push(j);
     }
@@ -1148,7 +1208,7 @@ const SPARE_MOST = 200;
 function spareParts(robot: Robot, arg: unknown): string[] | string {
   if (!Array.isArray(arg) || !arg.every((id) => typeof id === 'string')) return 'spare(): give it a list of part ids';
   if (arg.length > SPARE_MOST) return `spare(): at most ${SPARE_MOST} parts a call`;
-  const { live, index, root, next } = attachGraph(robot);
+  const { live, index, root, next, dead } = attachGraph(robot);
   if (live.length === 0) return [];
   // What holds to the root now: a part already cut off does not count against a sale. A part being scrapped leads
   // nowhere (else two sales a look apart, each fine alone, cut it in two together: Anvil-rw lost 4 reactors so), but
@@ -1159,7 +1219,7 @@ function spareParts(robot: Robot, arg: unknown): string[] | string {
     if (i !== undefined && i !== root) selling[i] = 1;
   }
   const candidates = (arg as string[]).map((id) => index.get(id) ?? -1);
-  return spareIndices(next, root, selling, candidates).map((k) => (arg as string[])[k] as string);
+  return spareIndices(next, root, selling, candidates, dead).map((k) => (arg as string[])[k] as string);
 }
 
 /** Scratch for `spareIndices`, grown as needed and reused: no candidate allocates. Derived, never hashed. */
@@ -1170,7 +1230,8 @@ let spareStamp = 0;
 
 /**
  * `spare()` on a graph by index: of `candidates` (graph indices, -1 for none), in order, the positions of those taken.
- * `selling[i]` marks parts being sold (the root never counts as one). A candidate is taken if, with it and every one
+ * `selling[i]` marks parts being sold (the root never counts as one), `absent[i]` parts not there at all (never the
+ * root, and never a candidate: they have no id). A candidate is taken if, with it and every one
  * taken before it gone, a walk from the root counting what it reaches (the parts not gone it passes, and the parts
  * being sold it stops at) finds one less: every other part still holds to the root, and every part being sold that
  * touched them still does.
@@ -1180,7 +1241,7 @@ let spareStamp = 0;
  * at once that stop as soon as they have all met (taken) or one has run dry short of the others (not). A held part's
  * neighbors not gone are held too, so the searches never leave what holds.
  */
-export function spareIndices(next: readonly (readonly number[])[], root: number, selling: Uint8Array, candidates: readonly number[]): number[] {
+export function spareIndices(next: readonly (readonly number[])[], root: number, selling: Uint8Array, candidates: readonly number[], absent?: readonly number[]): number[] {
   const n = next.length;
   const out: number[] = [];
   if (n === 0) return out;
@@ -1188,6 +1249,8 @@ export function spareIndices(next: readonly (readonly number[])[], root: number,
   const gone = new Uint8Array(n);
   const sold = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (selling[i] === 1 && i !== root) gone[i] = sold[i] = 1;
+  // A part no longer there (dead in the graph) is gone and counts for nothing, as a part taken does.
+  if (absent) for (let i = 0; i < n; i++) if (absent[i] === 1 && i !== root) gone[i] = 1;
   const held = new Uint8Array(n);
   const walk = new Int32Array(n);
   let tail = 0;
