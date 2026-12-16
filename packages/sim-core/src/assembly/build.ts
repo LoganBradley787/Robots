@@ -1,5 +1,5 @@
 import { partMass } from '../parts/footprint';
-import { mergeCells, type MergeCell } from './merge';
+import { mergeCellArrays, type CellRect } from './merge';
 import type { JointId, PhysicsWorld, ShapeSpec } from '../physics/PhysicsWorld';
 import { faceDir, opposite, rotateCell, rotateFace } from '../parts/faces';
 import type { BodyGroup, PartInstance } from '../world/Robot';
@@ -31,6 +31,149 @@ export interface GroupPose {
 }
 
 /**
+ * A group as `buildBodies` takes it. Its parts may come with it, in the order of `partIds` (a rebuild has them at
+ * hand); else they are looked up by id.
+ */
+export type BuildGroup = GroupPlan & { parts?: readonly PartInstance[] };
+
+/** A ball cell's collider, as `buildBodies` adds it. */
+interface BallCell {
+  x: number;
+  y: number;
+  radius: number;
+  mass: number;
+  friction: number | undefined;
+  owner: string;
+}
+
+/**
+ * A body's colliders, kept with the group they were made for: in a rebuild most groups are as they were (the parts lost
+ * were on one or two of a titan's twenty), and merging their thousands of cells again was most of a rebuild. Keyed by
+ * the group's `partIds` (`BodyGroup.partIds`), which a rebuild passes on unchanged only for a group whose parts are the
+ * very ones it had (`rebuild.ts`, `stillWhole`); their places, footprints and kinds never change. Derived, never hashed.
+ */
+interface GroupColliders {
+  originId: string;
+  origin: PartInstance;
+  /** The group's index when they were made: its parts' `group` says so. */
+  index: number;
+  parts: readonly PartInstance[];
+  balls: BallCell[];
+  /** Box cells merged into rectangles, by friction, frictions in the order their first cells came. */
+  boxes: { friction: number; rects: CellRect[] }[];
+}
+const groupColliders = new WeakMap<readonly string[], GroupColliders>();
+
+/** One friction's box cells while a group is gathered, as columns (`mergeCellArrays`). Reused from one group to the next. */
+interface Bucket {
+  friction: number;
+  n: number;
+  xs: Float64Array;
+  ys: Float64Array;
+  masses: Float64Array;
+  owners: string[];
+}
+const buckets: Bucket[] = [];
+
+function pushCell(b: Bucket, x: number, y: number, owner: string, mass: number): void {
+  if (b.n === b.xs.length) {
+    const grow = (a: Float64Array): Float64Array => {
+      const out = new Float64Array(2 * a.length);
+      out.set(a);
+      return out;
+    };
+    b.xs = grow(b.xs);
+    b.ys = grow(b.ys);
+    b.masses = grow(b.masses);
+  }
+  b.xs[b.n] = x;
+  b.ys[b.n] = y;
+  b.masses[b.n] = mass;
+  b.owners[b.n] = owner;
+  b.n++;
+}
+
+/**
+ * A group's colliders worked out from its parts: ball cells one by one, box cells merged by friction. Sets each part's
+ * group and body-local offset.
+ */
+function gatherColliders(g: BuildGroup, parts: readonly PartInstance[], origin: PartInstance): GroupColliders {
+  const balls: BallCell[] = [];
+  let used = 0;
+  let last: Bucket | undefined;
+  const ids = g.partIds;
+  for (let m = 0; m < parts.length; m++) {
+    const p = parts[m] as PartInstance;
+    const id = ids[m] as string;
+    const def = p.def;
+    const cells = p.footprint ?? def.footprint;
+    const cellMass = partMass(def, cells) / cells.length;
+    const ball = def.collider?.shape === 'ball' ? def.collider : undefined;
+    const friction = def.collider?.friction ?? PART_FRICTION;
+    if (!ball && (last === undefined || !sameKey(last.friction, friction))) {
+      last = undefined;
+      for (let b = 0; b < used; b++) {
+        if (sameKey((buckets[b] as Bucket).friction, friction)) {
+          last = buckets[b] as Bucket;
+          break;
+        }
+      }
+      if (last === undefined) {
+        // A map key: -0 is 0 there.
+        const key = friction === 0 ? 0 : friction;
+        last = buckets[used];
+        if (last === undefined) {
+          last = { friction: key, n: 0, xs: new Float64Array(64), ys: new Float64Array(64), masses: new Float64Array(64), owners: [] };
+          buckets.push(last);
+        } else {
+          last.friction = key;
+          last.n = 0;
+        }
+        used++;
+      }
+    }
+    for (let c = 0; c < cells.length; c++) {
+      const fc = cells[c] as (typeof cells)[number];
+      // A part's own cell needs no turning (most parts are one cell: a big robot has thousands of them).
+      const off = fc.x === 0 && fc.y === 0 ? fc : rotateCell(fc, p.rot);
+      const x = p.x + off.x - origin.x;
+      const y = p.y + off.y - origin.y;
+      if (ball) balls.push({ x, y, radius: ball.radius ?? 0.5, mass: cellMass, friction: ball.friction, owner: id });
+      else pushCell(last as Bucket, x, y, id, cellMass);
+    }
+    p.group = g.index;
+    p.localX = p.x - origin.x;
+    p.localY = p.y - origin.y;
+  }
+  const boxes: { friction: number; rects: CellRect[] }[] = [];
+  for (let b = 0; b < used; b++) {
+    const bucket = buckets[b] as Bucket;
+    boxes.push({ friction: bucket.friction, rects: mergeCellArrays(bucket.xs, bucket.ys, bucket.owners, bucket.masses, bucket.n, CELL_HALF) });
+    // Let go of the names: the scratch outlives the robot.
+    bucket.owners.length = 0;
+  }
+  return { originId: g.originId, origin, index: g.index, parts, balls, boxes };
+}
+
+/** Whether two frictions are one key of a map (SameValueZero). */
+const sameKey = (a: number, b: number): boolean => a === b || (a !== a && b !== b);
+
+/** Adds a group's colliders to its body: ball cells in part order, then each friction's rectangles. */
+function addColliders(physics: PhysicsWorld, bodyId: number, c: GroupColliders): void {
+  for (const b of c.balls) {
+    const place = b.friction !== undefined ? { offsetX: b.x, offsetY: b.y, mass: b.mass, friction: b.friction } : { offsetX: b.x, offsetY: b.y, mass: b.mass };
+    physics.addCollider(bodyId, { shape: 'ball', radius: b.radius }, place, b.owner);
+  }
+  for (const { friction, rects } of c.boxes) {
+    for (const rect of rects) {
+      if (rect.owners.length > 1) physics.addCellBox(bodyId, rect, CELL_HALF, friction);
+      // A lone cell needs no walking: a plain collider, its owner by handle. Boxes need no rotation; keeping angle 0 avoids trig in collider poses.
+      else physics.addCollider(bodyId, BOX, { offsetX: rect.x, offsetY: rect.y, mass: rect.mass, friction }, rect.owners[0]);
+    }
+  }
+}
+
+/**
  * Creates the rigid bodies, colliders, and joints for one assembled piece: a body per group at `pose(group)`,
  * colliders in part order, joints in group order. Updates every part instance's group and body-local offset.
  * Used at spawn (every pose upright) and when a damaged robot is rebuilt (poses taken from its old bodies, `03`).
@@ -39,7 +182,7 @@ export interface GroupPose {
 export function buildBodies(
   physics: PhysicsWorld,
   parts: ReadonlyMap<string, PartInstance>,
-  plan: { groups: GroupPlan[] },
+  plan: { groups: BuildGroup[] },
   pose: (group: GroupPlan) => GroupPose,
 ): BodyGroup[] {
   const part = (id: string): PartInstance => {
@@ -54,39 +197,19 @@ export function buildBodies(
     const origin = part(g.originId);
     const at = poses[g.index] as GroupPose;
     const bodyId = physics.createBody({ x: at.x, y: at.y, angle: at.angle, kind: 'dynamic' });
-    // A body's box cells by friction, merged below: its colliders are rectangles of cells, not one a cell.
-    const boxCells = new Map<number, MergeCell[]>();
-    for (const id of g.partIds) {
-      const p = part(id);
-      const def = p.def;
-      const cells = p.footprint ?? def.footprint;
-      const cellMass = partMass(def, cells) / cells.length;
-      const ball = def.collider?.shape === 'ball' ? def.collider : undefined;
-      const friction = def.collider?.friction ?? PART_FRICTION;
-      for (const fc of cells) {
-        // A part's own cell needs no turning (most parts are one cell: a big robot has thousands of them).
-        const off = fc.x === 0 && fc.y === 0 ? fc : rotateCell(fc, p.rot);
-        const x = p.x + off.x - origin.x;
-        const y = p.y + off.y - origin.y;
-        if (ball) physics.addCollider(bodyId, { shape: 'ball', radius: ball.radius ?? 0.5 }, { offsetX: x, offsetY: y, mass: cellMass, ...(ball.friction !== undefined ? { friction: ball.friction } : {}) }, id);
-        else {
-          const list = boxCells.get(friction);
-          if (list) list.push({ x, y, owner: id, mass: cellMass });
-          else boxCells.set(friction, [{ x, y, owner: id, mass: cellMass }]);
-        }
+    // A body's box cells by friction, merged: its colliders are rectangles of cells, not one a cell.
+    let made = groupColliders.get(g.partIds);
+    if (made !== undefined && made.originId === g.originId && made.origin === origin) {
+      // The same parts as last time, so the same colliders; only the group's number may be new.
+      if (made.index !== g.index) {
+        for (const p of made.parts) p.group = g.index;
+        made.index = g.index;
       }
-      p.group = g.index;
-      p.localX = p.x - origin.x;
-      p.localY = p.y - origin.y;
-    }
-    for (const [friction, cells] of boxCells) {
-      for (const rect of mergeCells(cells, CELL_HALF)) {
-        if (rect.owners.length > 1) physics.addCellBox(bodyId, rect, CELL_HALF, friction);
-        // A lone cell needs no walking: a plain collider, its owner by handle. Boxes need no rotation; keeping angle 0 avoids trig in collider poses.
-        else physics.addCollider(bodyId, BOX, { offsetX: rect.x, offsetY: rect.y, mass: rect.mass, friction }, rect.owners[0]);
-      }
-    }
-    groups.push({ index: g.index, bodyId, originId: g.originId, partIds: [...g.partIds] });
+    } else made = gatherColliders(g, g.parts ?? g.partIds.map(part), origin);
+    addColliders(physics, bodyId, made);
+    const partIds = [...g.partIds];
+    groupColliders.set(partIds, made);
+    groups.push({ index: g.index, bodyId, originId: g.originId, partIds });
   }
 
   // A tumbling piece keeps its angle only if its multibody root is pinned before any joint exists (spike, M6).
