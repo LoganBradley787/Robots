@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeCells, type CellRect, type MergeCell } from '../src/assembly/merge';
+import { mergeCellArrays, mergeCells, type CellRect, type MergeCell } from '../src/assembly/merge';
 
 const HALF = 0.49;
 
@@ -92,5 +92,63 @@ describe('mergeCells', () => {
 
   it('nothing in, nothing out', () => {
     expect(mergeCells([], HALF)).toEqual([]);
+  });
+
+  it('a sparse body (cells far apart) is merged as a dense one is: by place, whatever the order', () => {
+    const cells: MergeCell[] = [];
+    for (let i = 0; i < 6; i++) cells.push({ x: i * 3000, y: 0, owner: `a${i}`, mass: 1 }, { x: i * 3000 + 1, y: 0, owner: `b${i}`, mass: 2 }, { x: i * 3000, y: 1, owner: `c${i}`, mass: 3 });
+    const rects = mergeCells(cells, HALF);
+    expectExactCover(cells, rects);
+    expect(rects).toHaveLength(12);
+    expect(mergeCells([...cells].reverse(), HALF)).toEqual(rects);
+  });
+});
+
+describe('mergeCellArrays', () => {
+  /** A seeded scatter of cells in a box, each spot at most once. */
+  const scatter = (seed: number, w: number, h: number, fill: number): MergeCell[] => {
+    let s = seed;
+    const next = (): number => {
+      s = (s * 1103515245 + 12345) % 2147483648;
+      return s / 2147483648;
+    };
+    const out: MergeCell[] = [];
+    for (let x = -w; x < w; x++) for (let y = -h; y < h; y++) if (next() < fill) out.push({ x, y, owner: `p${x},${y}`, mass: 1 + Math.floor(next() * 7) / 4 });
+    return out;
+  };
+  const columns = (cells: readonly MergeCell[], pad: number): Parameters<typeof mergeCellArrays> => {
+    const n = cells.length;
+    const xs = new Float64Array(n + pad);
+    const ys = new Float64Array(n + pad);
+    const masses = new Float64Array(n + pad);
+    const owners: string[] = [];
+    cells.forEach((c, i) => {
+      xs[i] = c.x;
+      ys[i] = c.y;
+      masses[i] = c.mass;
+      owners.push(c.owner);
+    });
+    // Past the first n: junk, which must not count.
+    for (let i = n; i < n + pad; i++) {
+      xs[i] = 99;
+      ys[i] = 99;
+      masses[i] = 1e9;
+      owners.push('junk');
+    }
+    return [xs, ys, owners, masses, n, HALF];
+  };
+
+  it('gives exactly what mergeCells gives, bit for bit, big bodies after small and small after big', () => {
+    const shapes = [scatter(1, 40, 30, 0.8), scatter(2, 3, 2, 0.9), scatter(3, 60, 50, 0.6), scatter(4, 5, 5, 0.3), scatter(5, 1, 1, 1)];
+    for (const cells of shapes) {
+      const want = mergeCells(cells, HALF);
+      expectExactCover(cells, want);
+      expect(mergeCellArrays(...columns(cells, 0))).toEqual(want);
+      expect(mergeCellArrays(...columns(cells, 17))).toEqual(want);
+    }
+  });
+
+  it('nothing in, nothing out', () => {
+    expect(mergeCellArrays(...columns([], 3))).toEqual([]);
   });
 });
