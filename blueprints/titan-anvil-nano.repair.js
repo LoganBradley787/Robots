@@ -291,23 +291,62 @@ const faceName = (f) => (Math.abs(f.x) >= Math.abs(f.y) ? (f.x < 0 ? 'left' : 'r
  * the other's 188 and it rolled over.
  */
 function groups() {
+  const now = census().now;
   const g = {};
-  for (const k of GROUPS) g[k] = { now: 0, had: Math.max(1, state.had[k]) };
-  for (const p of parts) {
-    const k = groupOf(p);
-    if (k) g[k].now++;
-  }
+  for (const k of GROUPS) g[k] = { now: now[k], had: Math.max(1, state.had[k]) };
   return g;
 }
 
-/** Cells with a part in them now (each part's own cell). */
-function cells() {
-  const at = new Set();
-  for (const p of parts) {
-    const c = cellOf(p.id);
-    at.add(key(c.x, c.y));
+/**
+ * One walk over its parts for what a look and the rest of the tick read of them all: each booster group's count
+ * (`now`), its lift boosters in parts order (`lift`, for their throttles), its dense batteries (`cells`), and the cells
+ * it fills (`at`, from `cells()`, once asked). `groups`, `liftKg`, `stuck`, `cells` and the battery counts each walked
+ * every part, some twice a tick. Kept while `parts` is the very list of the last walk, part for part (a part keeps its
+ * object while unchanged): live values (a throttle) are read off those same objects.
+ */
+let CENSUS = null;
+function census() {
+  const last = CENSUS;
+  if (last !== null) {
+    if (last.parts === parts) return last;
+    if (last.parts.length === parts.length) {
+      let i = 0;
+      while (i < parts.length && parts[i] === last.parts[i]) i++;
+      if (i === parts.length) {
+        last.parts = parts;
+        return last;
+      }
+    }
   }
-  return at;
+  const now = {};
+  for (const k of GROUPS) now[k] = 0;
+  const lift = [];
+  const dense = [];
+  for (const p of parts) {
+    const type = p.type;
+    if (type === 'booster') {
+      const k = p.tags[0];
+      // As groupOf and isLift read it.
+      if (GROUPS.includes(k)) now[k]++;
+      if (k === 'la' || k === 'lb') lift.push(p);
+    } else if (type === 'densebattery') dense.push(p);
+  }
+  CENSUS = { parts, now, lift, cells: dense, at: null };
+  return CENSUS;
+}
+
+/** Cells with a part in them now (each part's own cell). Read only: kept with the census. */
+function cells() {
+  const c = census();
+  if (c.at === null) {
+    const at = new Set();
+    for (const p of parts) {
+      const cell = cellOf(p.id);
+      at.add(key(cell.x, cell.y));
+    }
+    c.at = at;
+  }
+  return c.at;
 }
 
 /** What the look wants, most wanted first: `{ id, cost, why, hard }`. */
@@ -523,14 +562,8 @@ function offers(short, hard, keepNeed) {
  * times its weight, built plates to that, and sat on the ground.
  */
 function liftKg() {
-  let a = 0;
-  let b = 0;
-  for (const p of parts) {
-    if (!isLift(p)) continue;
-    if (p.tags[0] === 'la') a++;
-    else b++;
-  }
-  return (2 * Math.min(a, b) * BOOST_N) / 9.81;
+  const now = census().now;
+  return (2 * Math.min(now.la, now.lb) * BOOST_N) / 9.81;
 }
 
 /**
@@ -546,8 +579,7 @@ function liftKg() {
 function stuck(lift) {
   const sum = { la: 0, lb: 0 };
   const n = { la: 0, lb: 0 };
-  for (const p of parts) {
-    if (!isLift(p)) continue;
+  for (const p of census().lift) {
     sum[p.tags[0]] += p.in.throttle || 0;
     n[p.tags[0]]++;
   }
@@ -556,9 +588,13 @@ function stuck(lift) {
   const still = Math.hypot(self.vel.x, self.vel.y) < stillAt;
   const full = Math.min(a, b) >= 0.9 || (Math.max(a, b) >= 0.9 && still);
   state.throttle = `${a.toFixed(2)} ${b.toFixed(2)}`;
-  let low = Infinity;
-  for (const p of parts) low = Math.min(low, p.pos.y);
-  if (full && Math.abs(self.vel.y) < 0.5 && low < 2.5) {
+  // Its lowest part, read only when the rest holds: a part's place is read off the tick's numbers, a getter each.
+  const lowest = () => {
+    let low = Infinity;
+    for (const p of parts) low = Math.min(low, p.pos.y);
+    return low;
+  };
+  if (full && Math.abs(self.vel.y) < 0.5 && lowest() < 2.5) {
     if (state.strainAt < 0) state.strainAt = time;
   } else state.strainAt = -1;
   return lift < self.mass || (state.strainAt >= 0 && time - state.strainAt >= climbAt);
@@ -577,64 +613,145 @@ const turned = (a, b) => {
 const TIE = new Set(['armorplate', 'frame', 'densebattery', 'reactor', 'core']);
 
 /**
- * The parts on up to `k` paths from any part in `from` to a reactor that share no part: what holds `from` to the hull.
- * Shed bottom first with only `spare` to keep it in one piece, it dug out the hull round its core and left the core hung
- * by one jammer (Logan, 2026-11-05). `gone`: parts being scrapped. Returns `{ ids, n }`, `n` the paths it found; with
- * `sides`, also the two sides of a smallest cut (see neckNow): `near` the parts a path could still leave from the
- * `from` side, `far` the parts that could still reach a reactor, `cut` the parts of the cut, `at` each cell's part.
+ * The graph `ties` finds its paths in, for one set of parts being scrapped (`gone`): a flow of 1 a part, part i two
+ * nodes, in (2i) and out (2i + 1), S and T the ends, edge e's reverse e ^ 1. Built once a `backbone` in flat arrays and
+ * shared by its calls (one for the keep, one a laser mount: each built its own from scratch, 5000 nodes and 25000
+ * edges, with a Set and a list of cells a part). The edges are made in the order they always were, but for those from
+ * S, which each call adds at the end: a node's edges are walked newest first, and the one back to S from a part's in
+ * node, the only one moved, is never taken (S is where every search starts), so each search finds the same paths.
  */
-function ties(from, k, gone, sides) {
-  const live = parts.filter((p) => TIE.has(p.type) && p.on === '' && !gone.has(p.id));
+function tieGraph(gone) {
+  const live = [];
+  for (const p of parts) if (TIE.has(p.type) && p.on === '' && !gone.has(p.id)) live.push(p);
   const n = live.length;
-  const at = new Map();
-  live.forEach((p, i) => {
-    for (const c of cellsOfPart(p)) at.set(key(c.x, c.y), i);
-  });
-  // A flow of 1 a part: part i is two nodes, in (2i) and out (2i + 1); S and T the ends. Edge e's reverse is e ^ 1.
-  const S = 2 * n;
-  const T = 2 * n + 1;
-  const first = new Array(2 * n + 2).fill(-1);
-  const to = [];
-  const cap = [];
-  const next = [];
-  const edge = (a, b, c) => {
-    to.push(b, a);
-    cap.push(c, 0);
-    next.push(first[a], first[b]);
-    first[a] = to.length - 2;
-    first[b] = to.length - 1;
-  };
-  const inner = []; // each part's in-to-out edge
+  const cx = new Int32Array(n);
+  const cy = new Int32Array(n);
+  const big = new Uint8Array(n); // a reactor: 3 by 3 from its own cell
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  let cellsN = 0;
+  let ends = 0;
   for (let i = 0; i < n; i++) {
     const p = live[i];
-    const src = from.has(p.id);
-    const end = p.type === 'reactor';
-    inner.push(to.length);
-    edge(2 * i, 2 * i + 1, src || end ? k : 1);
-    if (src) edge(S, 2 * i, k);
-    if (end) edge(2 * i + 1, T, k);
-    const near = new Set();
-    for (const c of cellsOfPart(p)) {
-      for (const [dx, dy] of SIDES) {
-        const j = at.get(key(c.x + dx, c.y + dy));
-        if (j === undefined || j === i || near.has(j)) continue;
-        near.add(j);
-        edge(2 * i + 1, 2 * j, 1);
+    const c = cellOf(p.id);
+    cx[i] = c.x;
+    cy[i] = c.y;
+    const r = p.type === 'reactor' ? 1 : 0;
+    big[i] = r;
+    const s = r ? 2 : 0;
+    if (c.x < x0) x0 = c.x;
+    if (c.x + s > x1) x1 = c.x + s;
+    if (c.y < y0) y0 = c.y;
+    if (c.y + s > y1) y1 = c.y + s;
+    cellsN += r ? 9 : 1;
+    ends += r;
+  }
+  if (n === 0) x0 = x1 = y0 = y1 = 0;
+  // Each cell's part (its index and 1, 0 for none) on a grid one cell wider all round than the parts, so a side is
+  // always on it. Written in parts order, a later part over an earlier, as the Map of cells was.
+  const W = x1 - x0 + 3;
+  const H = y1 - y0 + 3;
+  const grid = new Int32Array(W * H);
+  const ox = 1 - x0;
+  const oy = 1 - y0;
+  for (let i = 0; i < n; i++) {
+    if (big[i]) {
+      for (let dx = 0; dx < 3; dx++) for (let dy = 0; dy < 3; dy++) grid[(cx[i] + dx + ox) * H + cy[i] + dy + oy] = i + 1;
+    } else grid[(cx[i] + ox) * H + cy[i] + oy] = i + 1;
+  }
+  const S = 2 * n;
+  const T = 2 * n + 1;
+  const most = 2 * n + 2 * ends + 8 * cellsN + 2 * n;
+  const to = new Int32Array(most);
+  const next = new Int32Array(most);
+  const cap0 = new Int32Array(most);
+  const first0 = new Int32Array(2 * n + 2).fill(-1);
+  const inner = new Int32Array(n);
+  const toT = new Int32Array(n).fill(-1);
+  let m = 0;
+  const edge = (a, b, c) => {
+    to[m] = b;
+    to[m + 1] = a;
+    cap0[m] = c;
+    next[m] = first0[a];
+    next[m + 1] = first0[b];
+    first0[a] = m;
+    first0[b] = m + 1;
+    m += 2;
+  };
+  const seen = new Int32Array(n); // the part (and 1) whose sides last met it: each neighbor once a part
+  const side = (i, x, y) => {
+    const j = grid[(x + ox) * H + y + oy] - 1;
+    if (j < 0 || j === i || seen[j] === i + 1) return;
+    seen[j] = i + 1;
+    edge(2 * i + 1, 2 * j, 1);
+  };
+  for (let i = 0; i < n; i++) {
+    inner[i] = m;
+    edge(2 * i, 2 * i + 1, 1);
+    if (big[i]) {
+      toT[i] = m;
+      edge(2 * i + 1, T, 0);
+    }
+    const nx = big[i] ? 3 : 1;
+    for (let dx = 0; dx < nx; dx++) {
+      for (let dy = 0; dy < nx; dy++) {
+        const x = cx[i] + dx;
+        const y = cy[i] + dy;
+        // SIDES, in its order.
+        side(i, x + 1, y);
+        side(i, x - 1, y);
+        side(i, x, y + 1);
+        side(i, x, y - 1);
       }
     }
   }
+  return { live, n, big, S, T, m0: m, grid, W, H, ox, oy, to, next, cap0, first0, inner, toT, cap: new Int32Array(most), first: new Int32Array(2 * n + 2), by: new Int32Array(2 * n + 2), queue: new Int32Array(2 * n + 2), src: new Uint8Array(n) };
+}
+
+/**
+ * The parts on up to `k` paths from any part in `from` to a reactor that share no part: what holds `from` to the hull.
+ * Shed bottom first with only `spare` to keep it in one piece, it dug out the hull round its core and left the core hung
+ * by one jammer (Logan, 2026-11-05). `G`: the graph (`tieGraph`) for the parts being scrapped. Returns `{ ids, n }`,
+ * `n` the paths it found; with `sides`, also the two sides of a smallest cut (see neckNow): `near` the parts a path
+ * could still leave from the `from` side, `far` the parts that could still reach a reactor, `cut` the parts of the
+ * cut, `G` the graph (`tieAt` reads which part is in a cell).
+ */
+function ties(G, from, k, sides) {
+  const { live, n, big, S, T, to, next, inner, toT, cap, first, by, queue, src } = G;
+  cap.set(G.cap0);
+  first.set(G.first0);
+  let m = G.m0;
+  for (let i = 0; i < n; i++) {
+    const s = from.has(live[i].id) ? 1 : 0;
+    src[i] = s;
+    if (s || big[i]) cap[inner[i]] = k;
+    if (big[i]) cap[toT[i]] = k;
+    if (s) {
+      // Edge S to 2i, as `edge` made it.
+      to[m] = 2 * i;
+      to[m + 1] = S;
+      cap[m] = k;
+      cap[m + 1] = 0;
+      next[m] = first[S];
+      next[m + 1] = first[2 * i];
+      first[S] = m;
+      first[2 * i] = m + 1;
+      m += 2;
+    }
+  }
   let found = 0;
-  const by = new Array(2 * n + 2);
   while (found < k) {
     by.fill(-1);
     by[S] = -2;
-    const queue = [S];
-    for (let h = 0; h < queue.length && by[T] === -1; h++) {
+    queue[0] = S;
+    let tail = 1;
+    for (let h = 0; h < tail && by[T] === -1; h++) {
       const u = queue[h];
       for (let e = first[u]; e !== -1; e = next[e]) {
-        if (cap[e] > 0 && by[to[e]] === -1) {
-          by[to[e]] = e;
-          queue.push(to[e]);
+        const v = to[e];
+        if (cap[e] > 0 && by[v] === -1) {
+          by[v] = e;
+          queue[tail++] = v;
         }
       }
     }
@@ -646,28 +763,33 @@ function ties(from, k, gone, sides) {
     found++;
   }
   const ids = new Set();
-  for (let i = 0; i < n; i++) if (!from.has(live[i].id) && live[i].type !== 'reactor' && cap[inner[i]] === 0) ids.add(live[i].id);
+  for (let i = 0; i < n; i++) if (!src[i] && !big[i] && cap[inner[i]] === 0) ids.add(live[i].id);
   if (!sides) return { ids, n: found };
-  // What S still reaches, and what still reaches T, along edges with room left.
+  // What S still reaches, and what still reaches T, along edges with room left (each a set: the order it is found in
+  // does not matter).
   const fromS = new Uint8Array(2 * n + 2);
-  const toT = new Uint8Array(2 * n + 2);
+  const toTs = new Uint8Array(2 * n + 2);
   fromS[S] = 1;
-  toT[T] = 1;
-  const q = [S];
-  for (let h = 0; h < q.length; h++) {
-    for (let e = first[q[h]]; e !== -1; e = next[e]) {
-      if (cap[e] > 0 && !fromS[to[e]]) {
-        fromS[to[e]] = 1;
-        q.push(to[e]);
+  toTs[T] = 1;
+  queue[0] = S;
+  let tail = 1;
+  for (let h = 0; h < tail; h++) {
+    for (let e = first[queue[h]]; e !== -1; e = next[e]) {
+      const v = to[e];
+      if (cap[e] > 0 && !fromS[v]) {
+        fromS[v] = 1;
+        queue[tail++] = v;
       }
     }
   }
-  const r = [T];
-  for (let h = 0; h < r.length; h++) {
-    for (let e = first[r[h]]; e !== -1; e = next[e]) {
-      if (cap[e ^ 1] > 0 && !toT[to[e]]) {
-        toT[to[e]] = 1;
-        r.push(to[e]);
+  queue[0] = T;
+  tail = 1;
+  for (let h = 0; h < tail; h++) {
+    for (let e = first[queue[h]]; e !== -1; e = next[e]) {
+      const v = to[e];
+      if (cap[e ^ 1] > 0 && !toTs[v]) {
+        toTs[v] = 1;
+        queue[tail++] = v;
       }
     }
   }
@@ -676,10 +798,18 @@ function ties(from, k, gone, sides) {
   const cut = [];
   for (let i = 0; i < n; i++) {
     near[i] = fromS[2 * i + 1];
-    far[i] = toT[2 * i];
+    far[i] = toTs[2 * i];
     if (fromS[2 * i] && !fromS[2 * i + 1]) cut.push(live[i].id);
   }
-  return { ids, n: found, near, far, cut, at, live };
+  return { ids, n: found, near, far, cut, G };
+}
+
+/** The part of `G` (`tieGraph`) in a cell, by its index, or -1. */
+function tieAt(G, x, y) {
+  const X = x + G.ox;
+  const Y = y + G.oy;
+  if (X < 0 || X >= G.W || Y < 0 || Y >= G.H) return -1;
+  return G.grid[X * G.H + Y] - 1;
 }
 
 /**
@@ -704,12 +834,13 @@ function backbone(gone) {
       if (m.size > 0) mounts.push(m);
     }
   }
-  const core = ties(keep, tiesCore, gone);
+  const G = tieGraph(gone);
+  const core = ties(G, keep, tiesCore);
   const hold = new Set(core.ids);
   let lasers = tiesLaser;
   for (const m of mounts) {
     for (const id of m) hold.add(id);
-    const t = ties(m, tiesLaser, gone);
+    const t = ties(G, m, tiesLaser);
     for (const id of t.ids) hold.add(id);
     lasers = Math.min(lasers, t.n);
   }
@@ -742,7 +873,7 @@ function neckNow(gone) {
     const c = cellOf(p.id);
     if (TIE.has(p.type) && p.on === '' && fromCore(c.x, c.y) <= keepR) keep.add(p.id);
   }
-  const t = ties(keep, neckK, new Set(), true);
+  const t = ties(tieGraph(new Set()), keep, neckK, true);
   const was = state.neck ? state.neck.n : neckK;
   state.neck = { n: t.n };
   if (t.n !== was && (t.n < neckMin || was < neckMin)) log(`neck: its keep holds to its reactors by ${t.n} paths${t.n < neckMin ? `, cut ${t.cut.length} parts` : ''}`);
@@ -752,8 +883,8 @@ function neckNow(gone) {
   const lostAt = new Map();
   for (const p of gone) if (p.type === 'armorplate' || p.type === 'frame' || p.type === 'densebattery') lostAt.set(key(p.x, p.y), p);
   const next = (p, side) => SIDES.some(([dx, dy]) => {
-    const i = t.at.get(key(p.x + dx, p.y + dy));
-    return i !== undefined && side[i] === 1;
+    const i = tieAt(t.G, p.x + dx, p.y + dy);
+    return i >= 0 && side[i] === 1;
   });
   const by = new Map();
   let queue = [];
@@ -1044,7 +1175,7 @@ function think() {
     if (['armorplate', 'frame', 'densebattery', 'gun'].includes(p.type)) faceCost += p.create;
   }
   let dense = 0;
-  for (const p of parts) if (p.type === 'densebattery' && !state.sold[p.id]) dense++;
+  for (const p of census().cells) if (!state.sold[p.id]) dense++;
   const lean = (plateKg > 0 && plateKg > room) || (faceCost > 0 && faceCost > money + 3 * Math.max(0, dense - state.dense));
   if (lean !== state.lean) log(lean ? `lean: what it lost weighs ${plateKg.toFixed(0)} kg in plates to ${Math.max(0, room).toFixed(0)} of room, costs ${faceCost.toFixed(0)}: armor and guns only toward the enemy` : 'not lean: it makes every face again');
   state.lean = lean;
@@ -2191,7 +2322,7 @@ function power(orders) {
   // Only with the juice to make it: from its tank (not what its repairs need), the block, and the batteries it may
   // sell past it, over its floor (low, over `powerFloor`).
   let dense = 0;
-  for (const p of parts) if (p.type === 'densebattery' && !state.sold[p.id]) dense++;
+  for (const p of census().cells) if (!state.sold[p.id]) dense++;
   const floor = low ? Math.min(state.dense, powerFloor) : state.dense;
   const have = state.hardNeed > 0 ? 0 : spendable();
   blocks.sort((a, b) => a.d - b.d);

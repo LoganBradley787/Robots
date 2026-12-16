@@ -506,12 +506,17 @@ function offers(short, hard, live, front, busy) {
   const rest = [];
   const keepPlates = [];
   const at = live.at;
+  // Only plates, and frames and guns for a hard want, can be offered: the type is read first (of 5000 parts, the
+  // lookups below for each one were most of a look). What a part's facts are never changes, so reading fewer of them
+  // changes nothing.
   for (const p of parts) {
+    const type = p.type;
+    if (type !== 'armorplate' && !(hard && (type === 'frame' || type === 'gun'))) continue;
     const id = p.id;
     if (state.sold[id] || busy.has(id) || keepOut.has(id) || state.fresh[id] || p.on !== '' || time - (state.held[id] ?? -1000) < heldFor) continue;
     const c = factsOf(p);
     const far = c.far;
-    if (p.type === 'armorplate') {
+    if (type === 'armorplate') {
       if (c.fixed) continue;
       if (far <= keepR) {
         if (far > keepRing) keepPlates.push({ p, far });
@@ -819,7 +824,11 @@ function think() {
   }
   // What it made, healed to full with what is over the float, what it cannot fight without first.
   const rank = { beam: 0, perch: 1, eyes: 1, keep: 2, drive: 3, power: 4 };
-  const fresh = Object.keys(state.fresh).sort((a, b) => (rank[state.fresh[a]] ?? 9) - (rank[state.fresh[b]] ?? 9));
+  // Each one's rank read once, not twice a comparison: the same comparisons, so the same order.
+  const fresh = Object.keys(state.fresh)
+    .map((id) => ({ id, r: rank[state.fresh[id]] ?? 9 }))
+    .sort((a, b) => a.r - b.r)
+    .map((s) => s.id);
   let healed = 0;
   for (const id of fresh) {
     if (free <= SELL || cash <= 0.5) break;

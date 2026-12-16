@@ -174,7 +174,13 @@ function setup() {
   for (const k of GROUPS) state.had[k] = 0;
   for (const p of parts) if (groupOf(p)) state.had[groupOf(p)]++;
   // And what it had lost before this script ran (none at a spawn): the script swapped in mid fight.
-  for (const p of lost() ?? []) if (groupOf(p)) state.had[groupOf(p)]++;
+  const had = lost();
+  for (const p of had ?? []) if (groupOf(p)) state.had[groupOf(p)]++;
+  // With nothing lost, `parts` is the whole blueprint in its order (`lostNow`).
+  if (had !== null && had.length === 0) {
+    ORDER = new Map();
+    for (let i = 0; i < parts.length; i++) ORDER.set(parts[i].id, i);
+  }
   const far = (p) => fromCore(cellOf(p.id).x, cellOf(p.id).y);
   const byFar = (list) => list.filter((p) => far(p) > keepR).sort((a, b) => far(b) - far(a)).map((p) => p.id);
   const battery = new Set(parts.filter((p) => p.type === 'densebattery').map((p) => key(cellOf(p.id).x, cellOf(p.id).y)));
@@ -542,62 +548,143 @@ const turned = (a, b) => {
 const TIE = new Set(['armorplate', 'frame', 'densebattery', 'reactor', 'core']);
 
 /**
- * The parts on up to `k` paths from any part in `from` to a reactor that share no part: what holds `from` to the hull.
- * Shed bottom first with only `spare` to keep it in one piece, it dug out the hull round its core and left the core hung
- * by one jammer (Logan, 2026-11-05). `gone`: parts being scrapped. Returns `{ ids, n }`, `n` the paths it found.
+ * The graph `ties` finds its paths in, for one set of parts being scrapped (`gone`): a flow of 1 a part, part i two
+ * nodes, in (2i) and out (2i + 1), S and T the ends, edge e's reverse e ^ 1. Built once a `backbone` in flat arrays and
+ * shared by its calls (one for the keep, one a laser mount: each built its own from scratch, 5000 nodes and 25000
+ * edges, with a Set and a list of cells a part). The edges are made in the order they always were, but for those from
+ * S, which each call adds at the end: a node's edges are walked newest first, and the one back to S from a part's in
+ * node, the only one moved, is never taken (S is where every search starts), so each search finds the same paths.
  */
-function ties(from, k, gone) {
-  const live = parts.filter((p) => TIE.has(p.type) && p.on === '' && !gone.has(p.id));
+function tieGraph(gone) {
+  const live = [];
+  for (const p of parts) if (TIE.has(p.type) && p.on === '' && !gone.has(p.id)) live.push(p);
   const n = live.length;
-  const at = new Map();
-  live.forEach((p, i) => {
-    for (const c of cellsOfPart(p)) at.set(key(c.x, c.y), i);
-  });
-  // A flow of 1 a part: part i is two nodes, in (2i) and out (2i + 1); S and T the ends. Edge e's reverse is e ^ 1.
-  const S = 2 * n;
-  const T = 2 * n + 1;
-  const first = new Array(2 * n + 2).fill(-1);
-  const to = [];
-  const cap = [];
-  const next = [];
-  const edge = (a, b, c) => {
-    to.push(b, a);
-    cap.push(c, 0);
-    next.push(first[a], first[b]);
-    first[a] = to.length - 2;
-    first[b] = to.length - 1;
-  };
-  const inner = []; // each part's in-to-out edge
+  const cx = new Int32Array(n);
+  const cy = new Int32Array(n);
+  const big = new Uint8Array(n); // a reactor: 3 by 3 from its own cell
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  let cellsN = 0;
+  let ends = 0;
   for (let i = 0; i < n; i++) {
     const p = live[i];
-    const src = from.has(p.id);
-    const end = p.type === 'reactor';
-    inner.push(to.length);
-    edge(2 * i, 2 * i + 1, src || end ? k : 1);
-    if (src) edge(S, 2 * i, k);
-    if (end) edge(2 * i + 1, T, k);
-    const near = new Set();
-    for (const c of cellsOfPart(p)) {
-      for (const [dx, dy] of SIDES) {
-        const j = at.get(key(c.x + dx, c.y + dy));
-        if (j === undefined || j === i || near.has(j)) continue;
-        near.add(j);
-        edge(2 * i + 1, 2 * j, 1);
+    const c = cellOf(p.id);
+    cx[i] = c.x;
+    cy[i] = c.y;
+    const r = p.type === 'reactor' ? 1 : 0;
+    big[i] = r;
+    const s = r ? 2 : 0;
+    if (c.x < x0) x0 = c.x;
+    if (c.x + s > x1) x1 = c.x + s;
+    if (c.y < y0) y0 = c.y;
+    if (c.y + s > y1) y1 = c.y + s;
+    cellsN += r ? 9 : 1;
+    ends += r;
+  }
+  if (n === 0) x0 = x1 = y0 = y1 = 0;
+  // Each cell's part (its index and 1, 0 for none) on a grid one cell wider all round than the parts, so a side is
+  // always on it. Written in parts order, a later part over an earlier, as the Map of cells was.
+  const W = x1 - x0 + 3;
+  const H = y1 - y0 + 3;
+  const grid = new Int32Array(W * H);
+  const ox = 1 - x0;
+  const oy = 1 - y0;
+  for (let i = 0; i < n; i++) {
+    if (big[i]) {
+      for (let dx = 0; dx < 3; dx++) for (let dy = 0; dy < 3; dy++) grid[(cx[i] + dx + ox) * H + cy[i] + dy + oy] = i + 1;
+    } else grid[(cx[i] + ox) * H + cy[i] + oy] = i + 1;
+  }
+  const S = 2 * n;
+  const T = 2 * n + 1;
+  const most = 2 * n + 2 * ends + 8 * cellsN + 2 * n;
+  const to = new Int32Array(most);
+  const next = new Int32Array(most);
+  const cap0 = new Int32Array(most);
+  const first0 = new Int32Array(2 * n + 2).fill(-1);
+  const inner = new Int32Array(n);
+  const toT = new Int32Array(n).fill(-1);
+  let m = 0;
+  const edge = (a, b, c) => {
+    to[m] = b;
+    to[m + 1] = a;
+    cap0[m] = c;
+    next[m] = first0[a];
+    next[m + 1] = first0[b];
+    first0[a] = m;
+    first0[b] = m + 1;
+    m += 2;
+  };
+  const seen = new Int32Array(n); // the part (and 1) whose sides last met it: each neighbor once a part
+  const side = (i, x, y) => {
+    const j = grid[(x + ox) * H + y + oy] - 1;
+    if (j < 0 || j === i || seen[j] === i + 1) return;
+    seen[j] = i + 1;
+    edge(2 * i + 1, 2 * j, 1);
+  };
+  for (let i = 0; i < n; i++) {
+    inner[i] = m;
+    edge(2 * i, 2 * i + 1, 1);
+    if (big[i]) {
+      toT[i] = m;
+      edge(2 * i + 1, T, 0);
+    }
+    const nx = big[i] ? 3 : 1;
+    for (let dx = 0; dx < nx; dx++) {
+      for (let dy = 0; dy < nx; dy++) {
+        const x = cx[i] + dx;
+        const y = cy[i] + dy;
+        // SIDES, in its order.
+        side(i, x + 1, y);
+        side(i, x - 1, y);
+        side(i, x, y + 1);
+        side(i, x, y - 1);
       }
     }
   }
+  return { live, n, big, S, T, m0: m, to, next, cap0, first0, inner, toT, cap: new Int32Array(most), first: new Int32Array(2 * n + 2), by: new Int32Array(2 * n + 2), queue: new Int32Array(2 * n + 2), src: new Uint8Array(n) };
+}
+
+/**
+ * The parts on up to `k` paths from any part in `from` to a reactor that share no part: what holds `from` to the hull.
+ * Shed bottom first with only `spare` to keep it in one piece, it dug out the hull round its core and left the core hung
+ * by one jammer (Logan, 2026-11-05). `G`: the graph (`tieGraph`) for the parts being scrapped. Returns `{ ids, n }`,
+ * `n` the paths it found.
+ */
+function ties(G, from, k) {
+  const { live, n, big, S, T, to, next, inner, toT, cap, first, by, queue, src } = G;
+  cap.set(G.cap0);
+  first.set(G.first0);
+  let m = G.m0;
+  for (let i = 0; i < n; i++) {
+    const s = from.has(live[i].id) ? 1 : 0;
+    src[i] = s;
+    if (s || big[i]) cap[inner[i]] = k;
+    if (big[i]) cap[toT[i]] = k;
+    if (s) {
+      // Edge S to 2i, as `edge` made it.
+      to[m] = 2 * i;
+      to[m + 1] = S;
+      cap[m] = k;
+      cap[m + 1] = 0;
+      next[m] = first[S];
+      next[m + 1] = first[2 * i];
+      first[S] = m;
+      first[2 * i] = m + 1;
+      m += 2;
+    }
+  }
   let found = 0;
-  const by = new Array(2 * n + 2);
   while (found < k) {
     by.fill(-1);
     by[S] = -2;
-    const queue = [S];
-    for (let h = 0; h < queue.length && by[T] === -1; h++) {
+    queue[0] = S;
+    let tail = 1;
+    for (let h = 0; h < tail && by[T] === -1; h++) {
       const u = queue[h];
       for (let e = first[u]; e !== -1; e = next[e]) {
-        if (cap[e] > 0 && by[to[e]] === -1) {
-          by[to[e]] = e;
-          queue.push(to[e]);
+        const v = to[e];
+        if (cap[e] > 0 && by[v] === -1) {
+          by[v] = e;
+          queue[tail++] = v;
         }
       }
     }
@@ -609,7 +696,7 @@ function ties(from, k, gone) {
     found++;
   }
   const ids = new Set();
-  for (let i = 0; i < n; i++) if (!from.has(live[i].id) && live[i].type !== 'reactor' && cap[inner[i]] === 0) ids.add(live[i].id);
+  for (let i = 0; i < n; i++) if (!src[i] && !big[i] && cap[inner[i]] === 0) ids.add(live[i].id);
   return { ids, n: found };
 }
 
@@ -635,12 +722,13 @@ function backbone(gone) {
       if (m.size > 0) mounts.push(m);
     }
   }
-  const core = ties(keep, tiesCore, gone);
+  const G = tieGraph(gone);
+  const core = ties(G, keep, tiesCore);
   const hold = new Set(core.ids);
   let lasers = tiesLaser;
   for (const m of mounts) {
     for (const id of m) hold.add(id);
-    const t = ties(m, tiesLaser, gone);
+    const t = ties(G, m, tiesLaser);
     for (const id of t.ids) hold.add(id);
     lasers = Math.min(lasers, t.n);
   }
@@ -820,8 +908,154 @@ function lastResort(want, free, busy) {
   return free;
 }
 
+// The parts it had at its last look (that look's `parts`), and the answer of `lost()` (and its entries by cell) while
+// they stay the same. `PREV`: the look before, once they changed. `dec`: where its decouplers are in `parts`, and
+// `armed` what each read (`out.armed`) at that look.
+let LOOK = null; // { parts, lost, byCell, dec, armed }
+let PREV = null;
+// Where each part is in the blueprint, from `parts` at setup when it had lost nothing: `lost()` lists in that order,
+// and `parts` keeps it. Null when it had lost parts at setup: then a look with parts changed asks `lost()` for all.
+let ORDER = null;
+// Cells from a part's own cell within which a part made or lost may change whether a lost part touches: a footprint
+// reaches 2 cells from a part's cell (a reactor), so two parts whose cells are 5 apart can meet face to face.
+const TOUCH = 5;
+// Parts changed since the last look past which it asks `lost()` for all.
+const CHANGED = 40;
+
+/** Its decouplers' places in `parts`, and what each reads now (1 armed, 0 fired). */
+function decouplers(list) {
+  const dec = [];
+  for (let i = 0; i < list.length; i++) if (list[i].type === 'decoupler') dec.push(i);
+  return dec;
+}
+const armedOf = (dec) => dec.map((i) => parts[i].out.armed);
+
+/**
+ * Whether it has the same parts as at its last look, id for id, and no decoupler has fired since (a fired one cuts its
+ * face, and a lost part on the far side of it touches no more, with no part gone); if not, they are its look's parts
+ * from now on. A part that is as it was is the same object as then, so most need no id read.
+ */
+function sameParts() {
+  const was = LOOK === null ? null : LOOK.parts;
+  if (was !== null && was.length === parts.length) {
+    let i = 0;
+    for (; i < parts.length; i++) {
+      const a = parts[i];
+      const b = was[i];
+      if (a !== b && a.id !== b.id) break;
+    }
+    if (i === parts.length) {
+      LOOK.parts = parts;
+      const armed = armedOf(LOOK.dec);
+      if (armed.every((v, k) => v === LOOK.armed[k])) return true;
+      // A decoupler fired: every lost part is asked again (`PREV` null).
+      LOOK = { parts, lost: null, byCell: null, dec: LOOK.dec, armed };
+      PREV = null;
+      return false;
+    }
+  }
+  const dec = decouplers(parts);
+  const armed = armedOf(dec);
+  // A decoupler that fired since the last look (or is new and fired), with parts changed: every lost part is asked
+  // again too.
+  let fired = false;
+  if (LOOK !== null) {
+    const then = new Map();
+    for (let k = 0; k < LOOK.dec.length; k++) then.set(LOOK.parts[LOOK.dec[k]].id, LOOK.armed[k]);
+    for (let k = 0; k < dec.length; k++) if (armed[k] !== (then.get(parts[dec[k]].id) ?? 1)) fired = true;
+  }
+  PREV = fired ? null : LOOK;
+  LOOK = { parts, lost: null, byCell: null, dec, armed };
+  return false;
+}
+
+/**
+ * `lost()`, or its last answer again while the robot has the same parts it had then (`same`): what it lists, and which
+ * of them touch, is its live parts and the faces its decouplers have cut, and nothing else (it has no bays and makes
+ * no parts of its own), and reading hundreds of them back was much of a look. A look still spends its scan on it
+ * (`lost({ of: [] })` lists nothing), so the scans after it give null on the same ticks as before.
+ */
+function lostNow(same) {
+  if (same && LOOK.lost !== null) return lost({ of: [] }) === null ? null : LOOK.lost;
+  const was = !same && PREV !== null && PREV.lost !== null && ORDER !== null ? PREV : null;
+  PREV = null;
+  const list = was !== null ? lostSince(was) : lost();
+  if (list !== null) LOOK.lost = list;
+  return list;
+}
+
+/**
+ * `lost()` worked out from the last look's answer (`was`) and what changed since: the parts it lost and made since
+ * (`parts` then and now, walked in blueprint order), and the lost parts within `TOUCH` cells of one of them (whether
+ * they touch may have changed), asked again with one `lost({ of })`; the rest of the last answer stands as it was. The
+ * same one scan as `lost()`. All of it asked again past `CHANGED` changed parts, or with a part not in `ORDER`.
+ */
+function lostSince(was) {
+  const old = was.parts;
+  const changed = []; // the cells of the parts lost and made since
+  const ask = []; // ids to ask again
+  let i = 0;
+  let j = 0;
+  while (i < old.length || j < parts.length) {
+    const a = i < old.length ? old[i] : null;
+    const b = j < parts.length ? parts[j] : null;
+    if (a !== null && b !== null && (a === b || a.id === b.id)) {
+      i++;
+      j++;
+      continue;
+    }
+    const ia = a === null ? Infinity : ORDER.get(a.id);
+    const ib = b === null ? Infinity : ORDER.get(b.id);
+    if (ia === undefined || ib === undefined || changed.length >= CHANGED) return lost();
+    if (ia < ib) {
+      ask.push(a.id);
+      changed.push(cellOf(a.id));
+      i++;
+    } else {
+      changed.push(cellOf(b.id));
+      j++;
+    }
+  }
+  let byCell = was.byCell;
+  if (byCell === null) {
+    byCell = new Map();
+    for (const e of was.lost) byCell.set(key(e.x, e.y), e);
+  }
+  const asked = new Set(ask);
+  for (const c of changed) {
+    for (let dx = -TOUCH; dx <= TOUCH; dx++) {
+      for (let dy = -TOUCH; dy <= TOUCH; dy++) {
+        const e = byCell.get(key(c.x + dx, c.y + dy));
+        if (e !== undefined && !asked.has(e.id)) {
+          asked.add(e.id);
+          ask.push(e.id);
+        }
+      }
+    }
+  }
+  const got = lost({ of: ask });
+  if (got === null) return null;
+  // The last answer less what was asked again, and what came back, both in blueprint order.
+  const out = [];
+  let k = 0;
+  for (const e of was.lost) {
+    if (asked.has(e.id)) {
+      byCell.delete(key(e.x, e.y));
+      continue;
+    }
+    const at = ORDER.get(e.id);
+    while (k < got.length && ORDER.get(got[k].id) < at) out.push(got[k++]);
+    out.push(e);
+  }
+  while (k < got.length) out.push(got[k++]);
+  for (const e of got) byCell.set(key(e.x, e.y), e);
+  LOOK.byCell = byCell;
+  return out;
+}
+
 function think() {
-  const gone = (lost() ?? []).filter((p) => !state.sold[p.id]);
+  const same = sameParts();
+  const gone = (lostNow(same) ?? []).filter((p) => !state.sold[p.id]);
   const seen = {};
   for (const p of gone) {
     seen[p.id] = true;

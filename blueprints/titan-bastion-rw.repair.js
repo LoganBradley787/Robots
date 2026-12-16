@@ -154,23 +154,22 @@ function setup() {
     if (id !== undefined) SEATS.push(id);
   }
   const far = (p) => fromCore(cellOf(p.id).x, cellOf(p.id).y);
-  const byFar = (a, b) => far(b) - far(a);
   const wing = (q) => q.x < t0 || q.x > t1;
-  LOOSE = all
-    .filter((p) => p.type === 'armorplate' && wing(cellOf(p.id)) && cellOf(p.id).y > bayTop && !radarX.has(cellOf(p.id).x))
-    .sort((a, b) => cellOf(b.id).y - cellOf(a.id).y || far(b) - far(a))
-    .map((p) => p.id);
-  DENSE = all.filter((p) => p.type === 'densebattery' && far(p) > keepR).sort(byFar).map((p) => p.id);
-  CHEST = all.filter((p) => p.type === 'reactor').sort(byFar).map((p) => p.id);
-  SLAB = all
-    .filter((p) => p.type === 'armorplate' && wing(cellOf(p.id)) && cellOf(p.id).y < floor && cellOf(p.id).y > 0 && far(p) > keepR)
-    .sort((a, b) => far(b) - far(a) || cellOf(b.id).y - cellOf(a.id).y)
-    .map((p) => p.id);
+  // Each list sorted on numbers read once a part (`f` its cells from the core, `y` its row, `r` its rank), not once a
+  // comparison: the same comparisons, so the same order, in a fraction of setup's time (the busiest call it made).
+  const keyed = (list, rank) => list.map((p) => ({ id: p.id, f: far(p), y: cellOf(p.id).y, r: rank ? rank[p.type] : 0 }));
+  LOOSE = keyed(all.filter((p) => p.type === 'armorplate' && wing(cellOf(p.id)) && cellOf(p.id).y > bayTop && !radarX.has(cellOf(p.id).x)))
+    .sort((a, b) => b.y - a.y || b.f - a.f)
+    .map((s) => s.id);
+  DENSE = keyed(all.filter((p) => p.type === 'densebattery' && far(p) > keepR)).sort((a, b) => b.f - a.f).map((s) => s.id);
+  CHEST = keyed(all.filter((p) => p.type === 'reactor')).sort((a, b) => b.f - a.f).map((s) => s.id);
+  SLAB = keyed(all.filter((p) => p.type === 'armorplate' && wing(cellOf(p.id)) && cellOf(p.id).y < floor && cellOf(p.id).y > 0 && far(p) > keepR))
+    .sort((a, b) => b.f - a.f || b.y - a.y)
+    .map((s) => s.id);
   const rank = { armorplate: 0, densebattery: 1, grapple: 1, fabbay: 2 };
-  LAST = all
-    .filter((p) => rank[p.type] !== undefined && !isPod(p) && far(p) > keepRing)
-    .sort((a, b) => rank[a.type] - rank[b.type] || far(b) - far(a))
-    .map((p) => p.id);
+  LAST = keyed(all.filter((p) => rank[p.type] !== undefined && !isPod(p) && far(p) > keepRing), rank)
+    .sort((a, b) => a.r - b.r || b.f - a.f)
+    .map((s) => s.id);
 }
 
 const fromCore = (x, y) => Math.max(Math.abs(x - state.c.x), Math.abs(y - state.c.y));

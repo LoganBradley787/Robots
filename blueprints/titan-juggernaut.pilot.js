@@ -89,8 +89,38 @@ const SIGHT_NONE = 4;
 let guns = []; // guns[b]: the live gun parts of group b
 let turrets = []; // { rot, laser } still whole
 
+// What `survey` read off the parts (`parts` then, each group's guns, the banks and the turrets' parts): read again only
+// when `parts` is not the very list it read, part for part (a part keeps its object while unchanged). A walk of 5000
+// parts' types and tags every 20 ticks was most of its tick.
+let SURVEY = null;
+
 function survey() {
-  guns = [];
+  let s = SURVEY;
+  let same = s !== null && s.parts.length === parts.length;
+  for (let i = 0; same && i < parts.length; i++) if (parts[i] !== s.parts[i]) same = false;
+  if (same) s.parts = parts;
+  else s = SURVEY = classify();
+  // Lists and turrets of its own each survey, as when each was read afresh.
+  guns = s.guns.map((g) => g.slice());
+  const { rotF, rotB, lasF, lasB } = s;
+  turrets = [];
+  if (rotF && lasF) turrets.push({ rot: rotF, laser: lasF, rotTag: 'rotF', laserTag: 'laserF', key: 'F' });
+  if (rotB && lasB) turrets.push({ rot: rotB, laser: lasB, rotTag: 'rotB', laserTag: 'laserB', key: 'B' });
+  state.nf = s.nf; // boosters left in each bank
+  state.nr = s.nr;
+  // Which way the nose points: the highest group left sits toward the nose, the lowest toward the tail.
+  let lo = -1, hi = -1;
+  for (let b = 0; b < bins; b++) {
+    if (!guns[b].length) continue;
+    if (lo < 0) lo = b;
+    hi = b;
+  }
+  if (lo >= 0 && hi > lo) state.dir = guns[hi][0].pos.x > guns[lo][0].pos.x ? 1 : -1;
+}
+
+/** Its parts by what they are for: each gun group's guns, the banks' booster counts, and the turrets' parts. */
+function classify() {
+  const guns = [];
   for (let b = 0; b < bins; b++) guns.push([]);
   let nf = 0, nr = 0;
   let rotF = null, rotB = null, lasF = null, lasB = null;
@@ -120,19 +150,7 @@ function survey() {
       }
     }
   }
-  turrets = [];
-  if (rotF && lasF) turrets.push({ rot: rotF, laser: lasF, rotTag: 'rotF', laserTag: 'laserF', key: 'F' });
-  if (rotB && lasB) turrets.push({ rot: rotB, laser: lasB, rotTag: 'rotB', laserTag: 'laserB', key: 'B' });
-  state.nf = nf; // boosters left in each bank
-  state.nr = nr;
-  // Which way the nose points: the highest group left sits toward the nose, the lowest toward the tail.
-  let lo = -1, hi = -1;
-  for (let b = 0; b < bins; b++) {
-    if (!guns[b].length) continue;
-    if (lo < 0) lo = b;
-    hi = b;
-  }
-  if (lo >= 0 && hi > lo) state.dir = guns[hi][0].pos.x > guns[lo][0].pos.x ? 1 : -1;
+  return { parts, guns, nf, nr, rotF, rotB, lasF, lasB };
 }
 
 /**

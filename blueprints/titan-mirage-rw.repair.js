@@ -180,77 +180,92 @@ function say(text) {
   log(text);
 }
 
-// What `liftNow` reads of the parts, read into arrays on its second call in a tick (`parts` is new every tick): a look
-// asks it for its lift with this part or that one gone, once a part it might sell for weight, but most ticks ask once.
-// `LIFTS.L` is null until then.
-let LIFTS = null;
-function liftParts() {
-  const L = { id: [], mass: [], x: [], lid: [], lf: [], lk: [], lx: [] };
-  for (const p of parts) {
-    L.id.push(p.id);
-    L.mass.push(p.mass);
-    L.x.push(p.mid.x); // weighed at its middle, as in the helm (2026-11-27)
-    if (!lifter(p)) continue;
-    L.lid.push(p.id);
-    L.lf.push(p.type === 'propeller' ? lift1 : lift2);
-    L.lk.push(p.tags[0]);
-    L.lx.push(p.pos.x);
+// Whether `parts` is the very list `last` was read from, part for part (a part keeps its object while unchanged).
+function sameList(last) {
+  if (last === null || last.length !== parts.length) return false;
+  let i = 0;
+  while (i < parts.length && parts[i] === last[i]) i++;
+  return i === parts.length;
+}
+
+// What `liftNow` reads of the parts that never changes: each part's id and mass, and its lift strips' parts (where each
+// is in `parts`, its push and its strip). Kept while `parts` is the same list part for part (`sameList`).
+let SHAPE = null; // { parts, id, mass, lidx, lid, lf, lk }
+function liftShape() {
+  if (SHAPE !== null && sameList(SHAPE.parts)) {
+    SHAPE.parts = parts;
+    return SHAPE;
   }
-  return L;
+  const S = { parts, id: [], mass: [], lidx: [], lid: [], lf: [], lk: [] };
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    S.id.push(p.id);
+    S.mass.push(p.mass);
+    if (!lifter(p)) continue;
+    S.lidx.push(i);
+    S.lid.push(p.id);
+    S.lf.push(p.type === 'propeller' ? lift1 : lift2);
+    S.lk.push(p.tags[0]);
+  }
+  SHAPE = S;
+  return S;
+}
+
+// What `liftNow` reads of the parts this tick, read into arrays on its first call in a tick (`parts` is new every
+// tick): a look asks it for its lift with this part or that one gone, once a part it might sell for weight. Each
+// part's mass times where its middle is (`mx`) is worked out once: the same product each call.
+let LIFTS = null; // { parts, L }
+function liftParts() {
+  const S = liftShape();
+  const n = S.id.length;
+  const x = new Array(n);
+  const mx = new Array(n);
+  for (let i = 0; i < n; i++) {
+    x[i] = parts[i].mid.x; // weighed at its middle, as in the helm (2026-11-27)
+    mx[i] = S.mass[i] * x[i];
+  }
+  const lx = new Array(S.lidx.length);
+  for (let j = 0; j < lx.length; j++) lx[j] = parts[S.lidx[j]].pos.x;
+  return { id: S.id, mass: S.mass, x, mx, lid: S.lid, lf: S.lf, lk: S.lk, lx };
 }
 
 /**
  * Lift it can hold level, as times its weight, and which end is short: 1 the bow, -1 the stern, 0 neither. Every strip
  * at full leaves a turn one way; cutting the strips furthest out that way undoes it for the least lift lost. Without
- * the parts in `without`, and the part `also`. The first call in a tick reads the parts, later ones the arrays: the
- * same numbers summed in the same order.
+ * the parts in `without`, and the part `also`. Each call reads the tick's arrays (`liftParts`): the same numbers summed
+ * in the same order as when the first call in a tick read the parts.
  */
 function liftNow(without, also) {
-  let L = null;
-  if (LIFTS !== null && LIFTS.parts === parts) {
-    if (LIFTS.L === null) LIFTS.L = liftParts();
-    L = LIFTS.L;
-  } else LIFTS = { parts, L: null };
+  if (LIFTS === null || LIFTS.parts !== parts) LIFTS = { parts, L: liftParts() };
+  const L = LIFTS.L;
+  // An empty set has nothing: no lookup a part.
+  const skip = without && without.size > 0 ? without : null;
   let m = 0;
   let mx = 0;
   let off = 0;
   const cap = {};
   const arm = {};
-  let cx;
-  if (L === null) {
-    for (const p of parts) {
-      if ((without && without.has(p.id)) || p.id === also) {
-        off += p.mass;
-        continue;
-      }
-      m += p.mass;
-      mx += p.mass * p.mid.x;
+  const ids = L.id;
+  const mass = L.mass;
+  const mxs = L.mx;
+  for (let i = 0; i < ids.length; i++) {
+    const id = ids[i];
+    if ((skip !== null && skip.has(id)) || id === also) {
+      off += mass[i];
+      continue;
     }
-    cx = mx / m;
-    for (const p of parts) {
-      if (!lifter(p) || (without && without.has(p.id)) || p.id === also) continue;
-      const f = p.type === 'propeller' ? lift1 : lift2;
-      const k = p.tags[0];
-      cap[k] = (cap[k] ?? 0) + f;
-      arm[k] = (arm[k] ?? 0) + f * (p.pos.x - cx) * state.dir;
-    }
-  } else {
-    for (let i = 0; i < L.id.length; i++) {
-      if ((without && without.has(L.id[i])) || L.id[i] === also) {
-        off += L.mass[i];
-        continue;
-      }
-      m += L.mass[i];
-      mx += L.mass[i] * L.x[i];
-    }
-    cx = mx / m;
-    for (let i = 0; i < L.lid.length; i++) {
-      if ((without && without.has(L.lid[i])) || L.lid[i] === also) continue;
-      const f = L.lf[i];
-      const k = L.lk[i];
-      cap[k] = (cap[k] ?? 0) + f;
-      arm[k] = (arm[k] ?? 0) + f * (L.lx[i] - cx) * state.dir;
-    }
+    m += mass[i];
+    mx += mxs[i];
+  }
+  const cx = mx / m;
+  const lid = L.lid;
+  for (let i = 0; i < lid.length; i++) {
+    const id = lid[i];
+    if ((skip !== null && skip.has(id)) || id === also) continue;
+    const f = L.lf[i];
+    const k = L.lk[i];
+    cap[k] = (cap[k] ?? 0) + f;
+    arm[k] = (arm[k] ?? 0) + f * (L.lx[i] - cx) * state.dir;
   }
   const strips = Object.keys(cap).map((k) => ({ cap: cap[k], arm: arm[k] / cap[k] }));
   let held = 0;
@@ -272,8 +287,20 @@ function liftNow(without, also) {
   return { times: held / ((self.mass - off) * 9.81), short: -way, cx };
 }
 
-/** Where the hull is live, cell by cell, and how many rows are joined across each column. */
+/**
+ * Where the hull is live, cell by cell, and how many rows are joined across each column. All of it is read off the
+ * parts' ids, types and tags, so it is kept while `parts` is the same list part for part (`sameList`); a look gets its
+ * own object (it adds `busy`), the sets and lists in it shared and never written to.
+ */
+let HULL = null; // { parts, h }
 function hull() {
+  if (HULL === null || !sameList(HULL.parts)) HULL = { parts, h: hullOf() };
+  else HULL.parts = parts;
+  const h = HULL.h;
+  return { at: h.at, props: h.props, dense: h.dense, worst: h.worst, necks: h.necks, end: h.end };
+}
+
+function hullOf() {
   const at = new Set();
   const props = new Set();
   const dense = [];
@@ -479,8 +506,16 @@ function trim(need, h, hard) {
   const colFore = (p) => fore(colOf(p.type, cellOf(p.id).x));
   const hullParts = parts.filter((p) => !(p.tags.length > 0 && tagOf(p.tags[0]).ghost) && colFore(p) > trimMin);
   if (hullParts.some((p) => state.sold[p.id] && state.trimmed[p.id])) return out;
+  // The hull's parts by column, each in parts order: a column is one lookup, not a walk of the hull.
+  const byCol = new Map();
+  for (const p of hullParts) {
+    const f = colFore(p);
+    const list = byCol.get(f);
+    if (list === undefined) byCol.set(f, [p]);
+    else list.push(p);
+  }
   for (let column = h.end; column > trimMin && got < need; column--) {
-    const here = hullParts.filter((p) => colFore(p) === column && !state.sold[p.id]);
+    const here = (byCol.get(column) ?? []).filter((p) => !state.sold[p.id]);
     if (here.length === 0) continue;
     const bays = parts.filter((p) => p.type === 'fabbay');
     const bay = bays.find((p) => Math.abs(colFore(p) - column) <= 3);
@@ -783,8 +818,37 @@ function rested(mine, h, money, free, need, room, read) {
   return { free, money, need: want };
 }
 
+// `lost()`'s last answer, and the parts it had then (that look's `parts`).
+let LOST = null; // { parts, list }
+
+/**
+ * `lost()`, or its last answer again while the robot has the same parts it had then, id for id. What it lists, and
+ * which of them touch, is its live parts and nothing else: it has no decouplers to cut a face, it makes no parts of its
+ * own, and its bays' grips hold only what is in their hollows, which no part of the hull is (a copy a bay holds is
+ * never listed). A look still spends its scan on it (`lost({ of: [] })` lists nothing), so the scans after it give
+ * null on the same ticks as before.
+ */
+function lostNow() {
+  const was = LOST === null ? null : LOST.parts;
+  if (was !== null && LOST.list !== null && was.length === parts.length) {
+    let i = 0;
+    for (; i < parts.length; i++) {
+      const a = parts[i];
+      const b = was[i];
+      if (a !== b && a.id !== b.id) break;
+    }
+    if (i === parts.length) {
+      LOST.parts = parts;
+      return lost({ of: [] }) === null ? null : LOST.list;
+    }
+  }
+  const list = lost();
+  LOST = { parts, list };
+  return list;
+}
+
 function think() {
-  const gone = (lost() ?? []).filter((p) => !state.sold[p.id] && p.tags[0]?.charAt(0) !== 'j');
+  const gone = (lostNow() ?? []).filter((p) => !state.sold[p.id] && p.tags[0]?.charAt(0) !== 'j');
   const seen = {};
   for (const p of gone) {
     seen[p.id] = true;

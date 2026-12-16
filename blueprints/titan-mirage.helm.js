@@ -74,17 +74,65 @@ const clueAge = param('clueAge', 12, { min: 1, max: 120 }); // s a first sightin
 const clueKeep = param('clueKeep', 6, { min: 1, max: 50 }); // first sightings kept
 const debug = param('debug', 0, { min: 0, max: 1 });
 
+// What `measure` reads of each part that never changes, by its place in `parts`: its lift strip (0 and on) and push at
+// full throttle, or a side booster (`PF`, `PR`), or neither (-1). Kept while `parts` is the very list it was read
+// from, part for part (a part keeps its object while unchanged): its type and tags were most of a walk.
+const PF = -2;
+const PR = -3;
+let ROLES = null; // { parts, role, lift }
+function roles() {
+  const last = ROLES;
+  if (last !== null && last.parts.length === parts.length) {
+    let i = 0;
+    while (i < parts.length && parts[i] === last.parts[i]) i++;
+    if (i === parts.length) {
+      last.parts = parts;
+      return last;
+    }
+  }
+  const role = [];
+  const lift = [];
+  for (const p of parts) {
+    let r = -1;
+    const lifter = p.type === 'propeller' ? 120 : p.type === 'booster' ? 400 : 0;
+    if (lifter > 0 && p.tags.length > 0 && p.tags[0].charAt(0) === 'l') {
+      const k = Number(p.tags[0].slice(1));
+      if (k >= 0 && k < strips) r = k;
+    } else if (p.type === 'booster') {
+      if (p.tags.indexOf('pf') >= 0) r = PF;
+      else if (p.tags.indexOf('pr') >= 0) r = PR;
+    }
+    role.push(r);
+    lift.push(lifter);
+  }
+  ROLES = { parts, role, lift };
+  return ROLES;
+}
+
 function measure() {
   let m = 0;
   let mx = 0;
   let my = 0;
+  const n = parts.length;
+  // Each part's middle and mass read once (`p.mid` is worked out on each read); the same numbers summed in the same
+  // order as when each walk read them again.
+  const ax = new Array(n);
+  const ay = new Array(n);
+  const am = new Array(n);
   // Each part weighed at its middle (p.mid), not its first cell: a bay or reactor is 3 cells wide, and its first cell
   // is its stern end on the left seat and its bow end on the right, so the seats flew differently (2026-11-27).
-  for (const p of parts) {
+  for (let i = 0; i < n; i++) {
+    const p = parts[i];
     const at = p.mid;
-    m += p.mass;
-    mx += p.mass * at.x;
-    my += p.mass * at.y;
+    const pm = p.mass;
+    const x = at.x;
+    const y = at.y;
+    ax[i] = x;
+    ay[i] = y;
+    am[i] = pm;
+    m += pm;
+    mx += pm * x;
+    my += pm * y;
   }
   if (!(m > 0)) return;
   const cx = mx / m;
@@ -100,40 +148,35 @@ function measure() {
   let fr = 0;
   let bow = 0;
   let stern = 0;
-  for (const p of parts) {
-    const at = p.mid;
-    const dx = at.x - cx;
-    const dy = at.y - cy;
-    inertia += p.mass * (dx * dx + dy * dy);
-    const lifter = p.type === 'propeller' ? 120 : p.type === 'booster' ? 400 : 0;
-    if (lifter > 0 && p.tags.length > 0 && p.tags[0].charAt(0) === 'l') {
-      const k = Number(p.tags[0].slice(1));
-      if (k >= 0 && k < strips) {
-        cap[k] += lifter;
-        arm[k] += lifter * dx;
-      }
-    } else if (p.type === 'booster') {
-      if (p.tags.indexOf('pf') >= 0) {
-        ff += 400;
-        stern += p.pos.x - self.pos.x;
-      } else if (p.tags.indexOf('pr') >= 0) {
-        fr += 400;
-        bow += p.pos.x - self.pos.x;
-      }
-    }
-  }
-  state.m = m;
-  state.inertia = inertia;
   // How far the hull reaches along the bow from the core, both ways (r5: a ghost sent at something under it goes out
-  // past the nearer end).
+  // past the nearer end), in the same walk: the way it faces is the one it had coming in.
   let lo = 0;
   let hi = 0;
   const d = state.dir || 1;
-  for (const p of parts) {
-    const f = (p.pos.x - self.pos.x) * d;
+  const sx = self.pos.x;
+  const { role, lift } = roles();
+  for (let i = 0; i < n; i++) {
+    const dx = ax[i] - cx;
+    const dy = ay[i] - cy;
+    inertia += am[i] * (dx * dx + dy * dy);
+    const r = role[i];
+    const rx = parts[i].pos.x - sx;
+    if (r >= 0) {
+      cap[r] += lift[i];
+      arm[r] += lift[i] * dx;
+    } else if (r === PF) {
+      ff += 400;
+      stern += rx;
+    } else if (r === PR) {
+      fr += 400;
+      bow += rx;
+    }
+    const f = rx * d;
     if (f < lo) lo = f;
     if (f > hi) hi = f;
   }
+  state.m = m;
+  state.inertia = inertia;
   state.foreMin = lo;
   state.foreMax = hi;
   for (let k = 0; k < strips; k++) if (cap[k] > 0) arm[k] /= cap[k];
