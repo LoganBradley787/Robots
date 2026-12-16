@@ -361,8 +361,16 @@ interface ScriptFeed {
    * are that controller's kept output: their values are the map's, in its order, with no lookup by name.
    */
   slots: (readonly { readonly value: number }[] | undefined)[];
-  /** Each valued part's output readers (`World.outputReaders`), its def's: a part's def never changes. */
+  /** `fillFeed`: 1 for a valued part whose `slots` are known to match its names (its `seen` is its map): read off them. */
+  ready: Uint8Array;
+  /** Each valued part, and its output readers (`World.outputReaders`), its def's: a part's def never changes. */
+  valuedParts: PartInstance[];
   readers: OutputReader[][];
+  /**
+   * Each valued part's outputs, 1 for each that its layout lists (`out`), by the def's order; undefined for a def with
+   * two outputs of one name, which `fillFeed` checks by name.
+   */
+  shown: (Uint8Array | undefined)[];
 }
 
 /** Where a robot is for sensors, whoever looks (`World.reference`). */
@@ -3320,6 +3328,8 @@ export class World {
     const ly = new Float64Array(count);
     const valued: number[] = [];
     const readers: OutputReader[][] = [];
+    const valuedParts: PartInstance[] = [];
+    const shown: (Uint8Array | undefined)[] = [];
     let k = HEADER + SELF;
     for (let i = 0; i < count; i++) {
       const fp = parts[i] as ScriptFeed['parts'][number];
@@ -3330,10 +3340,12 @@ export class World {
       k += 3 + fp.in.length + fp.out.length;
       if (fp.part.def.inputs.length > 0 || fp.part.def.outputs.length > 0) {
         valued.push(i);
+        valuedParts.push(fp.part);
         readers.push(this.outputReaders(fp.part.def));
+        shown.push(shownOutputs(fp.part.def, fp.out));
       }
     }
-    const feed: ScriptFeed = { version: robot.version, coreId, map: robot.parts, size: robot.parts.size, chunk, scope, mass, layout: handed, rows: layout, pool: containers, parts, numbers: new Float64Array(numberCount(layout)), at: places, group, lx, ly, valued: Int32Array.from(valued), vals: [], valsOf: NOT_READ, slots: [], readers };
+    const feed: ScriptFeed = { version: robot.version, coreId, map: robot.parts, size: robot.parts.size, chunk, scope, mass, layout: handed, rows: layout, pool: containers, parts, numbers: new Float64Array(numberCount(layout)), at: places, group, lx, ly, valued: Int32Array.from(valued), vals: [], valsOf: NOT_READ, slots: [], ready: new Uint8Array(valued.length), valuedParts, readers, shown };
     this.feeds.set(robot, feed);
     return feed;
   }
@@ -3410,20 +3422,39 @@ export class World {
           const slots = live !== undefined && values !== undefined ? live.inputsOf(fp.id) : undefined;
           feed.slots[v] = slots !== undefined && slots.length === values?.size ? slots : undefined;
         }
+        feed.ready.fill(0);
         feed.valsOf = chans;
       }
       const vals = feed.vals;
       const slotsOf = feed.slots;
+      const ready = feed.ready;
+      const partsOf = feed.valuedParts;
       const readersOf = feed.readers;
+      const shownOf = feed.shown;
       for (let v = 0; v < valued.length; v++) {
         const i = valued[v] as number;
-        const fp = feed.parts[i] as ScriptFeed['parts'][number];
-        const part = fp.part;
+        const part = partsOf[v] as PartInstance;
         let k = (at[i] as number) + 3;
+        const shown = shownOf[v];
+        if (ready[v] === 1 && shown !== undefined) {
+          // Its names were checked against its map's keys, which never change: the slots give the numbers the map holds,
+          // in its order. Its outputs as listed (`shown`) are what the names below check, for a def whose names differ.
+          // (No slots: it has no inputs, as its map, kept until the channels change, has none.)
+          const slots = slotsOf[v];
+          if (slots !== undefined) for (let q = 0; q < slots.length; q++) ok = put(n, k++, (slots[q] as { value: number }).value) && ok;
+          const readers = readersOf[v] as OutputReader[];
+          for (let q = 0; q < readers.length; q++) {
+            const x = (readers[q] as OutputReader)(part, pool, reads);
+            if ((x !== undefined) !== (shown[q] === 1)) return false;
+            if (x === undefined) continue;
+            ok = put(n, k++, x) && ok;
+          }
+          continue;
+        }
+        const fp = feed.parts[i] as ScriptFeed['parts'][number];
         const values = vals[v];
         const slots = slotsOf[v];
         if (slots !== undefined && fp.seen === values) {
-          // Its names were checked against this map's keys, which never change: the same numbers as the lookups below.
           for (let q = 0; q < slots.length; q++) ok = put(n, k++, (slots[q] as { value: number }).value) && ok;
         } else {
           if ((values?.size ?? 0) !== fp.in.length) return false;
@@ -3452,6 +3483,8 @@ export class World {
           ok = put(n, k++, x) && ok;
         }
         if (j !== fp.out.length) return false;
+        // Its names checked against its map (or it has none): from the next tick on, its slots are read with no look.
+        if (slots !== undefined ? fp.seen === values : values === undefined && fp.in.length === 0) ready[v] = 1;
       }
       return this.fillHead(robot, feed, ok);
     }
@@ -4228,15 +4261,17 @@ export class World {
       // Each behavior part's map of input values (`own`), looked up once while the robot's channels are the same map
       // (as in `fillFeed`): not by id for every part every pass.
       if (list.ownOf !== chans) {
-        for (const e of list.early) e.own = chans?.get(e.part.id);
-        for (const e of list.late) e.own = chans?.get(e.part.id);
+        const controller = this.controllers.get(robot.id);
+        const live = controller !== undefined && controller.keeps(chans) ? controller : undefined;
+        for (const e of list.early) readOwn(e, chans, live);
+        for (const e of list.late) readOwn(e, chans, live);
         list.ownOf = chans;
       }
       const controlled = this.controllers.has(robot.id);
       // M15: energy parts pour back this tick (a charged gun draining), by chunk, poured once the grants are settled.
       list.back = undefined;
       for (const entry of entries) {
-        const group = robot.groups[entry.part.group];
+        const group = robot.groups[entry.group];
         if (!group) continue;
         const ctx = entry.ctx;
         ctx.group = group;
@@ -4304,7 +4339,7 @@ export class World {
       const behavior = part.def.behavior === undefined ? undefined : BEHAVIORS.get(part.def.behavior);
       if (!behavior) continue;
       const chunk = sealed.has(part.id) ? NO_CHUNK : chunkIndex(robot, part.id);
-      const entry = { part, behavior, chunk, own: undefined } as BehaviorEntry;
+      const entry = { part, behavior, chunk, group: part.group, own: undefined, names: undefined, slots: undefined } as BehaviorEntry;
       entry.ctx = new PartContext(this.physics, robot, part, this.dt, entry, list, (this.partHooks ??= this.makePartHooks()));
       (behavior.early === true ? list.early : list.late).push(entry);
     }
@@ -4716,6 +4751,26 @@ function partCenter(part: PartInstance): { x: number; y: number } | undefined {
  * joints is walked one step at a time). '' when no joint carries it: it is on the robot's main body, or its joint is
  * locked or lost its base. One rule for every joint part, whatever it is.
  */
+/**
+ * A def's outputs, 1 for each listed in `out` (a feed part's, made by walking them in order): undefined unless every
+ * name differs and `out` is them in order, so an output is listed exactly when its name is the next one `out` holds.
+ */
+function shownOutputs(def: PartDef, out: readonly string[]): Uint8Array | undefined {
+  const shown = new Uint8Array(def.outputs.length);
+  const names = new Set<string>();
+  let j = 0;
+  for (let q = 0; q < def.outputs.length; q++) {
+    const name = (def.outputs[q] as { name: string }).name;
+    if (names.has(name)) return undefined;
+    names.add(name);
+    if (out[j] === name) {
+      shown[q] = 1;
+      j++;
+    }
+  }
+  return j === out.length ? shown : undefined;
+}
+
 /** Whether `names` are the keys of `map` in order (no map: no names). */
 function keysAre(names: readonly string[], map: ReadonlyMap<string, number> | undefined): boolean {
   if (map === undefined) return names.length === 0;
@@ -4858,7 +4913,14 @@ class PartContext implements BehaviorContext {
     this.sealed = entry.chunk === NO_CHUNK;
   }
   value(channel: string): number {
-    return this.entry.own?.get(channel) ?? this.part.def.inputs.find((c) => c.name === channel)?.default ?? 0;
+    const e = this.entry;
+    const names = e.names;
+    if (names !== undefined) {
+      // The keys of `own` in order, and the slots that hold their values (`readOwn`): what `own.get` would give.
+      for (let i = 0; i < names.length; i++) if (names[i] === channel) return (e.slots as readonly { readonly value: number }[])[i]?.value as number;
+      return this.part.def.inputs.find((c) => c.name === channel)?.default ?? 0;
+    }
+    return e.own?.get(channel) ?? this.part.def.inputs.find((c) => c.name === channel)?.default ?? 0;
   }
   config(key: string): number {
     return this.part.def.behaviorConfig?.[key] ?? 0;
@@ -4889,8 +4951,31 @@ interface BehaviorEntry {
   part: PartInstance;
   behavior: Behavior;
   chunk: number;
+  /** The part's body group: a part changes group only in a rebuild, which makes a new list. */
+  group: number;
   own: ReadonlyMap<string, number> | undefined;
+  /** While `own` is its controller's kept map (`readOwn`): its keys in order and the controller's slots for them. */
+  names: readonly string[] | undefined;
+  slots: readonly { readonly value: number }[] | undefined;
   ctx: BehaviorContext;
+}
+
+/**
+ * Reads a behavior part's map of input values from the robot's channels (`own`), and when they are its controller's
+ * kept output (`live`), the slots that hold the map's values, by its keys in order (`Controller.inputsOf`), so `value`
+ * finds a channel without a lookup by name.
+ */
+function readOwn(e: BehaviorEntry, chans: ReadonlyMap<string, ReadonlyMap<string, number>> | undefined, live: Controller | undefined): void {
+  const own = chans?.get(e.part.id);
+  e.own = own;
+  const slots = live !== undefined && own !== undefined ? live.inputsOf(e.part.id) : undefined;
+  if (slots !== undefined && own !== undefined && slots.length === own.size) {
+    e.names = [...own.keys()];
+    e.slots = slots;
+  } else {
+    e.names = undefined;
+    e.slots = undefined;
+  }
 }
 
 /** A robot's behavior parts by phase, for the robot as it was made (`World.behaviorList`); `back` is this pass's energy poured back, by chunk. */
