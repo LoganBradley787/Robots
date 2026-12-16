@@ -330,6 +330,20 @@ export class Controller {
     return this.output;
   }
 
+  /** Whether `map` is what `values()` hands back and keeps up to date (not a latched copy, not another controller's). */
+  keeps(map: unknown): boolean {
+    return map === this.output;
+  }
+
+  /**
+   * A part's inputs as `values()` keeps them, in the order of the keys of its map in the kept output: each one's `value`
+   * is always the number that map holds for it. Undefined for a part with no inputs here. For a reader of the kept output
+   * every tick (`World.fillFeed`) that would otherwise look each input up by name. Read only.
+   */
+  inputsOf(partId: string): readonly { readonly value: number }[] | undefined {
+    return this.slotsOf.get(partId);
+  }
+
   /** Lists a slot for the next `values` when a script's write of this tick stands on it but will not next tick. */
   private queueIfExpiring(s: Slot): void {
     if (s.written === this.stamp && s.channel.holds !== true && !s.queued) {

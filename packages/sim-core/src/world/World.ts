@@ -356,6 +356,13 @@ interface ScriptFeed {
   /** `fillFeed`: each valued part's map of input values (undefined for none), and the robot's channels they were read from. */
   vals: (ReadonlyMap<string, number> | undefined)[];
   valsOf: unknown;
+  /**
+   * `fillFeed`: each valued part's inputs as its controller keeps them (`Controller.inputsOf`), when the robot's channels
+   * are that controller's kept output: their values are the map's, in its order, with no lookup by name.
+   */
+  slots: (readonly { readonly value: number }[] | undefined)[];
+  /** Each valued part's output readers (`World.outputReaders`), its def's: a part's def never changes. */
+  readers: OutputReader[][];
 }
 
 /** Where a robot is for sensors, whoever looks (`World.reference`). */
@@ -491,7 +498,7 @@ export class World {
   private readonly scriptServices = new WeakMap<Robot, ScriptServices>();
   private readonly framers = new WeakMap<Robot, () => ScriptFrame>();
   /** `markBusy`: each busy part's map of input values, with the busy list and channels they were read for. */
-  private readonly busyVals = new WeakMap<Robot, { busy: readonly PartInstance[]; chans: unknown; vals: (ReadonlyMap<string, number> | undefined)[]; plans: BusyStep[][] }>();
+  private readonly busyVals = new WeakMap<Robot, { busy: readonly PartInstance[]; chans: unknown; vals: (ReadonlyMap<string, number> | undefined)[]; plans: BusyStep[][]; slots: ({ readonly value: number } | undefined)[][] }>();
   private pendingClearDebris = false;
   /** M16: robots to remove at the start of the next tick, by id. */
   private readonly pendingRemove = new Set<number>();
@@ -1422,20 +1429,26 @@ export class World {
       // (as in `fillFeed`): a titan's thousand boosters were two lookups by id each, every tick.
       let kept = this.busyVals.get(robot);
       if (!kept || kept.busy !== busy || kept.chans !== chans) {
-        kept = { busy, chans, vals: busy.map((p) => chans?.get(p.id)), plans: busy.map((p) => busyPlan(p.def)) };
+        const vals = busy.map((p) => chans?.get(p.id));
+        const plans = busy.map((p) => busyPlan(p.def));
+        kept = { busy, chans, vals, plans, slots: busy.map((p, b) => inputSlots(this.controllers.get(robot.id), chans, p.id, vals[b], plans[b] as BusyStep[])) };
         this.busyVals.set(robot, kept);
       }
       const vals = kept.vals;
       const plans = kept.plans;
+      const slots = kept.slots;
       let reads: OutputReads | undefined;
       for (let b = 0; b < busy.length; b++) {
         const part = busy[b] as PartInstance;
         const plan = plans[b] as BusyStep[];
+        const own = slots[b] as ({ readonly value: number } | undefined)[];
         for (let i = 0; i < plan.length; i++) {
           const step = plan[i] as BusyStep;
           let v: number;
-          if (step.input !== undefined) v = vals[b]?.get(step.name) ?? step.input.default;
-          else {
+          if (step.input !== undefined) {
+            const slot = own[i];
+            v = slot !== undefined ? slot.value : (vals[b]?.get(step.name) ?? step.input.default);
+          } else {
             reads ??= this.outputReads(robot);
             v = this.outputOf(part, step.name, () => this.lazyPool(robot, chunkIndex(robot, part.id))(), reads) ?? 0;
           }
@@ -3306,6 +3319,7 @@ export class World {
     const lx = new Float64Array(count);
     const ly = new Float64Array(count);
     const valued: number[] = [];
+    const readers: OutputReader[][] = [];
     let k = HEADER + SELF;
     for (let i = 0; i < count; i++) {
       const fp = parts[i] as ScriptFeed['parts'][number];
@@ -3314,9 +3328,12 @@ export class World {
       lx[i] = fp.part.localX;
       ly[i] = fp.part.localY;
       k += 3 + fp.in.length + fp.out.length;
-      if (fp.part.def.inputs.length > 0 || fp.part.def.outputs.length > 0) valued.push(i);
+      if (fp.part.def.inputs.length > 0 || fp.part.def.outputs.length > 0) {
+        valued.push(i);
+        readers.push(this.outputReaders(fp.part.def));
+      }
     }
-    const feed: ScriptFeed = { version: robot.version, coreId, map: robot.parts, size: robot.parts.size, chunk, scope, mass, layout: handed, rows: layout, pool: containers, parts, numbers: new Float64Array(numberCount(layout)), at: places, group, lx, ly, valued: Int32Array.from(valued), vals: [], valsOf: NOT_READ };
+    const feed: ScriptFeed = { version: robot.version, coreId, map: robot.parts, size: robot.parts.size, chunk, scope, mass, layout: handed, rows: layout, pool: containers, parts, numbers: new Float64Array(numberCount(layout)), at: places, group, lx, ly, valued: Int32Array.from(valued), vals: [], valsOf: NOT_READ, slots: [], readers };
     this.feeds.set(robot, feed);
     return feed;
   }
@@ -3382,36 +3399,51 @@ export class World {
       // latched values come as another map, and a rebuild makes a new feed. Two lookups by id per part every tick
       // were half of this loop on a titan.
       if (feed.valsOf !== chans) {
+        // While the channels are the controller's kept output, each part's inputs are read off its slots: a controller's
+        // per-part map keeps its keys, in its slots' order, and every value its slot's (`Controller.inputsOf`).
+        const controller = this.controllers.get(robot.id);
+        const live = controller !== undefined && controller.keeps(chans) ? controller : undefined;
         for (let v = 0; v < valued.length; v++) {
           const fp = feed.parts[valued[v] as number] as ScriptFeed['parts'][number];
-          feed.vals[v] = fp.part.def.inputs.length === 0 ? undefined : chans?.get(fp.id);
+          const values = fp.part.def.inputs.length === 0 ? undefined : chans?.get(fp.id);
+          feed.vals[v] = values;
+          const slots = live !== undefined && values !== undefined ? live.inputsOf(fp.id) : undefined;
+          feed.slots[v] = slots !== undefined && slots.length === values?.size ? slots : undefined;
         }
         feed.valsOf = chans;
       }
       const vals = feed.vals;
+      const slotsOf = feed.slots;
+      const readersOf = feed.readers;
       for (let v = 0; v < valued.length; v++) {
         const i = valued[v] as number;
         const fp = feed.parts[i] as ScriptFeed['parts'][number];
         const part = fp.part;
         let k = (at[i] as number) + 3;
         const values = vals[v];
-        if ((values?.size ?? 0) !== fp.in.length) return false;
-        if (values) {
-          if (fp.seen === values) {
-            const names = fp.in;
-            for (let q = 0; q < names.length; q++) ok = put(n, k++, values.get(names[q] as string) as number) && ok;
-          } else {
-            let j = 0;
-            for (const [name, x] of values) {
-              if (fp.in[j++] !== name) return false;
-              ok = put(n, k++, x) && ok;
+        const slots = slotsOf[v];
+        if (slots !== undefined && fp.seen === values) {
+          // Its names were checked against this map's keys, which never change: the same numbers as the lookups below.
+          for (let q = 0; q < slots.length; q++) ok = put(n, k++, (slots[q] as { value: number }).value) && ok;
+        } else {
+          if ((values?.size ?? 0) !== fp.in.length) return false;
+          if (values) {
+            if (fp.seen === values) {
+              const names = fp.in;
+              for (let q = 0; q < names.length; q++) ok = put(n, k++, values.get(names[q] as string) as number) && ok;
+            } else {
+              let j = 0;
+              for (const [name, x] of values) {
+                if (fp.in[j++] !== name) return false;
+                ok = put(n, k++, x) && ok;
+              }
+              fp.seen = values;
             }
-            fp.seen = values;
           }
         }
         let j = 0;
         const outputs = part.def.outputs;
-        const readers = this.outputReaders(part.def);
+        const readers = readersOf[v] as OutputReader[];
         for (let q = 0; q < outputs.length; q++) {
           const x = (readers[q] as OutputReader)(part, pool, reads);
           if ((x !== undefined) !== (fp.out[j] === (outputs[q] as { name: string }).name)) return false;
@@ -4910,6 +4942,8 @@ const chunkMaps = new WeakMap<Robot, { version: number; chunks: Robot['chunks'];
 
 /** Index of the chunk holding the part (every part is in exactly one; 0 when none holds it). */
 function chunkIndex(robot: Robot, partId: string): number {
+  // One chunk (or none): every part is in chunk 0, and a part in none reads 0 too.
+  if (robot.chunks.length <= 1) return 0;
   let m = chunkMaps.get(robot);
   if (!m || m.version !== robot.version || m.chunks !== robot.chunks) {
     const of = new Map<string, number>();
@@ -5011,6 +5045,23 @@ interface BusyStep {
 }
 
 const busyPlans = new WeakMap<PartDef, BusyStep[]>();
+
+/**
+ * For each of a busy part's steps on an input, the controller's slot that holds the value its map holds for that name
+ * (`Controller.inputsOf`), when the robot's channels are that controller's kept output; undefined where the map is to
+ * be read instead. A controller's per-part map keeps its keys in its slots' order, so a name's place among the keys is
+ * its slot.
+ */
+function inputSlots(controller: Controller | undefined, chans: unknown, id: string, map: ReadonlyMap<string, number> | undefined, plan: readonly BusyStep[]): ({ readonly value: number } | undefined)[] {
+  const out: ({ readonly value: number } | undefined)[] = [];
+  const slots = map !== undefined && controller !== undefined && controller.keeps(chans) ? controller.inputsOf(id) : undefined;
+  const names = slots !== undefined && slots.length === map?.size ? [...map.keys()] : undefined;
+  for (const step of plan) {
+    const at = step.input !== undefined && names !== undefined ? names.indexOf(step.name) : -1;
+    out.push(at >= 0 ? slots?.[at] : undefined);
+  }
+  return out;
+}
 
 /** A def's busy channels in order, each with its input looked up once per def. */
 function busyPlan(def: PartDef): BusyStep[] {

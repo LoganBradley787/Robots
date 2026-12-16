@@ -41,17 +41,22 @@ const kept = new WeakMap<Robot, PartLists>();
 export function partLists(robot: Robot): PartLists {
   const had = kept.get(robot);
   if (had && had.version === robot.version && had.parts === robot.parts && had.size === robot.parts.size) return had;
-  const sealed = sealedParts(robot);
-  const lists: PartLists = { version: robot.version, parts: robot.parts, size: robot.parts.size, all: [], sealed, arming: [], solar: [], reactors: [], fuses: [], charges: [], guns: [], lasers: [], cannons: [], grapples: [], busy: [], groups: [], shrugsOff: Infinity };
+  const lists: PartLists = { version: robot.version, parts: robot.parts, size: robot.parts.size, all: [], sealed: NO_PARTS, arming: [], solar: [], reactors: [], fuses: [], charges: [], guns: [], lasers: [], cannons: [], grapples: [], busy: [], groups: [], shrugsOff: Infinity };
   const seen = new Set<number>();
+  // One walk over the parts: what is sealed (`sealedParts`) is only known at its end, so the lists that leave sealed
+  // parts out take every candidate here and drop the sealed ones after, keeping their order.
+  let scopes: Set<string> | undefined;
+  let loose = false;
   for (const part of robot.parts.values()) {
     const def = part.def;
     part.holder = robot;
     lists.all.push(part);
+    if (part.holding === true && part.holds !== undefined) (scopes ??= new Set()).add(part.holds);
+    if (part.loose === true) loose = true;
     if (def.smoke !== undefined || def.decoy !== undefined || def.jammer !== undefined || def.arming === true) lists.arming.push(part);
-    if (def.solar !== undefined && !sealed.has(part.id)) lists.solar.push(part);
-    if (def.reactor !== undefined && !sealed.has(part.id)) lists.reactors.push(part);
-    if (def.fuse === true && !sealed.has(part.id)) lists.fuses.push(part);
+    if (def.solar !== undefined) lists.solar.push(part);
+    if (def.reactor !== undefined) lists.reactors.push(part);
+    if (def.fuse === true) lists.fuses.push(part);
     if (def.charge !== undefined) lists.charges.push(part);
     if (def.gun !== undefined) lists.guns.push(part);
     if (def.laser !== undefined) lists.lasers.push(part);
@@ -63,6 +68,13 @@ export function partLists(robot: Robot): PartLists {
       lists.groups.push(part.group);
     }
     lists.shrugsOff = Math.min(lists.shrugsOff, def.impact?.speed ?? Infinity, def.charge?.crash ?? Infinity);
+  }
+  const sealed = sealedParts(robot, scopes, loose);
+  lists.sealed = sealed;
+  if (sealed.size > 0) {
+    lists.solar = lists.solar.filter((p) => !sealed.has(p.id));
+    lists.reactors = lists.reactors.filter((p) => !sealed.has(p.id));
+    lists.fuses = lists.fuses.filter((p) => !sealed.has(p.id));
   }
   kept.set(robot, lists);
   return lists;
@@ -76,13 +88,8 @@ const NO_PARTS: ReadonlySet<string> = new Set();
  * with its bay): there is nothing left to seal it from. A loose part (a copy whose bay was sold holding it) is sealed
  * for good, bay or no bay.
  */
-function sealedParts(robot: Robot): ReadonlySet<string> {
-  let scopes: Set<string> | undefined;
-  let loose = false;
-  for (const part of robot.parts.values()) {
-    if (part.holding === true && part.holds !== undefined) (scopes ??= new Set()).add(part.holds);
-    if (part.loose === true) loose = true;
-  }
+function sealedParts(robot: Robot, scopes: Set<string> | undefined, loose: boolean): ReadonlySet<string> {
+  // `scopes`: what its holding bays hold; `loose`: whether any part is loose (both found by `partLists`' walk).
   if (!scopes && !loose) return NO_PARTS;
   if (scopes) {
     const running = robot.primaryCoreId === undefined ? undefined : robot.parts.get(robot.primaryCoreId)?.tags[0];
