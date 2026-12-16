@@ -65,15 +65,10 @@ export function mergeCells(cells: readonly MergeCell[], half: number): CellRect[
     return true;
   };
 
-  // Lowest row first, left to right.
-  const order = new Int32Array(n);
-  for (let i = 0; i < n; i++) order[i] = i;
-  order.sort((p, q) => spot((cells[p] as MergeCell).x, (cells[p] as MergeCell).y) - spot((cells[q] as MergeCell).x, (cells[q] as MergeCell).y));
-
   const rects: CellRect[] = [];
-  for (let k = 0; k < n; k++) {
-    const first = order[k] as number;
-    if (taken[first] === 1) continue;
+  /** Takes the rectangle whose lowest, leftmost cell is `first`, if that cell is still free. */
+  const take = (first: number): void => {
+    if (taken[first] === 1) return;
     const { x, y } = cells[first] as MergeCell;
     let w = 1;
     while (free(x + w, y) >= 0) w++;
@@ -86,7 +81,7 @@ export function mergeCells(cells: readonly MergeCell[], half: number): CellRect[
     let turning = 0;
     for (let cx = x; cx < x + w; cx++) {
       for (let cy = y; cy < y + h; cy++) {
-        const i = free(cx, cy);
+        const i = table ? (table[(cy - minY) * cols + (cx - minX)] as number) : free(cx, cy);
         const c = cells[i] as MergeCell;
         taken[i] = 1;
         owners.push(c.owner);
@@ -100,6 +95,19 @@ export function mergeCells(cells: readonly MergeCell[], half: number): CellRect[
     const comX = mass > 0 ? sx / mass : x + (w - 1) / 2;
     const comY = mass > 0 ? sy / mass : y + (h - 1) / 2;
     rects.push({ x, y, w, h, owners, mass, comX, comY, inertia: turning - mass * (comX * comX + comY * comY) });
+  };
+
+  // Lowest row first, left to right. The table is laid out in that order already: a spot's number is its place in it.
+  if (table) {
+    for (let s = 0; s < table.length; s++) {
+      const first = table[s] as number;
+      if (first >= 0) take(first);
+    }
+  } else {
+    const order = new Int32Array(n);
+    for (let i = 0; i < n; i++) order[i] = i;
+    order.sort((p, q) => spot((cells[p] as MergeCell).x, (cells[p] as MergeCell).y) - spot((cells[q] as MergeCell).x, (cells[q] as MergeCell).y));
+    for (let k = 0; k < n; k++) take(order[k] as number);
   }
   return rects;
 }

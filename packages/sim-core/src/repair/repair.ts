@@ -104,6 +104,53 @@ function placedInScope(placedParts: readonly PlacedPart[], scope: string): reado
   return list;
 }
 
+/**
+ * Where each id is in a layout (its first place), kept per layout: `build(id)`, a landing and `make()` look ids up, and
+ * a titan's layout holds thousands (tens of thousands with its bays' copies). A layout one longer than one already
+ * looked at (a made part landing) shares that one's `base` and adds to a small `extra`. Derived, never hashed.
+ */
+interface PlacedIndex {
+  base: Map<string, number>;
+  extra: Map<string, number> | undefined;
+  /** Whether an id is in the layout more than once. */
+  dupes: boolean;
+}
+const placedIndexes = new WeakMap<readonly PlacedPart[], PlacedIndex>();
+
+function placedIndexOf(placedParts: readonly PlacedPart[]): PlacedIndex {
+  let had = placedIndexes.get(placedParts);
+  if (!had) {
+    const base = new Map<string, number>();
+    let dupes = false;
+    for (let i = 0; i < placedParts.length; i++) {
+      const id = (placedParts[i] as PlacedPart).id;
+      if (base.has(id)) dupes = true;
+      else base.set(id, i);
+    }
+    had = { base, extra: undefined, dupes };
+    placedIndexes.set(placedParts, had);
+  }
+  return had;
+}
+
+/** The first place of `id` in a layout, as `findIndex` finds it, or undefined. */
+function placedAt(placedParts: readonly PlacedPart[], id: string): number | undefined {
+  const ix = placedIndexOf(placedParts);
+  return ix.extra?.get(id) ?? ix.base.get(id);
+}
+
+/** Most ids a layout's index holds past its `base` before the next one is made whole again. */
+const EXTRA_MOST = 256;
+
+/** `grown` is `placedParts` with `placed` (an id it does not hold) added last: its index is that one's and one more. */
+function grewIndex(placedParts: readonly PlacedPart[], grown: readonly PlacedPart[], placed: PlacedPart): void {
+  const ix = placedIndexes.get(placedParts);
+  if (!ix || (ix.extra?.size ?? 0) >= EXTRA_MOST) return;
+  const extra = new Map(ix.extra ?? []);
+  extra.set(placed.id, placedParts.length);
+  placedIndexes.set(grown, { base: ix.base, extra, dupes: ix.dupes });
+}
+
 /** A cell's number, for looking its neighbors up. */
 const cellKey = (x: number, y: number): number => x * 65536 + y;
 
@@ -172,6 +219,8 @@ interface PlacedKept {
   rot: number;
   size: PlacedPart['size'];
   cells: { x: number; y: number; faces: readonly Face[] }[];
+  /** Each cell's number (`cellKey`), in the order of `cells`. */
+  keys: number[];
   costs?: { juice: number; create: number; heal: number; seconds: number };
 }
 const placedKept = new WeakMap<PlacedPart, PlacedKept>();
@@ -181,7 +230,7 @@ function keptPlaced(registry: PartRegistry, placed: PlacedPart): PlacedKept {
   if (had && had.registry === registry && had.part === placed.part && had.x === placed.x && had.y === placed.y && had.rot === placed.rot && had.size === placed.size) return had;
   const def = registry.get(placed.part);
   const cells = cellsOf({ id: placed.id, def, x: placed.x, y: placed.y, rot: placed.rot, footprint: footprintOf(def, placed.size) });
-  const kept: PlacedKept = { registry, part: placed.part, x: placed.x, y: placed.y, rot: placed.rot, size: placed.size, cells };
+  const kept: PlacedKept = { registry, part: placed.part, x: placed.x, y: placed.y, rot: placed.rot, size: placed.size, cells, keys: cells.map((c) => cellKey(c.x, c.y)) };
   placedKept.set(placed, kept);
   return kept;
 }
@@ -240,16 +289,27 @@ function reachedHome(registry: PartRegistry, robot: Robot, placed: PlacedPart, w
  */
 function claimed(host: RepairHost, robot: Robot, placed: PlacedPart, self?: RepairJob): string | undefined {
   const live = cellsOfRobot(robot);
-  const cells = placedCells(host.registry, placed);
-  for (const c of cells) {
-    const there = live.get(cellKey(c.x, c.y));
-    if (there) return `cell ${c.x},${c.y} is taken by ${there.part.id}`;
+  const mine = keptPlaced(host.registry, placed);
+  const cells = mine.cells;
+  for (let a = 0; a < cells.length; a++) {
+    const there = live.get(mine.keys[a] as number);
+    if (there) {
+      const c = cells[a] as { x: number; y: number };
+      return `cell ${c.x},${c.y} is taken by ${there.part.id}`;
+    }
   }
   for (const job of robot.repair?.jobs ?? []) {
     if (job === self || job.placed === undefined) continue;
-    const held = new Set(placedCells(host.registry, job.placed).map((c) => cellKey(c.x, c.y)));
-    const c = cells.find((cell) => held.has(cellKey(cell.x, cell.y)));
-    if (c) return `cell ${c.x},${c.y} is being made (${job.part})`;
+    // A part's cells are a handful: looked for one by one, not put in a set for every job on every look.
+    const held = keptPlaced(host.registry, job.placed).keys;
+    for (let a = 0; a < cells.length; a++) {
+      const key = mine.keys[a] as number;
+      for (let b = 0; b < held.length; b++) {
+        if (held[b] !== key) continue;
+        const c = cells[a] as { x: number; y: number };
+        return `cell ${c.x},${c.y} is being made (${job.part})`;
+      }
+    }
   }
   return undefined;
 }
@@ -330,18 +390,18 @@ function scrap(host: RepairHost, robot: Robot, id: string): Order {
 }
 
 function build(host: RepairHost, robot: Robot, id: string): Order {
-  const index = robot.blueprint.parts.findIndex((p) => p.id === id);
+  const index = placedAt(robot.blueprint.parts, id) ?? -1;
   const placed = robot.blueprint.parts[index];
   if (!placed || !mayMake(robot, placed, index)) return { ok: false, why: 'not a lost part' };
   const why = busy(robot, id);
   if (why !== undefined) return { ok: false, why };
-  const def = host.registry.get(placed.part);
-  const cost = createCost(worth(def, footprintOf(def, placed.size)));
+  const costs = placedCosts(host.registry, placed);
+  const cost = costs.create;
   if ((robot.repair?.tank ?? 0) < cost) return { ok: false, why: 'tank short' };
   const home = fit(host, robot, placed);
   if (typeof home === 'string') return { ok: false, why: home };
   (robot.repair as RepairState).tank -= cost;
-  const seconds = jobSeconds(def, footprintOf(def, placed.size));
+  const seconds = costs.seconds;
   const ticks = ticksFor(seconds, host.dt);
   startJob(robot, { kind: 'build', part: id, placed, home: home.id, left: ticks, ticks, paid: cost, to: 0, rate: 0 });
   return { ok: true, seconds, cost };
@@ -404,10 +464,11 @@ function readSpec(host: RepairHost, robot: Robot, raw: unknown): Omit<PlacedPart
 
 /** The first free made-part id: `n1`, `n2`, ... past any the layout or a job already holds. */
 function nextId(robot: Robot, r: RepairState): string {
-  const used = new Set(robot.blueprint.parts.map((p) => p.id));
+  const placedParts = robot.blueprint.parts;
+  const used = new Set<string>();
   for (const j of r.jobs) used.add(j.part);
   let n = r.next ?? 1;
-  while (used.has(`n${n}`)) n++;
+  while (used.has(`n${n}`) || placedAt(placedParts, `n${n}`) !== undefined) n++;
   r.next = n + 1;
   return `n${n}`;
 }
@@ -580,27 +641,30 @@ function finishBuild(host: RepairHost, robot: Robot, job: RepairJob, placed: Pla
   part.localX = home.localX + placed.x - home.x;
   part.localY = home.localY + placed.y - home.y;
   // A made part joins the remembered layout, last, when it lands: a job stopped before then leaves no trace.
-  if (!robot.blueprint.parts.some((p) => p.id === placed.id)) {
-    robot.blueprint = { ...robot.blueprint, parts: [...robot.blueprint.parts, placed] };
+  const placedParts = robot.blueprint.parts;
+  if (placedAt(placedParts, placed.id) === undefined) {
+    const grown = [...placedParts, placed];
+    grewIndex(placedParts, grown, placed);
+    robot.blueprint = { ...robot.blueprint, parts: grown };
     ((robot.repair as RepairState).made ??= new Set()).add(placed.id);
   }
-  // `Robot.parts` stays in blueprint order: the part goes back in its place, not last.
-  const parts: Robot['parts'] = new Map();
-  for (const p of robot.blueprint.parts) {
-    const live = p.id === placed.id ? part : robot.parts.get(p.id);
-    if (live) parts.set(p.id, live);
-  }
-  // The robot's cell map, if it was up to date, takes the new part's cells rather than being made again: no live part
-  // holds them (`claimed` said so), so it is the map a fresh one would be.
+  // The robot's cell map and attach graph, if they were up to date, take the new part rather than being made again: no
+  // live part holds its cells (`claimed` said so), so they are what fresh ones would be.
   const cells = liveCells.get(robot);
   const fresh = cells !== undefined && cells.version === robot.version && cells.parts === robot.parts && cells.size === robot.parts.size;
-  robot.parts = parts;
+  const graph = attachGraphs.get(robot);
+  const graphFresh = graph !== undefined && graph.version === robot.version && graph.parts === robot.parts && graph.size === robot.parts.size && graph.core === robot.primaryCoreId;
+  // `Robot.parts` stays in blueprint order: the part goes in last here, and back in its place once the robot's jobs of
+  // the tick are done (`settle`), so several landing in one tick put the parts in order once.
+  const parts = addPart(robot, part);
   if (fresh) {
     const k = keptCellsOf(part);
     for (let i = 0; i < k.keys.length; i++) cells.at.set(k.keys[i] as number, k.entries[i] as { part: PartInstance; faces: readonly Face[] });
     cells.parts = parts;
     cells.size = parts.size;
   }
+  if (graphFresh) growGraph(robot, graph, part);
+  else if (graph !== undefined) attachGraphs.delete(robot);
   host.grew(robot);
   const pose = host.pose(robot, part);
   host.events.push({ tick: host.tick, robot: robot.id, kind: 'partRebuilt', part: part.id, partType: def.id, x: pose.x, y: pose.y, cost: job.paid });
@@ -664,7 +728,7 @@ function runJob(host: RepairHost, robot: Robot, r: RepairState, job: RepairJob):
     r.tank += gave;
     const pose = host.pose(robot, part);
     if (part.holding === true) loosen(host, robot, part);
-    robot.parts.delete(part.id);
+    dropPart(robot, part.id);
     host.shrank(robot);
     host.events.push({ tick: host.tick, robot: robot.id, kind: 'partScrapped', part: part.id, partType: part.def.id, x: pose.x, y: pose.y, gave });
     return true;
@@ -695,7 +759,112 @@ export function runRepairs(host: RepairHost): void {
       continue;
     }
     if (r.jobs.length > 0) r.jobs = r.jobs.filter((job) => !runJob(host, robot, r, job));
+    settle(robot);
   }
+}
+
+/**
+ * A robot's parts map while its jobs of a tick run: the map parts landed in, last, since it was made (only ever added
+ * to, so a map and its size always name one set of parts, as every cache of parts takes them), and whether the parts
+ * are out of blueprint order. Derived, never hashed; gone once the robot's jobs are done (`settle`).
+ */
+interface Landing {
+  grown: Robot['parts'] | undefined;
+  unordered: boolean;
+}
+const landings = new WeakMap<Robot, Landing>();
+
+/** Puts a part that just landed on the robot, last: in a map of its own the first time (`Landing`). Answers the map. */
+function addPart(robot: Robot, part: PartInstance): Robot['parts'] {
+  let l = landings.get(robot);
+  if (!l) {
+    l = { grown: undefined, unordered: false };
+    landings.set(robot, l);
+  }
+  if (robot.parts !== l.grown) {
+    robot.parts = new Map(robot.parts);
+    l.grown = robot.parts;
+  }
+  robot.parts.set(part.id, part);
+  l.unordered = true;
+  return robot.parts;
+}
+
+/** Takes a part off the robot. A map parts landed in is copied first: it is only ever added to (`Landing`). */
+function dropPart(robot: Robot, id: string): void {
+  if (robot.parts === landings.get(robot)?.grown) robot.parts = new Map(robot.parts);
+  robot.parts.delete(id);
+}
+
+/**
+ * Puts the robot's parts back in blueprint order once parts landed out of it (`addPart`): what making the map from the
+ * layout gives (old code did that on every landing), in one pass. The cell map and attach graph, if they were up to date,
+ * stay so: they are the same parts.
+ */
+function settle(robot: Robot): void {
+  const l = landings.get(robot);
+  if (!l) return;
+  if (!l.unordered) {
+    landings.delete(robot);
+    return;
+  }
+  landings.delete(robot);
+  const old = robot.parts;
+  const ordered = inBlueprintOrder(robot);
+  if (ordered === old) return;
+  robot.parts = ordered;
+  const cells = liveCells.get(robot);
+  if (cells !== undefined && cells.version === robot.version && cells.parts === old && cells.size === old.size) {
+    cells.parts = ordered;
+    cells.size = ordered.size;
+  }
+  const graph = attachGraphs.get(robot);
+  if (graph !== undefined && graph.version === robot.version && graph.parts === old && graph.size === old.size) {
+    graph.parts = ordered;
+    graph.size = ordered.size;
+  }
+}
+
+/**
+ * The robot's parts in blueprint order (each at its id's first place in the layout), as a map: the one it has when they
+ * are in order already, else a new one. A part not in the layout is left out, as walking the layout leaves it out.
+ */
+function inBlueprintOrder(robot: Robot): Robot['parts'] {
+  const placedParts = robot.blueprint.parts;
+  const list = [...robot.parts.values()];
+  const at: number[] = [];
+  let firstDown = -1;
+  for (let k = 0; k < list.length; k++) {
+    const i = placedAt(placedParts, (list[k] as PartInstance).id);
+    if (i === undefined) return byWalkingLayout(robot);
+    if (firstDown < 0 && k > 0 && i < (at[k - 1] as number)) firstDown = k;
+    at.push(i);
+  }
+  if (firstDown < 0) return robot.parts;
+  // Before `firstDown` the parts are in order; the rest (the ones that landed, mostly) are sorted, then the two merged.
+  const rest: number[] = [];
+  for (let k = firstDown; k < list.length; k++) rest.push(k);
+  rest.sort((a, b) => (at[a] as number) - (at[b] as number));
+  const parts: Robot['parts'] = new Map();
+  let a = 0;
+  let b = 0;
+  while (a < firstDown || b < rest.length) {
+    const takeA = b >= rest.length || (a < firstDown && (at[a] as number) < (at[rest[b] as number] as number));
+    const k = takeA ? a++ : (rest[b++] as number);
+    const p = list[k] as PartInstance;
+    parts.set(p.id, p);
+  }
+  return parts;
+}
+
+/** The robot's parts in blueprint order by walking its whole layout. */
+function byWalkingLayout(robot: Robot): Robot['parts'] {
+  const parts: Robot['parts'] = new Map();
+  for (const p of robot.blueprint.parts) {
+    const live = robot.parts.get(p.id);
+    if (live) parts.set(p.id, live);
+  }
+  return parts;
 }
 
 /**
@@ -757,6 +926,10 @@ interface AttachGraph {
   index: Map<string, number>;
   root: number;
   next: number[][];
+  /** The scopes whose parts are sealed in a bay, as `sealedParts` reads them, or undefined for none. */
+  scopes: ReadonlySet<string> | undefined;
+  /** Whether `next` came from the cell map (`touchingOf`), which a landing part can be added to. */
+  byCells: boolean;
 }
 const attachGraphs = new WeakMap<Robot, AttachGraph>();
 
@@ -769,23 +942,141 @@ const attachGraphs = new WeakMap<Robot, AttachGraph>();
 function attachGraph(robot: Robot): AttachGraph {
   const had = attachGraphs.get(robot);
   if (had && had.version === robot.version && had.parts === robot.parts && had.size === robot.parts.size && had.core === robot.primaryCoreId) return had;
+  // Without a live core the root is the first live part in blueprint order: the parts must be in order first.
+  settle(robot);
   const sealed = partLists(robot).sealed;
   const live = [...robot.parts.values()].filter((p) => !sealed.has(p.id));
   const index = new Map(live.map((p, i) => [p.id, i]));
   const root = index.get(robot.primaryCoreId ?? '') ?? 0;
-  const next: number[][] = live.map(() => []);
-  if (live.length > 0) {
-    const a = assembleParts(live, live[root]?.id);
-    for (let i = 0; i < a.pairs.length; i += 2) {
-      const x = a.pairs[i] as number;
-      const y = a.pairs[i + 1] as number;
-      (next[x] as number[]).push(y);
-      (next[y] as number[]).push(x);
-    }
-  }
-  const graph: AttachGraph = { version: robot.version, parts: robot.parts, size: robot.parts.size, core: robot.primaryCoreId, live, index, root, next };
+  const touching = live.length > 0 ? touchingOf(robot, live, index) : [];
+  const next = touching ?? assembledOf(live, root);
+  const graph: AttachGraph = { version: robot.version, parts: robot.parts, size: robot.parts.size, core: robot.primaryCoreId, live, index, root, next, scopes: heldScopes(robot), byCells: touching !== undefined };
   attachGraphs.set(robot, graph);
   return graph;
+}
+
+/** The scopes a robot's bays hold sealed, as `sealedParts` (`world/partLists.ts`) reads them, or undefined for none. */
+function heldScopes(robot: Robot): Set<string> | undefined {
+  let scopes: Set<string> | undefined;
+  for (const part of robot.parts.values()) if (part.holding === true && part.holds !== undefined) (scopes ??= new Set()).add(part.holds);
+  if (scopes) {
+    const running = robot.primaryCoreId === undefined ? undefined : robot.parts.get(robot.primaryCoreId)?.tags[0];
+    if (running !== undefined) scopes.delete(running);
+  }
+  return scopes;
+}
+
+/** Furthest a part may be from the origin, in cells, for its cells' numbers (`cellKey`) to be told apart. */
+const KEY_REACH = 16384;
+
+/**
+ * Which of `live` attach to which, from the robot's cell map: the pairs `assembleParts` finds (two faces that meet), in
+ * another order, which nothing reading the graph goes by. Undefined when the map cannot say: two parts in one cell (a
+ * copy in a bay over another part, say), or a part too far out for its cells' numbers.
+ */
+function touchingOf(robot: Robot, live: readonly PartInstance[], index: ReadonlyMap<string, number>): number[][] | undefined {
+  const at = cellsOfRobot(robot);
+  let count = 0;
+  for (const part of robot.parts.values()) {
+    if (!(Math.abs(part.x) < KEY_REACH && Math.abs(part.y) < KEY_REACH)) return undefined;
+    count += keptCellsOf(part).keys.length;
+  }
+  if (count !== at.size) return undefined;
+  const next: number[][] = live.map(() => []);
+  for (let i = 0; i < live.length; i++) {
+    const part = live[i] as PartInstance;
+    const k = keptCellsOf(part);
+    const mine = next[i] as number[];
+    for (let c = 0; c < k.keys.length; c++) {
+      const key = k.keys[c] as number;
+      for (const f of (k.entries[c] as { faces: readonly Face[] }).faces) {
+        const d = faceDir(f);
+        const there = at.get(key + d.x * 65536 + d.y);
+        if (there === undefined || there.part === part) continue;
+        // Each pair once, from its first part's side: the rule is the same from both.
+        const j = index.get(there.part.id);
+        if (j === undefined || j < i || !there.faces.includes(opposite(f)) || mine.includes(j)) continue;
+        mine.push(j);
+        (next[j] as number[]).push(i);
+      }
+    }
+  }
+  return next;
+}
+
+/** Which of `live` attach to which, by assembling them. */
+function assembledOf(live: readonly PartInstance[], root: number): number[][] {
+  const next: number[][] = live.map(() => []);
+  const a = assembleParts(live, live[root]?.id);
+  for (let i = 0; i < a.pairs.length; i += 2) {
+    const x = a.pairs[i] as number;
+    const y = a.pairs[i + 1] as number;
+    (next[x] as number[]).push(y);
+    (next[y] as number[]).push(x);
+  }
+  return next;
+}
+
+/**
+ * A part just landed on the robot (`finishBuild`), whose attach graph was up to date: the graph takes it, as one more
+ * part at the end, with the pairs it makes, and so does the welder's reach kept for it. Order inside the graph is
+ * nothing anyone reads (only which parts, and the root), so it is the graph a fresh one would be. Dropped instead when
+ * the part changes more than that: sealed in a bay, the core, or no live core to root it.
+ */
+function growGraph(robot: Robot, graph: AttachGraph, part: PartInstance): void {
+  const core = robot.primaryCoreId;
+  if (!graph.byCells || core === undefined || graph.index.get(core) !== graph.root || part.id === core || part.loose === true || (part.holding === true && part.holds !== undefined) || graph.scopes?.has(part.tags[0] ?? '') === true) {
+    attachGraphs.delete(robot);
+    return;
+  }
+  const at = cellsOfRobot(robot);
+  const n = graph.live.length;
+  const k = keptCellsOf(part);
+  if (!(Math.abs(part.x) < KEY_REACH && Math.abs(part.y) < KEY_REACH) || at.get(k.keys[0] as number)?.part !== part) {
+    attachGraphs.delete(robot);
+    return;
+  }
+  const mine: number[] = [];
+  graph.live.push(part);
+  graph.index.set(part.id, n);
+  graph.next.push(mine);
+  for (let c = 0; c < k.keys.length; c++) {
+    const key = k.keys[c] as number;
+    for (const f of (k.entries[c] as { faces: readonly Face[] }).faces) {
+      const d = faceDir(f);
+      const there = at.get(key + d.x * 65536 + d.y);
+      if (there === undefined || there.part === part) continue;
+      const j = graph.index.get(there.part.id);
+      if (j === undefined || !there.faces.includes(opposite(f)) || mine.includes(j)) continue;
+      mine.push(j);
+      (graph.next[j] as number[]).push(n);
+    }
+  }
+  graph.parts = robot.parts;
+  graph.size = robot.parts.size;
+  const kept = reachKept.get(graph);
+  if (kept === undefined) return;
+  // The welder's reach with the part: it is reached from a reached part no sale is on, and so is all it leads to.
+  if (robot.repair?.jobs.some((j) => j.kind === 'scrap' && j.part === part.id) === true) {
+    reachKept.delete(graph);
+    return;
+  }
+  const reached = new Uint8Array(n + 1);
+  reached.set(kept.w.reached);
+  const selling = new Uint8Array(n + 1);
+  selling.set(kept.w.selling);
+  if (mine.some((j) => reached[j] === 1 && selling[j] === 0)) {
+    reached[n] = 1;
+    const queue = [n];
+    for (let q = 0; q < queue.length; q++) {
+      for (const j of graph.next[queue[q] as number] as number[]) {
+        if (reached[j] === 1) continue;
+        reached[j] = 1;
+        if (selling[j] === 0) queue.push(j);
+      }
+    }
+  }
+  reachKept.set(graph, { key: kept.key, w: { graph, reached, selling } });
 }
 
 /** What the welder reaches: see `welderReach`. */
@@ -862,44 +1153,162 @@ function spareParts(robot: Robot, arg: unknown): string[] | string {
   // What holds to the root now: a part already cut off does not count against a sale. A part being scrapped leads
   // nowhere (else two sales a look apart, each fine alone, cut it in two together: Anvil-rw lost 4 reactors so), but
   // it must stay reached until it is done: a sale that would strand it is the welder's to refuse (`welderReach`).
-  const gone = new Uint8Array(live.length);
   const selling = new Uint8Array(live.length);
   for (const job of robot.repair?.jobs ?? []) {
     const i = job.kind === 'scrap' ? index.get(job.part) : undefined;
-    if (i !== undefined && i !== root) gone[i] = selling[i] = 1;
+    if (i !== undefined && i !== root) selling[i] = 1;
   }
-  const reach = (): number => {
-    const seen = new Uint8Array(live.length);
-    const queue = [root];
-    seen[root] = 1;
-    let ends = 0;
-    for (let k = 0; k < queue.length; k++) {
-      for (const j of next[queue[k] as number] as number[]) {
-        if (seen[j]) continue;
-        if (gone[j]) {
-          if (selling[j]) {
-            seen[j] = 1;
-            ends++;
+  const candidates = (arg as string[]).map((id) => index.get(id) ?? -1);
+  return spareIndices(next, root, selling, candidates).map((k) => (arg as string[])[k] as string);
+}
+
+/** Scratch for `spareIndices`, grown as needed and reused: no candidate allocates. Derived, never hashed. */
+let spareMark = new Int32Array(0);
+let spareWho = new Int32Array(0);
+let spareAfter = new Int32Array(0);
+let spareStamp = 0;
+
+/**
+ * `spare()` on a graph by index: of `candidates` (graph indices, -1 for none), in order, the positions of those taken.
+ * `selling[i]` marks parts being sold (the root never counts as one). A candidate is taken if, with it and every one
+ * taken before it gone, a walk from the root counting what it reaches (the parts not gone it passes, and the parts
+ * being sold it stops at) finds one less: every other part still holds to the root, and every part being sold that
+ * touched them still does.
+ *
+ * Worked out without that walk for each candidate (it was one per candidate, up to 200 a call over a titan's 3000
+ * parts): one walk for what holds now, then per candidate only its neighbors, and searches from its held neighbors all
+ * at once that stop as soon as they have all met (taken) or one has run dry short of the others (not). A held part's
+ * neighbors not gone are held too, so the searches never leave what holds.
+ */
+export function spareIndices(next: readonly (readonly number[])[], root: number, selling: Uint8Array, candidates: readonly number[]): number[] {
+  const n = next.length;
+  const out: number[] = [];
+  if (n === 0) return out;
+  // gone: being sold or taken. held: reached by the walk from the root through parts not gone.
+  const gone = new Uint8Array(n);
+  const sold = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (selling[i] === 1 && i !== root) gone[i] = sold[i] = 1;
+  const held = new Uint8Array(n);
+  const walk = new Int32Array(n);
+  let tail = 0;
+  held[root] = 1;
+  walk[tail++] = root;
+  for (let q = 0; q < tail; q++) {
+    for (const j of next[walk[q] as number] as readonly number[]) {
+      if (held[j] === 1 || gone[j] === 1) continue;
+      held[j] = 1;
+      walk[tail++] = j;
+    }
+  }
+  if (spareMark.length < n) {
+    spareMark = new Int32Array(n);
+    spareWho = new Int32Array(n);
+    spareAfter = new Int32Array(n);
+    spareStamp = 0;
+  }
+  const mark = spareMark;
+  const who = spareWho;
+  const after = spareAfter;
+  /** Per search (one per held neighbor): its queue's first and last part (chained through `after`), and the search it merged into. */
+  const first: number[] = [];
+  const last: number[] = [];
+  const up: number[] = [];
+  const top = (a: number): number => {
+    let r = a;
+    while (up[r] !== r) r = up[r] as number;
+    while (up[a] !== r) {
+      const b = up[a] as number;
+      up[a] = r;
+      a = b;
+    }
+    return r;
+  };
+  /** Whether the held neighbors `from` of `without` reach each other without it. */
+  const meet = (without: number, from: readonly number[]): boolean => {
+    if (++spareStamp >= 0x7fffffff) {
+      mark.fill(0);
+      spareStamp = 1;
+    }
+    const now = spareStamp;
+    first.length = 0;
+    last.length = 0;
+    up.length = 0;
+    for (const s of from) {
+      if (mark[s] === now) continue;
+      mark[s] = now;
+      who[s] = first.length;
+      after[s] = -1;
+      up.push(first.length);
+      first.push(s);
+      last.push(s);
+    }
+    const searches = first.length;
+    let apart = searches;
+    while (apart > 1) {
+      for (let a = 0; a < searches; a++) {
+        const v = first[a] as number;
+        if (v < 0) continue;
+        first[a] = after[v] as number;
+        if ((first[a] as number) < 0) last[a] = -1;
+        const mine = top(a);
+        for (const w of next[v] as readonly number[]) {
+          if (w === without || gone[w] === 1) continue;
+          if (mark[w] !== now) {
+            mark[w] = now;
+            who[w] = a;
+            after[w] = -1;
+            if ((last[a] as number) < 0) first[a] = w;
+            else after[last[a] as number] = w;
+            last[a] = w;
+            continue;
           }
-          continue;
+          const theirs = top(who[w] as number);
+          if (theirs === mine) continue;
+          up[theirs] = mine;
+          if (--apart === 1) return true;
         }
-        seen[j] = 1;
-        queue.push(j);
+      }
+      // A search run dry, and every search merged into it too, has found all it reaches: the rest are not there.
+      for (let a = 0; a < searches; a++) {
+        if (top(a) !== a) continue;
+        let going = false;
+        for (let b = 0; b < searches && !going; b++) if ((first[b] as number) >= 0 && top(b) === a) going = true;
+        if (!going) return false;
       }
     }
-    return queue.length + ends;
+    return true;
   };
-  let held = reach();
-  const out: string[] = [];
-  for (const id of arg as string[]) {
-    const i = index.get(id);
-    if (i === undefined || i === root || gone[i]) continue;
+  const near: number[] = [];
+  for (let k = 0; k < candidates.length; k++) {
+    const i = candidates[k] as number;
+    if (i < 0 || i === root || gone[i] === 1) continue;
+    // Not held: losing it changes nothing the walk counts, which must find one less.
+    if (held[i] === 0) continue;
+    // A part being sold it touches must still touch a held part other than it, else the walk stops at it no more.
+    let ok = true;
+    near.length = 0;
+    for (const s of next[i] as readonly number[]) {
+      if (gone[s] === 0) {
+        near.push(s);
+        continue;
+      }
+      if (sold[s] === 0) continue;
+      ok = false;
+      for (const w of next[s] as readonly number[]) {
+        if (w !== i && gone[w] === 0 && held[w] === 1) {
+          ok = true;
+          break;
+        }
+      }
+      if (!ok) break;
+    }
+    if (!ok) continue;
+    // Its held neighbors must reach each other without it: then every held part still reaches the root (one did
+    // through it), and none is left behind.
+    if (near.length > 1 && !meet(i, near)) continue;
     gone[i] = 1;
-    const now = reach();
-    if (now === held - 1) {
-      out.push(id);
-      held = now;
-    } else gone[i] = 0;
+    held[i] = 0;
+    out.push(k);
   }
   return out;
 }
@@ -910,22 +1319,50 @@ function lostParts(host: RepairHost, robot: Robot, opts: unknown): LostPart[] | 
   if (typeof o !== 'object' || Object.keys(o).some((k) => k !== 'of' && k !== 'touching')) return "lost(): the options are 'of' and 'touching'";
   const of = o.of === undefined ? undefined : new Set(Array.isArray(o.of) ? (o.of as unknown[]) : [o.of]);
   const out: LostPart[] = [];
+  if (of !== undefined && of.size === 0) return out;
   const placedParts = robot.blueprint.parts;
   // A piece that broke off may only make what was placed as its own scope (`mayMake`): only those are walked (a gunship
-  // of 25 parts walked its titan's 971 every look).
+  // of 25 parts walked its titan's 971 every look). The robot itself may only make what it was spawned with (before its
+  // first bay copy) and what it made: not the tens of thousands of copies its bays made since.
   const only = robot.brokeFrom !== undefined ? (robot.scope !== undefined ? placedInScope(placedParts, robot.scope) : NONE_PLACED) : undefined;
-  const count = only ? only.length : placedParts.length;
-  for (let k = 0; k < count; k++) {
-    const index = only ? (only[k] as number) : k;
+  const own = only === undefined ? ownPlaced(robot) : undefined;
+  const look = (index: number): void => {
     const placed = placedParts[index] as PlacedPart;
-    if (!mayMake(robot, placed, index)) continue;
-    if (of && !of.has(placed.id) && !of.has(placed.part) && !placed.tags.some((t) => of.has(t))) continue;
+    if (!mayMake(robot, placed, index)) return;
+    if (of && !of.has(placed.id) && !of.has(placed.part) && !placed.tags.some((t) => of.has(t))) return;
     const touching = homeOf(host.registry, robot, placed) !== undefined;
-    if (o.touching === true && !touching) continue;
+    if (o.touching === true && !touching) return;
     const c = placedCosts(host.registry, placed);
     out.push({ id: placed.id, type: placed.part, tags: placed.tags, x: placed.x, y: placed.y, rot: placed.rot, juice: c.juice, create: c.create, heal: c.heal, seconds: c.seconds, touching });
-  }
+  };
+  if (only) for (let k = 0; k < only.length; k++) look(only[k] as number);
+  else if (own) {
+    for (let i = 0; i < own.spawned; i++) look(i);
+    for (const i of own.made) look(i);
+  } else for (let i = 0; i < placedParts.length; i++) look(i);
   return out;
+}
+
+/**
+ * Where in the layout `build(id)` may make again for a robot that did not break off (`mayMake`): every place before
+ * `spawned` (its first bay copy), then `made`, the places of the parts it made past that, ascending. Undefined to walk
+ * the whole layout.
+ */
+function ownPlaced(robot: Robot): { spawned: number; made: readonly number[] } | undefined {
+  const placedParts = robot.blueprint.parts;
+  const spawned = Math.min(placedParts.length, robot.firstCopy ?? placedParts.length);
+  const made = robot.repair?.made;
+  if (made === undefined || made.size === 0) return { spawned, made: NONE_PLACED };
+  if (spawned === placedParts.length) return { spawned, made: NONE_PLACED };
+  // A layout with an id twice could have a made part's id in more than one place: walked whole, as before.
+  if (placedIndexOf(placedParts).dupes) return undefined;
+  const later: number[] = [];
+  for (const id of made) {
+    const i = placedAt(placedParts, id);
+    if (i !== undefined && i >= spawned) later.push(i);
+  }
+  later.sort((x, y) => x - y);
+  return { spawned, made: later };
 }
 
 /** A job as a script reads it from `job()` and `jobs()`, seconds left on it included. */
