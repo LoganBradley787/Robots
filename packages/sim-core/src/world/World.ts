@@ -625,6 +625,9 @@ export class World {
   private readonly seenDecoys = new Map<number, Map<number, SeenDecoy>>();
   /** Robots each robot's sensors saw when its scripts last ran (its own contacts), for `scan()` (M8). Derived, not hashed. */
   private readonly seen = new Map<number, readonly ScriptContact[]>();
+  /** `withRadio`'s scratch, cleared on each call: the ids the robot sees, and which teammates are in reach by place. */
+  private readonly radioHave = new Set<number>();
+  private radioReach = new Uint8Array(0);
   /** The sensor pass's shared answers while this tick's scripts run (`shareSight`); undefined at any other time. */
   private pass: SightPass | undefined;
   /** The marks each robot's scripts made when they last ran, by script (M8). For the overlay and reports; not hashed. */
@@ -3439,9 +3442,13 @@ export class World {
         if (ready[v] === 1 && shown !== undefined) {
           // Its names were checked against its map's keys, which never change: the slots give the numbers the map holds,
           // in its order. Its outputs as listed (`shown`) are what the names below check, for a def whose names differ.
-          // (No slots: it has no inputs, as its map, kept until the channels change, has none.)
+          // (No slots: it has no inputs, as its map, kept until the channels change, has none.) A map that gained or lost
+          // a key since its names were checked no longer matches the layout (`fp.in`, as long as the slots).
           const slots = slotsOf[v];
-          if (slots !== undefined) for (let q = 0; q < slots.length; q++) ok = put(n, k++, (slots[q] as { value: number }).value) && ok;
+          if (slots !== undefined) {
+            if ((vals[v] as ReadonlyMap<string, number>).size !== slots.length) return false;
+            for (let q = 0; q < slots.length; q++) ok = put(n, k++, (slots[q] as { value: number }).value) && ok;
+          }
           const readers = readersOf[v] as OutputReader[];
           for (let q = 0; q < readers.length; q++) {
             const x = (readers[q] as OutputReader)(part, pool, reads);
@@ -3454,22 +3461,20 @@ export class World {
         const fp = feed.parts[i] as ScriptFeed['parts'][number];
         const values = vals[v];
         const slots = slotsOf[v];
-        if (slots !== undefined && fp.seen === values) {
-          for (let q = 0; q < slots.length; q++) ok = put(n, k++, (slots[q] as { value: number }).value) && ok;
-        } else {
-          if ((values?.size ?? 0) !== fp.in.length) return false;
-          if (values) {
-            if (fp.seen === values) {
-              const names = fp.in;
-              for (let q = 0; q < names.length; q++) ok = put(n, k++, values.get(names[q] as string) as number) && ok;
-            } else {
-              let j = 0;
-              for (const [name, x] of values) {
-                if (fp.in[j++] !== name) return false;
-                ok = put(n, k++, x) && ok;
-              }
-              fp.seen = values;
+        if ((values?.size ?? 0) !== fp.in.length) return false;
+        if (values) {
+          if (fp.seen === values && slots !== undefined) {
+            for (let q = 0; q < slots.length; q++) ok = put(n, k++, (slots[q] as { value: number }).value) && ok;
+          } else if (fp.seen === values) {
+            const names = fp.in;
+            for (let q = 0; q < names.length; q++) ok = put(n, k++, values.get(names[q] as string) as number) && ok;
+          } else {
+            let j = 0;
+            for (const [name, x] of values) {
+              if (fp.in[j++] !== name) return false;
+              ok = put(n, k++, x) && ok;
             }
+            fp.seen = values;
           }
         }
         let j = 0;
@@ -3795,7 +3800,7 @@ export class World {
       const near = bubbles ? jamNear(bubbles, pose) : undefined;
       if (near !== undefined && !(near > 0)) continue;
       const d = faceDir(rotateFace(p.def.acts ?? 'N', p.rot));
-      out.push({ id, x: pose.x, y: pose.y, facing: pose.angle + atan2(d.y, d.x), cone: spec.cone, range: spec.range, ...(near !== undefined ? { jamNear: near } : {}) });
+      out.push({ id, x: pose.x, y: pose.y, facing: pose.angle + atan2(d.y, d.x), cone: spec.cone, range: spec.range, ...(near !== undefined ? { jamNear: near } : {}), turn: undefined });
     }
     return out;
   }
@@ -3888,27 +3893,34 @@ export class World {
    */
   private withRadio(robot: Robot, own: ScriptContact[], radios: RadioPose[], decoysOut?: Map<number, SeenDecoy>): ScriptContact[] {
     const from = this.poseOf(robot, robot.primaryCoreId ?? robot.rootId);
-    const have = new Set(own.map((c) => c.id));
-    const reach = new Map<Robot, boolean>();
-    const inReach = (friend: Robot): boolean => {
-      let near = reach.get(friend);
-      if (near === undefined) {
-        const theirs = this.workingRadios(friend);
+    const team = this.teamReports(robot.team);
+    // The ids the robot sees itself, and whether each teammate is in radio reach, worked out when first asked: by the
+    // teammate's place among the robots (`Report.order`), 0 not asked yet, 1 in reach, 2 not. Both kept for the next call
+    // (nothing this calls lists contacts by radio again).
+    const have = this.radioHave;
+    have.clear();
+    for (const c of own) have.add(c.id);
+    const reach = this.radioReach.length >= this.robots.length ? this.radioReach : (this.radioReach = new Uint8Array(this.robots.length * 2));
+    reach.fill(0);
+    const inReach = (r: Report): boolean => {
+      let near = reach[r.order] ?? 0;
+      if (near === 0) {
+        const theirs = this.workingRadios(r.friend);
         // In reach when some pair of working radios is within both ranges.
-        near = radios.some((a) => theirs.some((b) => hypot(a.x - b.x, a.y - b.y) <= Math.min(a.range, b.range)));
-        reach.set(friend, near);
+        near = radios.some((a) => theirs.some((b) => hypot(a.x - b.x, a.y - b.y) <= Math.min(a.range, b.range))) ? 1 : 2;
+        reach[r.order] = near;
       }
-      return near;
+      return near === 1;
     };
     const shared: { first: Report; contact: ScriptContact; decoy: SeenDecoy | undefined }[] = [];
-    for (const [id, reports] of this.teamReports(robot.team)) {
+    for (const [id, reports] of team) {
       if (id === robot.id || have.has(id)) continue;
       // The reports of one robot, teammates in robot order: the nearest wins, the earlier one on a tie.
       let first: Report | undefined;
       let best: Report | undefined;
       let least = 0;
       for (const r of reports) {
-        if (r.friend === robot || !inReach(r.friend)) continue;
+        if (r.friend === robot || !inReach(r)) continue;
         first ??= r;
         const distance = hypot(r.contact.pos.x - from.x, r.contact.pos.y - from.y);
         if (best && least <= distance) continue;
@@ -3921,7 +3933,7 @@ export class World {
     }
     if (shared.length === 0) return own;
     // In the order a walk over the teammates, then over each one's contacts, first comes to them.
-    shared.sort((a, b) => a.first.order - b.first.order || a.first.index - b.first.index);
+    if (shared.length > 1) shared.sort((a, b) => a.first.order - b.first.order || a.first.index - b.first.index);
     for (const s of shared) if (s.decoy) decoysOut?.set(s.contact.id, s.decoy);
     const out = [...own, ...shared.map((s) => s.contact)];
     out.sort((a, b) => a.distance - b.distance || a.id - b.id);

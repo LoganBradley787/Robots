@@ -13,15 +13,25 @@ export interface SensorPose {
   range: number;
   /** Titans: the sensor is inside a jammer's bubble and sees only what is within this many meters of it. */
   jamNear?: number;
+  /** `sees`' working for the cone (`coneOf`), kept on the pose. Derived: whoever makes a pose may leave it out. */
+  turn?: SensorTurn | undefined;
 }
 
-/** A sensor's facing as a cosine and sine, and the cosine its cone's edge is at (less a hair), worked out once per pose. */
-const cones = new WeakMap<SensorPose, { c: number; s: number; edge: number; facing: number; cone: number }>();
-function coneOf(s: SensorPose): { c: number; s: number; edge: number } {
-  let k = cones.get(s);
-  if (!k || k.facing !== s.facing || k.cone !== s.cone) {
+/** A sensor's facing as a cosine and sine, and the cosine its cone's edge is at (less a hair), for that facing and cone. */
+interface SensorTurn {
+  c: number;
+  s: number;
+  edge: number;
+  facing: number;
+  cone: number;
+}
+
+/** A sensor's `SensorTurn`, worked out once per pose (again if its facing or cone changed), kept on the pose itself. */
+function coneOf(s: SensorPose): SensorTurn {
+  let k = s.turn;
+  if (k === undefined || k.facing !== s.facing || k.cone !== s.cone) {
     k = { c: cos(s.facing), s: sin(s.facing), edge: cos(((s.cone / 2) * Math.PI) / 180) - 1e-12, facing: s.facing, cone: s.cone };
-    cones.set(s, k);
+    s.turn = k;
   }
   return k;
 }
