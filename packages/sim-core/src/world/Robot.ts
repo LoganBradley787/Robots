@@ -7,11 +7,11 @@ import type { GunSight } from '../weapons/shells';
 /** A placed part in a spawned robot. */
 export interface PartInstance {
   id: string;
-  def: PartDef;
+  readonly def: PartDef;
   /** Blueprint cell. */
-  x: number;
-  y: number;
-  rot: Rotation;
+  readonly x: number;
+  readonly y: number;
+  readonly rot: Rotation;
   tags: string[];
   health: number;
   /** Faces (after rotation) this part no longer attaches through: a fired decoupler's release face, a loose copy's outer faces. */
@@ -95,7 +95,7 @@ export interface PartInstance {
   /** What a container part (one with `resource` in its def) holds now. Starts full. Undefined for other parts, and one burnt out. */
   stored?: number;
   /** M12: the part's cells when they differ from its def's (a stretchy part placed at another size). */
-  footprint?: FootprintCell[];
+  readonly footprint?: FootprintCell[];
   /** The robot it was last listed under (`partLists`): the one holding it, once that robot's lists are up to date. Derived, never hashed. */
   holder?: Robot;
   /** Index of the body group that owns this part. */

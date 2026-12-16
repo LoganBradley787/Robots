@@ -11,6 +11,8 @@ export { PART_FRICTION } from './build';
 
 /** A placed part as new: full health, containers full, not yet on a body. */
 export function newPart(def: PartDef, p: PlacedPart): PartInstance {
+  // M12: a stretchy part placed at another size keeps its own cells.
+  const cells = footprintOf(def, p.size);
   // Every field a part may ever get, in one order, so every part has one shape: V8 reads fields of one shape fast and of
   // more than four slowly, and a titan's parts had eleven (headless runs, measured). Absent ones are undefined, which
   // every reader treats as absent; none is tested with `in` or listed with Object.keys.
@@ -50,13 +52,10 @@ export function newPart(def: PartDef, p: PlacedPart): PartInstance {
     sight: undefined,
     fired: undefined,
     stored: undefined,
-    footprint: undefined,
+    footprint: cells !== def.footprint ? cells : undefined,
     holder: undefined,
   };
   if (def.resource) inst.stored = def.resource.capacity;
-  // M12: a stretchy part placed at another size keeps its own cells.
-  const cells = footprintOf(def, p.size);
-  if (cells !== def.footprint) inst.footprint = cells;
   // M10: a part that needs arming starts safe unless the blueprint starts it armed.
   if (def.arming === true) inst.armed = p.armed === true;
   // M12: a fabricator starts empty.
