@@ -57,6 +57,7 @@
 
 const mainMass = param('mainMass', 30, { min: 0, max: 100000 }); // kg: the main enemy is never lighter (darts, pods)
 const vmax = param('vmax', 130, { min: 10, max: 150 }); // fastest ram, m/s of closing speed (it tops out near 125 leaning, 88 level)
+const hunt = param('hunt', 1, { min: 0, max: 1 }); // 1: with no arena it never rests once it has had a main enemy (see the rest)
 const lineUp = param('lineUp', 60, { min: 10, max: 90 }); // m/s at most while lining up under or over a target, or hurrying to search
 const sat = param('sat', 60, { min: 10, max: 150 }); // m/s of speed change in the target past which a harder hit breaks hardly more
 const maxRun = param('maxRun', 800, { min: 40, max: 2000 }); // m of run-up at most, before a still target (less the faster it goes)
@@ -1416,6 +1417,7 @@ function tick() {
     state.mainId = main.id;
     state.mainMass = main.mass;
     state.mainSeen = time;
+    state.hunted = true; // it has had a main enemy (see the rest)
     if (state.won) {
       state.won = false;
       if (say > 0.5) log('a new enemy: taking off', main.id);
@@ -2074,7 +2076,8 @@ function tick() {
   // Won, but losing parts: something it cannot see is at it, as when resting below. It searches instead of landing
   // (Logan, 2026-11-05: one of two Mirages killed, the other hidden in its jammer bubble, it landed and its bay copies
   // took 700 parts and the core off it on the ground).
-  if (state.won && !target && time - state.hurtAt > forget) {
+  // With no arena, not once it has had a main enemy (see the rest): it sweeps on.
+  if (state.won && !target && time - state.hurtAt > forget && !(hunt > 0.5 && !arena && state.hunted)) {
     plan('done: landing, watching for the next enemy');
     land = true;
   } else if (!onReactors && state.hot) {
@@ -2332,10 +2335,13 @@ function tick() {
       fromSide({ x: mid, y: Math.max(ylo, floor), vx: 0, vy: 0, ay: 0, m: mass }, mid >= 0 ? 1 : -1, Math.min(ceiling, 60 + state.bottom));
       }
     }
-  } else if (!arena && (state.won || state.mainId < 0 || time - state.lostAt > forget) && time - state.hurtAt > forget) {
+  } else if (!arena && (state.won || state.mainId < 0 || time - state.lostAt > forget) && !(hunt > 0.5 && state.hunted) && time - state.hurtAt > forget) {
     // The open sandbox with nothing to go after: rest on the ground, guns watching, until something shows up. Losing
     // parts while it rests means something it cannot see is at it (an enemy hiding in jammer bubbles): it takes off
     // and searches.
+    // Not once it has had a main enemy (the nano's "never idle", round 4, Logan; here 2026-12-16): twin duels at
+    // other start heights drew because both Anvils chased jammer decoys apart, landed 1,650 m apart, past the
+    // radar's 1,000 m, and rested for the last 1,600 s. It searches instead, out from where it last saw the enemy.
     plan('resting, watching for an enemy');
     land = true;
   } else if (stickyHidden && state.rakeId === state.mainId) {
@@ -2372,7 +2378,9 @@ function tick() {
     const mid = arena ? 0 : state.last ? state.last.x : state.home.x;
     const reach = arena ? edge - 10 : lapEnd + 300 * Math.floor(state.leg / 2); // with no arena each sweep reaches further
     const legs = [mid + far * reach, mid, mid + far * reach, mid - far * reach];
-    const to = arena ? legs[state.leg % legs.length] : clamp(legs[state.leg % legs.length], -roam, roam);
+    // Out to where the ground ends when the world says (`groundEdge`; the nano's `roamTo`): kept to `roam`'s 1,800 m in
+    // the twin duels' 80 km world, it swept for 1,400 s while the wreck it had beaten sat stuck at x 2,875 (2026-12-16).
+    const to = arena ? legs[state.leg % legs.length] : clamp(legs[state.leg % legs.length], -groundEdge, groundEdge);
     if (Math.abs(to - x) < 10) state.leg++;
     const hurry = arena && state.leg === 0 && (x + state.home.x * 0.5) * far < 0; // not yet halfway to the enemy's start
     wantVx = clamp(0.5 * (to - x), -(hurry ? lineUp : sweepSpeed), hurry ? lineUp : sweepSpeed);
@@ -2502,8 +2510,8 @@ function tick() {
 
   // Height: a wanted climb rate toward the height, never sinking faster than the lift rows can stop before the
   // ground. Ramming may sink at up to that (a free fall while far up: the lift is cut).
-  // With no arena, past `roam` it may be over no ground at all: it comes back in before it lands.
-  const offGround = !arena && Math.abs(x) > roam;
+  // With no arena, past the ground's end (`groundEdge`, `roam` when the world gives none) it may be over no ground at all: it comes back in before it lands.
+  const offGround = !arena && Math.abs(x) > groundEdge;
   if (land && offGround) {
     wantVx = clamp(-x, -sweepSpeed, sweepSpeed);
     wantH = Math.max(wantH, floor + 40);
