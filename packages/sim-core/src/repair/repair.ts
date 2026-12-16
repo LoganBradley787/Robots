@@ -202,6 +202,8 @@ interface CellsKept {
   rot: number;
   holding: boolean | undefined;
   cut: readonly Face[] | undefined;
+  /** Whether any of its cells has grips: only then does holding change its faces. */
+  grips: boolean;
   keys: number[];
   entries: { part: PartInstance; faces: readonly Face[] }[];
 }
@@ -212,16 +214,18 @@ function keptCellsOf(part: PartInstance): CellsKept {
   const had = partCellsKept.get(part);
   if (had && had.footprint === footprint && had.x === part.x && had.y === part.y && had.rot === part.rot && had.holding === part.holding && had.cut === part.cut) return had;
   const cells = cellsOf(part);
-  const kept: CellsKept = { footprint, x: part.x, y: part.y, rot: part.rot, holding: part.holding, cut: part.cut, keys: cells.map((c) => cellKey(c.x, c.y)), entries: cells.map((c) => ({ part, faces: c.faces })) };
+  const grips = footprint.some((fc) => fc.grips !== undefined && fc.grips.length > 0);
+  const kept: CellsKept = { footprint, x: part.x, y: part.y, rot: part.rot, holding: part.holding, cut: part.cut, grips, keys: cells.map((c) => cellKey(c.x, c.y)), entries: cells.map((c) => ({ part, faces: c.faces })) };
   partCellsKept.set(part, kept);
   return kept;
 }
 
 /**
  * Whether the cells kept for a part (by `keptCellsOf` for that very part) are still its cells, without looking them up:
- * its place, turn, kind and footprint are set when it is made and never change, so only its grips and cut faces can.
+ * its place, turn, kind and footprint are set when it is made and never change, so only its cut faces can, and its
+ * grips if it has any. `holding` is the part's.
  */
-const cellsStill = (k: CellsKept, part: PartInstance): boolean => k.holding === part.holding && k.cut === part.cut;
+const cellsStill = (k: CellsKept, part: PartInstance, holding: boolean | undefined): boolean => k.cut === part.cut && (!k.grips || k.holding === holding);
 
 function cellsOfRobot(robot: Robot): Map<number, CellEntry> {
   const had = liveCells.get(robot);
@@ -280,7 +284,7 @@ function cellsUpdated(had: LiveCells, robot: Robot): boolean {
         }
       }
     }
-    if (i >= 0 && cellsStill(kept[i] as CellsKept, part)) {
+    if (i >= 0 && cellsStill(kept[i] as CellsKept, part, part.holding)) {
       nextList.push(part);
       nextKept.push(kept[i] as CellsKept);
       continue;
@@ -1111,7 +1115,8 @@ function refreshed(robot: Robot, graph: AttachGraph): boolean {
   const tailTaken = tail.length > 0 ? new Uint8Array(tail.length) : undefined;
   let c = 0;
   for (const part of parts.values()) {
-    if (part.holding === true && part.holds !== undefined) (scopes ??= new Set()).add(part.holds);
+    const holding = part.holding;
+    if (holding === true && part.holds !== undefined) (scopes ??= new Set()).add(part.holds);
     while (c < order.length) {
       const j = order[c] as number;
       const q = live[j] as PartInstance;
@@ -1134,7 +1139,7 @@ function refreshed(robot: Robot, graph: AttachGraph): boolean {
       if (i >= 0) return false;
       continue;
     }
-    if (i < 0 || !cellsStill(cells[i] as CellsKept, part)) return false;
+    if (i < 0 || !cellsStill(cells[i] as CellsKept, part, holding)) return false;
     nextOrder.push(i);
   }
   for (; c < order.length; c++) {

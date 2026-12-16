@@ -59,10 +59,14 @@ interface Kept {
   mark: Int32Array;
   stamp: number;
   /**
-   * Which part has each cell (`cellKey`), by index, made the first time the robot gains parts (`grownWhole`). It may
-   * still name parts since lost (`here` says), never a live part wrongly.
+   * Which part has each cell (`cellKey`), made the first time the robot gains parts (`grownWhole`): by a slot of its
+   * own that outlasts the renumbering a gain brings, `slotAt` the index of the part in each slot (-1 for one lost
+   * before), `slotOf` the slot of each index. It may still name parts since lost (`here` says), never a live part
+   * wrongly.
    */
   cells?: Map<number, number>;
+  slotAt?: Int32Array;
+  slotOf?: Int32Array;
 }
 
 const kept = new WeakMap<Robot, Kept>();
@@ -480,8 +484,17 @@ function grownWhole(robot: Robot, k: Kept, active: string | undefined, changed: 
 
   // Which part has each cell: kept with `k`, made the first time a robot gains parts. Old parts by old index.
   let cells = k.cells;
-  if (cells === undefined) {
+  let slotAt = k.slotAt;
+  let slotOf = k.slotOf;
+  if (cells === undefined || slotAt === undefined || slotOf === undefined) {
     cells = new Map();
+    // The first slots are the old indices.
+    slotAt = new Int32Array(ids.length);
+    slotOf = new Int32Array(ids.length);
+    for (let i = 0; i < ids.length; i++) {
+      slotAt[i] = i;
+      slotOf[i] = i;
+    }
     for (let at = 0; at < n; at++) {
       const i = oldOf[at] as number;
       if (i < 0) continue;
@@ -493,16 +506,27 @@ function grownWhole(robot: Robot, k: Kept, active: string | undefined, changed: 
       }
     }
     k.cells = cells;
+    k.slotAt = slotAt;
+    k.slotOf = slotOf;
   }
-  /** A gained part by -2 - its place in `fresh`. */
+  /** Gained part `f` has slot `base + f`. */
+  const base = slotAt.length;
+  const slots = slotAt;
+  const map = cells;
+  /** The part with a cell: an old index, -2 - its place in `fresh` for a gained part, or -1 for none. */
+  const whoAt = (key: number): number => {
+    const slot = map.get(key);
+    if (slot === undefined) return -1;
+    return slot >= base ? -2 - (slot - base) : (slots[slot] as number);
+  };
   const freshCells: PartCells[] = [];
   for (let f = 0; f < fresh.length; f++) {
     const pc = partCells(list[fresh[f] as number] as PartInstance);
     freshCells.push(pc);
     for (const key of pc.keys) {
-      const had = cells.get(key);
-      if (had !== undefined && (had <= -2 || here[had] === 1)) return undefined;
-      cells.set(key, -2 - f);
+      const had = whoAt(key);
+      if (had <= -2 || (had >= 0 && here[had] === 1)) return undefined;
+      cells.set(key, base + f);
     }
   }
   /** The faces of an old part at a cell, by its old index. */
@@ -528,8 +552,8 @@ function grownWhole(robot: Robot, k: Kept, active: string | undefined, changed: 
       for (const face of pc.faces[cell] as readonly Face[]) {
         const d = faceDir(face);
         const there = key + d.x * 65536 + d.y;
-        const who = cells.get(there);
-        if (who === undefined || who === -2 - f) continue;
+        const who = whoAt(there);
+        if (who === -1 || who === -2 - f) continue;
         const back = opposite(face);
         if (who <= -2) {
           const g = -2 - who;
@@ -637,12 +661,22 @@ function grownWhole(robot: Robot, k: Kept, active: string | undefined, changed: 
   const groupOf = new Int32Array(n);
   for (let at = 0; at < n; at++) groupOf[at] = newIndex[groupWas[at] as number] as number;
 
-  // What the robot keeps from now on, as `keepFor` would make it; the cell map renumbered.
-  for (const [key, i] of cells) {
-    const at = i <= -2 ? (fresh[-2 - i] as number) : (newOf[i] as number);
-    if (at < 0) cells.delete(key);
-    else cells.set(key, at);
+  // What the robot keeps from now on, as `keepFor` would make it; the cell map's slots renumbered.
+  const nextAt = new Int32Array(base + fresh.length).fill(-1);
+  const nextOf = new Int32Array(n);
+  for (let i = 0; i < ids.length; i++) {
+    const at = newOf[i] as number;
+    if (at < 0) continue;
+    const slot = slotOf[i] as number;
+    nextAt[slot] = at;
+    nextOf[at] = slot;
   }
+  for (let f = 0; f < fresh.length; f++) {
+    nextAt[base + f] = fresh[f] as number;
+    nextOf[fresh[f] as number] = base + f;
+  }
+  k.slotAt = nextAt;
+  k.slotOf = nextOf;
   k.blueprint = robot.blueprint;
   k.ids = list.map((p) => p.id);
   k.parts = list;
