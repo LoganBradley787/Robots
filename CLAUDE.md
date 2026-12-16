@@ -35,7 +35,7 @@ The working notes (`docs/START-HERE.md`, `docs/status.md`, `docs/ideas.md`, `doc
 - Submit from a clean worktree at a commit (`git worktree add --detach <dir> <commit>`): the bundle is the files on disk, untracked ones included, and the main checkout holds Logan's untracked blueprints and other sessions' work in progress.
 - Results: one file per duel in {out}, `<a>__<b>__s<seed>.txt`, the full duel report (same format robots-fleet wrote); complete when it has its `hash:` line. Copy with `hopper results <run> --to results/<label>` (gitignored).
 - Long jobs: no checkpoints; a duel runs up to about 30 minutes.
-- Runs on: `requires = ["node>=20", "pnpm"]`, so only squad-ubuntu today (squad-mint and squad-xps have no node yet; the desktop and Mac are not in hopper yet).
+- Runs on: any Linux machine (`requires = ["linux"]`). Robots brings its own Node and pnpm: `install` and `run` go through `scripts/hopper-env.sh`, which fetches a pinned Node and the `packageManager` pnpm once per machine into hopper's cache. Never install node or pnpm on the machines. squad-ubuntu, squad-mint and squad-xps all give the same duel hashes; the desktop and Mac are not in hopper yet.
 - One duel, a test run, or anything else heavy run directly on the laptop: prefix it with `robots-heavy` (shared first come, first served CPU slots; in `~/.local/bin` on the Ubuntu laptop only).
 
 ## Conventions
