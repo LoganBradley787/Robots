@@ -2,6 +2,8 @@ import type { Blueprint } from '../blueprint/types';
 import type { BodyId, PhysicsWorld } from '../physics/PhysicsWorld';
 import type { BodyGroup, PartInstance, Robot } from '../world/Robot';
 import { assembleParts, type AssemblyLinks, type GroupPlan } from './assemble';
+import { faceDir, opposite, rotateCell, rotateFace } from '../parts/faces';
+import type { Face } from '../parts/types';
 import { buildBodies, type GroupPose } from './build';
 import { cos, sin } from '../math/fdlibm';
 
@@ -55,6 +57,11 @@ interface Kept {
   /** Scratch for searches: a part is marked when it holds the current `stamp` or the one before. */
   mark: Int32Array;
   stamp: number;
+  /**
+   * Which part has each cell (`cellKey`), by index, made the first time the robot gains parts (`grownWhole`). It may
+   * still name parts since lost (`here` says), never a live part wrongly.
+   */
+  cells?: Map<number, number>;
 }
 
 const kept = new WeakMap<Robot, Kept>();
@@ -233,17 +240,22 @@ function keepFor(blueprint: Blueprint, pieceParts: readonly PartInstance[], link
 }
 
 /**
- * The one piece of a robot that only lost parts since it was last rebuilt and is provably as assembling it would find
- * it: still one piece, with its old body groups less the lost parts. Undefined when that is not certain, and then the
- * robot is assembled in full. Updates `k` to the robot as it is now.
+ * The one piece of a robot that only lost and gained parts since it was last rebuilt and is provably as assembling it
+ * would find it: still one piece, with its old body groups less the lost parts and with the gained ones. Undefined
+ * when that is not certain, and then the robot is assembled in full. Updates `k` to the robot as it is now.
  *
- * It is certain when nothing else changed (same blueprint, no face cut, no bay taking or letting go), no lost part
- * was at either end of a joint, and in every body group the live parts next to the lost ones still reach each other
- * through welds. The groups are then the old ones (welds decide them, and no weld between live parts went), on the
- * same joints, so the robot hangs together as before. Their order can still change: groups go by their first part.
+ * It is certain when nothing else changed (no face cut, no bay taking or letting go), no lost part was at either end
+ * of a joint, and in every body group the live parts next to the lost ones still reach each other through welds. The
+ * groups are then the old ones (welds decide them, and no weld between live parts went), on the same joints, so the
+ * robot hangs together as before. Their order can still change: groups go by their first part.
+ *
+ * Gained parts (repair landing them, `grownWhole`) keep it certain when each is no joint and holds nothing, and every
+ * part it touches by faces that meet is one gained too or of one body group, never across a joint's mount face, the
+ * gained parts touching each other touching that group: each such set of gained parts is welded into that group and
+ * nothing else changes. Only then may the layout have changed too (a made part joins it).
  */
 function stillWhole(robot: Robot, k: Kept, active: string | undefined): Piece | undefined {
-  if (robot.blueprint !== k.blueprint || robot.groups !== k.bodies || robot.chunks.length !== 1) return undefined;
+  if (robot.groups !== k.bodies || robot.chunks.length !== 1) return undefined;
   const { ids, here, links } = k;
   const all = robot.parts;
   const lost: number[] = [];
@@ -255,7 +267,8 @@ function stillWhole(robot: Robot, k: Kept, active: string | undefined): Piece | 
       lost.push(i);
     } else if ((p.cut?.length ?? 0) !== k.cuts[i] || (p.holding === true ? 1 : 0) !== k.holding[i]) return undefined;
   }
-  if (all.size !== k.left - lost.length) return undefined;
+  const gained = all.size - (k.left - lost.length);
+  if (gained < 0 || (gained === 0 && robot.blueprint !== k.blueprint)) return undefined;
   for (const i of lost) here[i] = 0;
   k.left -= lost.length;
 
@@ -294,19 +307,28 @@ function stillWhole(robot: Robot, k: Kept, active: string | undefined): Piece | 
     }
     if (unreached > 0) return undefined;
   }
+  if (gained > 0) return grownWhole(robot, k, active);
 
   // The piece: every live part, rooted as an assembled piece is (`assemblePieces`).
   const live: string[] = [];
   let cores = 0;
   let firstCore = -1;
+  let firstLive = -1;
+  let activeAt = -1;
   for (let i = 0; i < ids.length; i++) {
     if (here[i] === 0) continue;
-    live.push(ids[i] as string);
+    const id = ids[i] as string;
+    live.push(id);
+    if (firstLive < 0) firstLive = i;
+    if (id === active) activeAt = i;
     if (k.core[i] === 0) continue;
     cores++;
     if (firstCore < 0) firstCore = i;
   }
+  const rootAt = active !== undefined ? activeAt : firstCore >= 0 ? firstCore : firstLive;
   const rootId = active ?? (firstCore >= 0 ? (ids[firstCore] as string) : (live[0] as string));
+  /** The root's group, by its old number: a group holds the root when it is this one. */
+  const rootGroup = rootAt >= 0 ? (links.groupOf[rootAt] as number) : -1;
 
   // The old groups less the lost parts, in the order of their first parts.
   for (const g of lostIn.keys()) k.groups[g] = (k.groups[g] as number[]).filter((i) => here[i] === 1);
@@ -318,7 +340,7 @@ function stillWhole(robot: Robot, k: Kept, active: string | undefined): Piece | 
     const members = k.groups[old] as number[];
     const partIds = lostIn.has(old) ? members.map((i) => ids[i] as string) : was.partIds;
     // A jointed group's origin is its joint part, as in `assembleParts`.
-    const g: GroupPlan = { index, partIds, originId: was.joint?.partId ?? (partIds.includes(rootId) ? rootId : (partIds[0] as string)) };
+    const g: GroupPlan = { index, partIds, originId: was.joint?.partId ?? (old === rootGroup ? rootId : (partIds[0] as string)) };
     if (was.joint) g.joint = { partId: was.joint.partId, parentGroup: newIndex.get(was.joint.parentGroup) as number };
     return g;
   });
@@ -330,4 +352,234 @@ function stillWhole(robot: Robot, k: Kept, active: string | undefined): Piece | 
     for (const i of lost) links.groupOf[i] = -1;
   }
   return { ids: live, groups, rootId, cores };
+}
+
+/** A part's cells as `assembleParts` reads them: each cell's number (`cellKey`) and the faces it attaches through. */
+interface PartCells {
+  keys: number[];
+  faces: (readonly Face[])[];
+}
+
+/** A cell's number. Told apart for every cell within `KEY_REACH` of the origin. */
+const cellKey = (x: number, y: number): number => x * 65536 + y;
+const KEY_REACH = 16384;
+
+/** A part's cells and faces, by the rule `assembleParts` goes by: grips when holding, after its turn, less cut faces. */
+function partCells(p: PartInstance): PartCells {
+  const keys: number[] = [];
+  const faces: (readonly Face[])[] = [];
+  const gone = p.cut !== undefined && p.cut.length > 0 ? p.cut : undefined;
+  for (const fc of p.footprint ?? p.def.footprint) {
+    let f: readonly Face[] = p.holding === true && fc.grips ? [...fc.faces, ...fc.grips] : fc.faces;
+    f = f.map((x) => rotateFace(x, p.rot));
+    if (gone) f = f.filter((x) => !gone.includes(x));
+    const off = rotateCell(fc, p.rot);
+    keys.push(cellKey(p.x + off.x, p.y + off.y));
+    faces.push(f);
+  }
+  return { keys, faces };
+}
+
+/** Whether a part is near enough the origin for its cells' numbers. */
+const nearOrigin = (p: PartInstance): boolean => Math.abs(p.x) < KEY_REACH && Math.abs(p.y) < KEY_REACH;
+
+/**
+ * `stillWhole` for a robot that gained parts (repair landing them), the lost ones already checked and marked: the piece
+ * with each set of gained parts welded into the one body group they touch, or undefined when that is not certain (see
+ * `stillWhole`). Makes `k` anew for the robot as it is now, indexed in its parts' order (blueprint order).
+ */
+function grownWhole(robot: Robot, k: Kept, active: string | undefined): Piece | undefined {
+  const { ids, here, links } = k;
+  const all = robot.parts;
+  const n = all.size;
+  // The parts in order: the old ones (still in their old order) by their old index, the gained ones by -1.
+  const list: PartInstance[] = [];
+  const oldOf = new Int32Array(n);
+  const newOf = new Int32Array(ids.length).fill(-1);
+  const fresh: number[] = [];
+  let c = 0;
+  for (const p of all.values()) {
+    while (c < ids.length && here[c] === 0) c++;
+    const at = list.length;
+    if (c < ids.length && ids[c] === p.id) {
+      oldOf[at] = c;
+      newOf[c] = at;
+      c++;
+    } else {
+      oldOf[at] = -1;
+      fresh.push(at);
+    }
+    list.push(p);
+  }
+  while (c < ids.length && here[c] === 0) c++;
+  if (c < ids.length) return undefined;
+  for (const a of fresh) {
+    const p = list[a] as PartInstance;
+    if (p.def.joint !== undefined || p.holding === true || !nearOrigin(p)) return undefined;
+  }
+
+  // Which part has each cell: kept with `k`, made the first time a robot gains parts. Old parts by old index.
+  let cells = k.cells;
+  if (cells === undefined) {
+    cells = new Map();
+    for (let at = 0; at < n; at++) {
+      const i = oldOf[at] as number;
+      if (i < 0) continue;
+      const p = list[at] as PartInstance;
+      if (!nearOrigin(p)) return undefined;
+      for (const key of partCells(p).keys) {
+        if (cells.has(key)) return undefined;
+        cells.set(key, i);
+      }
+    }
+    k.cells = cells;
+  }
+  /** A gained part by -2 - its place in `fresh`. */
+  const freshCells: PartCells[] = [];
+  for (let f = 0; f < fresh.length; f++) {
+    const pc = partCells(list[fresh[f] as number] as PartInstance);
+    freshCells.push(pc);
+    for (const key of pc.keys) {
+      const had = cells.get(key);
+      if (had !== undefined && (had <= -2 || here[had] === 1)) return undefined;
+      cells.set(key, -2 - f);
+    }
+  }
+  /** The faces of an old part at a cell, by its old index. */
+  const facesAt = (i: number, key: number): readonly Face[] | undefined => {
+    const p = list[newOf[i] as number] as PartInstance;
+    const pc = partCells(p);
+    const at = pc.keys.indexOf(key);
+    return at < 0 ? undefined : pc.faces[at];
+  };
+
+  // Each gained part's neighbors, the sets of gained parts touching each other, and the one group each set touches.
+  const up = fresh.map((_, f) => f);
+  const top = (f: number): number => {
+    while (up[f] !== f) f = up[f] = up[up[f] as number] as number;
+    return f;
+  };
+  const touches: number[][] = fresh.map(() => []);
+  const oldTouches: number[][] = fresh.map(() => []);
+  for (let f = 0; f < fresh.length; f++) {
+    const pc = freshCells[f] as PartCells;
+    for (let cell = 0; cell < pc.keys.length; cell++) {
+      const key = pc.keys[cell] as number;
+      for (const face of pc.faces[cell] as readonly Face[]) {
+        const d = faceDir(face);
+        const there = key + d.x * 65536 + d.y;
+        const who = cells.get(there);
+        if (who === undefined || who === -2 - f) continue;
+        const back = opposite(face);
+        if (who <= -2) {
+          const g = -2 - who;
+          if (!((freshCells[g] as PartCells).faces[(freshCells[g] as PartCells).keys.indexOf(there)] as readonly Face[]).includes(back)) continue;
+          if (!(touches[f] as number[]).includes(g)) (touches[f] as number[]).push(g);
+          const a = top(f);
+          const b = top(g);
+          if (a !== b) up[b] = a;
+          continue;
+        }
+        if (here[who] === 0) continue;
+        const theirs = facesAt(who, there);
+        if (theirs === undefined || !theirs.includes(back)) continue;
+        // Across an old joint part's mount face it would be a joint, not a weld.
+        const nb = list[newOf[who] as number] as PartInstance;
+        if (nb.def.joint !== undefined && rotateFace(nb.def.joint.mountFace, nb.rot) === back) return undefined;
+        if (!(oldTouches[f] as number[]).includes(who)) (oldTouches[f] as number[]).push(who);
+      }
+    }
+  }
+  const setGroup = new Map<number, number>();
+  for (let f = 0; f < fresh.length; f++) {
+    const s = top(f);
+    for (const i of oldTouches[f] as number[]) {
+      const g = links.groupOf[i] as number;
+      const had = setGroup.get(s);
+      if (had === undefined) setGroup.set(s, g);
+      else if (had !== g) return undefined;
+    }
+  }
+  for (let f = 0; f < fresh.length; f++) if (!setGroup.has(top(f))) return undefined;
+
+  // Certain: the robot made anew in its parts' order.
+  const welds: number[][] = [];
+  const jointed = new Uint8Array(n);
+  const groupWas = new Int32Array(n);
+  const core = new Uint8Array(n);
+  const cuts = new Uint8Array(n);
+  const holding = new Uint8Array(n);
+  const freshAt = new Map(fresh.map((a, f) => [f, a]));
+  for (let at = 0; at < n; at++) {
+    const p = list[at] as PartInstance;
+    const i = oldOf[at] as number;
+    if (p.def.role === 'core') core[at] = 1;
+    cuts[at] = p.cut?.length ?? 0;
+    if (p.holding === true) holding[at] = 1;
+    if (i >= 0) {
+      const mine: number[] = [];
+      for (const j of links.welds[i] as number[]) if (here[j] === 1) mine.push(newOf[j] as number);
+      welds.push(mine);
+      jointed[at] = links.jointed[i] as number;
+      groupWas[at] = links.groupOf[i] as number;
+    } else welds.push([]);
+  }
+  for (let f = 0; f < fresh.length; f++) {
+    const a = fresh[f] as number;
+    groupWas[a] = setGroup.get(top(f)) as number;
+    for (const g of touches[f] as number[]) (welds[a] as number[]).push(freshAt.get(g) as number);
+    for (const i of oldTouches[f] as number[]) {
+      (welds[a] as number[]).push(newOf[i] as number);
+      (welds[newOf[i] as number] as number[]).push(a);
+    }
+  }
+
+  // The piece: rooted as an assembled piece is (`assemblePieces`).
+  let cores = 0;
+  let firstCore = -1;
+  let rootAt = -1;
+  for (let at = 0; at < n; at++) {
+    if (list[at]?.id === active) rootAt = at;
+    if (core[at] === 0) continue;
+    cores++;
+    if (firstCore < 0) firstCore = at;
+  }
+  if (active === undefined) rootAt = firstCore >= 0 ? firstCore : 0;
+  const rootId = (list[rootAt] as PartInstance).id;
+
+  // The old groups with the gained parts, in the order of their first parts.
+  const members: number[][] = k.groups.map(() => []);
+  for (let at = 0; at < n; at++) (members[groupWas[at] as number] as number[]).push(at);
+  const order = members.map((_, g) => g).sort((a, b) => ((members[a] as number[])[0] as number) - ((members[b] as number[])[0] as number));
+  const newIndex = new Int32Array(order.length);
+  order.forEach((g, at) => (newIndex[g] = at));
+  const rootGroup = groupWas[rootAt] as number;
+  const groups: GroupPlan[] = order.map((old, index) => {
+    const was = robot.groups[old] as BodyGroup;
+    const partIds = (members[old] as number[]).map((at) => (list[at] as PartInstance).id);
+    const g: GroupPlan = { index, partIds, originId: was.joint?.partId ?? (old === rootGroup ? rootId : (partIds[0] as string)) };
+    if (was.joint) g.joint = { partId: was.joint.partId, parentGroup: newIndex[was.joint.parentGroup] as number };
+    return g;
+  });
+  const groupOf = new Int32Array(n);
+  for (let at = 0; at < n; at++) groupOf[at] = newIndex[groupWas[at] as number] as number;
+
+  // What the robot keeps from now on, as `keepFor` would make it; the cell map renumbered.
+  for (const [key, i] of cells) {
+    const at = i <= -2 ? (fresh[-2 - i] as number) : (newOf[i] as number);
+    if (at < 0) cells.delete(key);
+    else cells.set(key, at);
+  }
+  k.blueprint = robot.blueprint;
+  k.ids = list.map((p) => p.id);
+  k.here = new Uint8Array(n).fill(1);
+  k.left = n;
+  k.links = { welds, jointed, groupOf };
+  k.core = core;
+  k.cuts = cuts;
+  k.holding = holding;
+  k.groups = order.map((g) => members[g] as number[]);
+  k.mark = new Int32Array(n);
+  k.stamp = 0;
+  return { ids: k.ids, groups, rootId, cores };
 }
