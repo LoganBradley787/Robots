@@ -14,8 +14,8 @@ if (!out || !a || !b || !seed || !seconds) {
   process.exit(2);
 }
 // Engine: QuickJS unless extra holds "--engine v8". QuickJS is the default because every baseline so far
-// (robots-fleet, the judging runs, the twin bars) ran on it. V8 is faster but uses more RAM: raise ram_gb in
-// hopper.toml for a V8 run, and give it its own --label so hopper never reuses results across engines.
+// (robots-fleet, the judging runs, the twin bars) ran on it. V8 is faster and fits ram_gb = 1: Node sizes its heap
+// to the job's cgroup (1800 s titan duels peaked at 300 to 400 MB under a 1 GB cap). Give a V8 run its own --label.
 const extra = [...rest];
 let engine = 'quickjs';
 const at = extra.indexOf('--engine');
