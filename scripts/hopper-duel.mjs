@@ -8,13 +8,27 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [out, a, b, seed, seconds, ...extra] = process.argv.slice(2);
+const [out, a, b, seed, seconds, ...rest] = process.argv.slice(2);
 if (!out || !a || !b || !seed || !seconds) {
   console.error('usage: node scripts/hopper-duel.mjs <out> <a> <b> <seed> <seconds> [extra duel args...]');
   process.exit(2);
 }
+// Engine: QuickJS unless extra holds "--engine v8". QuickJS is the default because every baseline so far
+// (robots-fleet, the judging runs, the twin bars) ran on it. V8 is faster but uses more RAM: raise ram_gb in
+// hopper.toml for a V8 run, and give it its own --label so hopper never reuses results across engines.
+const extra = [...rest];
+let engine = 'quickjs';
+const at = extra.indexOf('--engine');
+if (at >= 0) {
+  engine = extra[at + 1];
+  extra.splice(at, 2);
+}
+if (engine !== 'quickjs' && engine !== 'v8') {
+  console.error(`--engine must be quickjs or v8, got ${engine}`);
+  process.exit(2);
+}
 const cli = resolve(dirname(fileURLToPath(import.meta.url)), '../packages/cli');
-const args = [a, b, '--engine', 'quickjs', '--bounds', 'off', '--seconds', seconds, '--seed', seed, ...extra];
+const args = [a, b, '--engine', engine, '--bounds', 'off', '--seconds', seconds, '--seed', seed, ...extra];
 const t0 = Date.now();
 // node --import tsx, not npx: no shell needed, so it runs the same on every OS.
 const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/main.ts', 'duel', ...args], { cwd: cli, encoding: 'utf8', maxBuffer: 1 << 30 });

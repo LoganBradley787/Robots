@@ -3,7 +3,7 @@ name = "robots"
 workspace = "kept"
 # Install and run both go through scripts/hopper-env.sh, which brings a pinned Node and pnpm (cached per machine).
 install = ["bash", "scripts/hopper-env.sh", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"]
-# Job arguments: a, b (blueprint names), seed, seconds (fight length; 1800 for judging), extra (a list, may be empty: ["--ya", "50", "--yb", "50"]).
+# Job arguments: a, b (blueprint names), seed, seconds (fight length; 1800 for judging), extra (a list, may be empty: ["--ya", "50", "--yb", "50"]; ["--engine", "v8"] runs scripts on V8, default QuickJS).
 run = ["bash", "scripts/hopper-env.sh", "node", "scripts/hopper-duel.mjs", "{out}", "{a}", "{b}", "{seed}", "{seconds}", "{extra...}"]
 requires = ["linux"] # hopper-env.sh is bash and fetches the Linux Node build
 expected_runtime = "15m"
