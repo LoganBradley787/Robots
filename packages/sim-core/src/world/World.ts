@@ -48,7 +48,7 @@ import { scopedView } from '../control/target';
 import { Grapples, type GrappleHost } from './grapple';
 import { clampPose, dockParts, runDocks, type DockHost, type Snap } from './dock';
 import { dockFace } from '../behaviors/dock';
-import { carryState, dockTurn, guestAnchor, ownBlueprint, seamCuts, unscopeTags, unscoped } from '../assembly/absorb';
+import { dockTurn, guestAnchor, movePart, ownBlueprint, seamCuts, unscopeTags, unscoped } from '../assembly/absorb';
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
 import { busyTicks, jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
@@ -2367,8 +2367,8 @@ export class World {
     own.parts.forEach((src, i) => {
       const p = added[i] as PlacedPart;
       const from = guest.parts.get(src.id);
-      const inst = newPart(this.registry.get(p.part), p);
-      if (from) carryState(from, inst, turn);
+      // The guest's own part moves in, state and identity and all: only where it is and its names change.
+      const inst = from ? movePart(from, p, turn) : newPart(this.registry.get(p.part), p);
       const cut = cuts.get(p.id);
       if (cut) inst.cut = [...(inst.cut ?? []), ...cut.filter((f) => !(inst.cut ?? []).includes(f))];
       if (p.id === newPlugId && pFace !== undefined) {

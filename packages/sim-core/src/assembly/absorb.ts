@@ -65,6 +65,18 @@ export function unscopeTags(part: PartInstance, scope: string): void {
   part.tags = part.tags.flatMap((t) => (t === scope ? [] : t.startsWith(`${scope}.`) ? [t.slice(scope.length + 1)] : [t]));
 }
 
+/** Moves a guest's part into its place in the host: its new id, cell, turn and tags; its cut faces turned with it. */
+export function movePart(part: PartInstance, placed: PlacedPart, turn: Rotation): PartInstance {
+  const w = part as { -readonly [K in keyof PartInstance]: PartInstance[K] };
+  w.id = placed.id;
+  w.x = placed.x;
+  w.y = placed.y;
+  w.rot = placed.rot;
+  w.tags = [...placed.tags];
+  if (part.cut !== undefined && part.cut.length > 0) w.cut = part.cut.map((f) => rotateFace(f, turn));
+  return part;
+}
+
 /** Fields of a part instance that move with it into its new robot: everything but where it is and what names it. */
 const PLACE_FIELDS = new Set(['id', 'def', 'x', 'y', 'rot', 'tags', 'footprint', 'holder', 'group', 'localX', 'localY', 'cut', 'sight']);
 
