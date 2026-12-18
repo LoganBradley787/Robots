@@ -1,0 +1,60 @@
+{
+  "format": 1,
+  "name": "dock-pup-turret",
+  "kind": "yours",
+  "grid": [
+    "p  k  p",
+    "F  C  F",
+    "G  B  M>",
+    ".  r  .",
+    ".  g  ."
+  ],
+  "legend": {
+    "p": {
+      "part": "propeller",
+      "auto": false,
+      "tags": [
+        "lift"
+      ]
+    },
+    "k": {
+      "part": "dockplug",
+      "tags": [
+        "plug"
+      ],
+      "auto": false
+    },
+    "r": {
+      "part": "rotator",
+      "rot": 180,
+      "tags": [
+        "turret"
+      ],
+      "auto": false
+    },
+    "g": {
+      "part": "gun",
+      "rot": 180,
+      "tags": [
+        "gun"
+      ],
+      "auto": false
+    }
+  },
+  "autoControls": false,
+  "bindings": [
+    {
+      "key": "h",
+      "mode": "script",
+      "script": "pilot"
+    }
+  ],
+  "scripts": [
+    {
+      "id": "pilot",
+      "source": {
+        "file": "dock-pup-turret.pilot.js"
+      }
+    }
+  ]
+}
