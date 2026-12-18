@@ -47,7 +47,7 @@ import { WIND_ACT } from '../behaviors/cannon';
 import type { Binding, Blueprint, CoreControls, PlacedPart, ScriptSpec } from '../blueprint/types';
 import { scopedView } from '../control/target';
 import { Grapples, type GrappleHost } from './grapple';
-import { clampPose, dockParts, runDocks, type DockHost, type Snap } from './dock';
+import { clampPose, dockParts, hasGuest, runDocks, type DockHost, type Snap } from './dock';
 import { dockFace } from '../behaviors/dock';
 import { dockAll, dockTurn, guestAnchor, movePart, ownBlueprint, seamCuts, unscopeTags, unscoped } from '../assembly/absorb';
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
@@ -2510,6 +2510,31 @@ export class World {
       }
     }
     return { links, seams, sleepers };
+  }
+
+  /**
+   * Combine, for the readout: each dock socket of the robot, by its tag: the guest docked there (its name), and the
+   * seam's health, the weaker of the socket's and the plug's (0 to 1). Empty for a robot without sockets. Read only.
+   */
+  seams(robotId: number): { socket: string; guest?: string; health: number }[] {
+    const robot = this.byId.get(robotId);
+    if (!robot) return [];
+    const out: { socket: string; guest?: string; health: number }[] = [];
+    for (const part of dockParts(robot)) {
+      if (part.def.behavior !== 'dockSocket') continue;
+      const name = part.tags.find((t) => t !== part.id) ?? part.id;
+      const plug = part.dock?.docked === 1 ? hasGuest(robot, part) : undefined;
+      let health = part.health / part.def.health;
+      let guest: string | undefined;
+      if (plug) {
+        health = Math.min(health, plug.health / plug.def.health);
+        const scope = plug.tags[0];
+        for (const q of robot.parts.values()) if (q.guestOf !== undefined && q.guestOf.scope === scope) guest = q.guestOf.name;
+        guest ??= scope;
+      }
+      out.push({ socket: name, ...(guest !== undefined ? { guest } : {}), health });
+    }
+    return out;
   }
 
   /** Batch: every grapple rope's two ends in the world, for drawing. Read only. */

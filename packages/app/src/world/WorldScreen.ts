@@ -891,6 +891,7 @@ export class WorldScreen {
       parts: s.parts,
       massKg: s.massKg,
       ...(juice ? { juice } : {}),
+      seams: this.world.seams(focus.id),
     });
     const made = { robot: focus.id, tick, open: this.readoutOpen, held: heldNow, view, inspect };
     this.readoutAt = made;

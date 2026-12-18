@@ -32,6 +32,8 @@ export interface InspectView {
    */
   worth?: { whole: number; asIs: number };
   juice?: { held: number; building: number };
+  /** Combine: its dock sockets, the guest on each, and each seam's health in whole percent. */
+  seams?: { socket: string; guest?: string; percent: number }[];
 }
 
 export interface InspectSource {
@@ -47,6 +49,8 @@ export interface InspectSource {
   massKg: number;
   /** `World.juice`. */
   juice?: { held: number; building: number; worth: number; asIs: number; repairing: boolean };
+  /** `World.seams`. */
+  seams?: { socket: string; guest?: string; health: number }[];
 }
 
 const tenth = (v: number): number => Math.round(v * 10) / 10;
@@ -68,6 +72,7 @@ export function buildInspect(src: InspectSource): InspectView {
     massKg: Math.round(src.massKg),
     ...(src.juice ? { worth: { whole: Math.round(src.juice.worth), asIs: Math.round(src.juice.asIs) } } : {}),
     ...(src.juice?.repairing ? { juice: { held: Math.floor(src.juice.held), building: Math.round(src.juice.building) } } : {}),
+    ...(src.seams && src.seams.length > 0 ? { seams: src.seams.map((m) => ({ socket: m.socket, ...(m.guest !== undefined ? { guest: m.guest } : {}), percent: Math.round(100 * m.health) })) } : {}),
   };
 }
 

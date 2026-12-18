@@ -35,6 +35,9 @@ export function eventNotice(ev: WorldEvent, who: Robot | undefined, following: n
     case 'scriptCrashed':
       // Told of any piece: a script that stopped is a fault in the robot, not the end of one more dart.
       return `${pieceName(who)}: script "${ev.script}" stopped. ${ev.error.message}`;
+    case 'docked':
+      // Combine: only your own robots' docks.
+      return who.team === 0 && name ? `CLANK: ${ev.name} docked into ${name} (asleep as ${ev.scope} until it comes apart)` : undefined;
     case 'coreWoke':
       // Only your own: an enemy's missiles wake too, and you cannot take them over.
       return who.team === 0 ? `A core woke up in a piece that broke off ${who.name}: click it to control it` : undefined;
