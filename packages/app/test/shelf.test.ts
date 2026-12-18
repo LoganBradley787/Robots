@@ -106,21 +106,22 @@ describe('the shelf route of the dev server', () => {
 });
 
 describe('listing and fitting the shelf', () => {
-  it('reads the real shelf: three behaviors, by name, with clean headers', () => {
-    expect(shelf.map((e) => `${e.id}:${e.header.name}`)).toEqual(['aim-and-fire:Aim and fire', 'guide:Guide', 'hover:Hover']);
+  it('reads the real shelf: four behaviors, by name, with clean headers', () => {
+    expect(shelf.map((e) => `${e.id}:${e.header.name}`)).toEqual(['aim-and-fire:Aim and fire', 'dock-to:Dock to', 'guide:Guide', 'hover:Hover']);
     for (const e of shelf) expect(e.problems).toEqual([]);
     // A file that is not a behavior is left out.
-    expect(readShelf([...files, { file: 'plain.js', text: 'function tick() {}' }]).map((e) => e.id)).toEqual(['aim-and-fire', 'guide', 'hover']);
+    expect(readShelf([...files, { file: 'plain.js', text: 'function tick() {}' }]).map((e) => e.id)).toEqual(['aim-and-fire', 'dock-to', 'guide', 'hover']);
   });
 
   it('says which can work on this robot, and why the others cannot, in plain words', () => {
     const offers = shelfOffers(flyer, registry, shelf);
     expect(offers.map((o) => [o.entry.id, o.ok, o.reason])).toEqual([
       ['aim-and-fire', false, 'needs something with a fire input; needs something that sees, such as a radar'],
+      ['dock-to', false, 'needs something with a latch input'],
       ['guide', false, 'needs something with one of these inputs: spin, swivel, deflect; needs something that sees, such as a seeker'],
       ['hover', true, undefined],
     ]);
-    expect(shelfOffers(armed, registry, shelf).map((o) => o.ok)).toEqual([true, true, true]);
+    expect(shelfOffers(armed, registry, shelf).map((o) => o.ok)).toEqual([true, false, true, true]);
     expect(shelfOffers(bp({ parts: [{ part: 'core', x: 0, y: 0 }] }), registry, shelf).find((o) => o.entry.id === 'hover')?.reason).toBe('needs something with a throttle input');
   });
 

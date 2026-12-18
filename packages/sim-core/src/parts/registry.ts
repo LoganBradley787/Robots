@@ -106,12 +106,12 @@ const SHIPPED: Array<[string, unknown]> = [
   ['cannon.json', cannon],
   ['lance.json', lance],
   ['heavyrotator.json', heavyrotator],
+  ['reactor.json', reactor],
+  ['smallreactor.json', smallreactor],
   ['docksocket.json', docksocket],
   ['heavydocksocket.json', heavydocksocket],
   ['dockplug.json', dockplug],
   ['heavydockplug.json', heavydockplug],
-  ['reactor.json', reactor],
-  ['smallreactor.json', smallreactor],
 ];
 
 let shipped: PartRegistry | null = null;

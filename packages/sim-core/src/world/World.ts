@@ -2518,7 +2518,7 @@ export class World {
       for (const part of robot.parts.values()) {
         if (part.guestOf === undefined) continue;
         const at = this.partPose(robot, part);
-        sleepers.push({ x: at.x + 0.5 * Math.cos(at.angle) - 0.5 * Math.sin(at.angle), y: at.y + 0.5 * Math.sin(at.angle) + 0.5 * Math.cos(at.angle), robot: robot.id });
+        sleepers.push({ x: at.x + 0.5 * cos(at.angle) - 0.5 * sin(at.angle), y: at.y + 0.5 * sin(at.angle) + 0.5 * cos(at.angle), robot: robot.id });
       }
     }
     return { links, seams, sleepers };

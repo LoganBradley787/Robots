@@ -22,5 +22,5 @@
   "acts": "N",
   "behavior": "dockPlug",
   "behaviorConfig": { "key": 2, "seek": 300 },
-  "sprite": { "frame": "part.dockplug" }
+  "sprite": { "frame": "part.heavydockplug" }
 }

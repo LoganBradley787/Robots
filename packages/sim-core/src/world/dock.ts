@@ -2,7 +2,7 @@ import type { BodyId, PhysicsWorld } from '../physics/PhysicsWorld';
 import { faceDir, rotateCell } from '../parts/faces';
 import { dockFace, dockRole } from '../behaviors/dock';
 import type { PartInstance, Robot } from './Robot';
-import { atan2, cos, sin } from '../math/fdlibm';
+import { atan2, cos, hypot, sin } from '../math/fdlibm';
 
 /**
  * Combine: the magnet pass (once a tick, after behaviors, before the physics step). Every latching dock socket pulls
@@ -197,7 +197,7 @@ export function runDocks(host: DockHost, dt: number): Snap[] {
     let bestD = seek;
     for (const s of sockets) {
       if (s.robot === p.robot || s.key !== p.key) continue;
-      const d = Math.hypot(s.x - p.x, s.y - p.y);
+      const d = hypot(s.x - p.x, s.y - p.y);
       if (d < bestD && !host.blind(p.x, p.y, s.x, s.y)) {
         bestD = d;
         best = s;
@@ -221,7 +221,7 @@ export function runDocks(host: DockHost, dt: number): Snap[] {
     for (const p of plugs) {
       if (p.robot === s.robot || p.key !== s.key || taken.has(p.part)) continue;
       if (p.latch <= 0.5) continue;
-      const d = Math.hypot(p.x - s.x, p.y - s.y);
+      const d = hypot(p.x - s.x, p.y - s.y);
       if (d < bestD) {
         bestD = d;
         best = p;
@@ -264,7 +264,7 @@ export function runDocks(host: DockHost, dt: number): Snap[] {
     physics.addTorque(best.body, torque);
     physics.addTorque(s.body, -torque);
     // Snap: close, square and slow.
-    const rel = Math.hypot(rvx, rvy);
+    const rel = hypot(rvx, rvy);
     const degrees = (Math.abs(err) * 180) / Math.PI;
     if (d <= cfg(s.part, 'snapMeters', 0.3) && degrees <= cfg(s.part, 'snapDegrees', 10) && rel <= cfg(s.part, 'snapSpeed', 3)) {
       if (snapped.has(s.robot) || snapped.has(best.robot)) continue;

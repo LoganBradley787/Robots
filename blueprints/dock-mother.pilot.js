@@ -5,7 +5,7 @@
 const height = param('height', 10, { min: 3, max: 40 }); // m it waits at
 const carry = param('carry', 8, { min: 2, max: 60 }); // s it carries the pup before letting go
 const apart = param('apart', 6, { min: 1, max: 60 }); // s it waits with the socket shut after a release
-const lean = param('lean', 0.3, { min: 0, max: 1 }); // radians of lean when it flies sideways
+const lean = param('lean', 0.25, { min: 0, max: 1 }); // radians of lean when it flies sideways
 
 function setup() {
   state.mode = 'wait';
@@ -17,12 +17,24 @@ function setup() {
 }
 
 function fly(tx, ty) {
-  const err = ty - self.pos.y;
+  const err = clamp(ty - self.pos.y, -5, 5);
   state.base = clamp(state.base + 0.1 * err * dt, 0, 1);
-  set('lift', 'throttle', clamp(state.base + 0.15 * err - 0.3 * self.vel.y, 0, 1));
-  const want = clamp(-0.12 * (tx - self.pos.x) + 0.25 * self.vel.x, -lean, lean);
-  const turn = 3 * (want - self.angle) - 1.5 * self.angVel;
-  set('gyro', 'spin', clamp(-turn, -1, 1));
+  const lift = clamp(state.base + 0.15 * err - 0.3 * self.vel.y, 0, 1);
+  const dx = clamp(tx - self.pos.x, -10, 10);
+  const want = clamp(-0.06 * dx + 0.15 * self.vel.x, -lean, lean);
+  const turn = clamp(3 * (want - self.angle) - 1.5 * self.angVel, -1, 1);
+  // Its own propellers and, docked, the pup's too: level by pushing harder on the side that must rise.
+  const c = Math.cos(self.angle);
+  const s = Math.sin(self.angle);
+  const props = parts.filter((p) => p.type === 'propeller');
+  let span = 0.5;
+  const along = props.map((p) => {
+    const x = c * (p.mid.x - self.pos.x) + s * (p.mid.y - self.pos.y);
+    span = Math.max(span, Math.abs(x));
+    return x;
+  });
+  props.forEach((p, i) => set(p.id, 'throttle', clamp(lift + 0.3 * turn * along[i] / span, 0, 1)));
+  for (const p of parts) if (p.type === 'gyro') set(p.id, 'spin', -turn);
 }
 
 function tick() {

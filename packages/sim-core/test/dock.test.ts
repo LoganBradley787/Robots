@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import flatJson from '../../../worlds/flat.json';
 import { parseWorldFile } from '../src/world/WorldFile';
 import { World } from '../src/world/World';
+import { validateBlueprint } from '../src/blueprint/validate';
+import { defaultRegistry } from '../src/parts/registry';
 
 const flat = parseWorldFile(flatJson);
 const press = (robot: number, ...keys: string[]) => [{ robot, pressed: keys, released: [] as string[] }];
@@ -101,4 +103,31 @@ describe('combine (dock parts)', () => {
     };
     expect(await run()).toBe(await run());
   });
+
+  it('spawns a robot with guests already docked (docked field), and they burst off as themselves', async () => {
+    const w = await World.create({ seed: 1 }, flat);
+    const combined = { ...HOST, docked: [{ socket: 'sock', recipe: 'guest' }], recipes: { guest: GUEST } };
+    const h = w.spawnBlueprint(combined, { x: -100, y: 0.5 });
+    expect(h.parts.size).toBe(9);
+    expect([...h.parts.values()].filter((p) => p.guestOf?.name === 'guest').length).toBe(1);
+    w.step();
+    w.step();
+    expect(w.partOutput(h.id, 'docksocket@1,1', 'docked')).toBe(1);
+    w.step(press(h.id, 'r'));
+    w.step();
+    const woke = w.events.find((e) => e.kind === 'coreWoke');
+    expect(w.robotById((woke as { robot: number }).robot)?.name).toBe('guest');
+    w.dispose();
+  });
+
+  it('says what is wrong with a docked list it cannot place', () => {
+    const r = defaultRegistry();
+    const bad = validateBlueprint({ ...HOST, docked: [{ socket: 'nope', recipe: 'guest' }], recipes: { guest: GUEST } }, r);
+    expect(bad.issues.find((i) => i.code === 'BAD_DOCKED')?.message).toMatch(/socket 'nope'.*sock/);
+    const missing = validateBlueprint({ ...HOST, docked: [{ socket: 'sock', recipe: 'other' }], recipes: { guest: GUEST } }, r);
+    expect(missing.issues.find((i) => i.code === 'BAD_DOCKED')?.message).toMatch(/no recipe named 'other'/);
+    const overlap = validateBlueprint({ ...HOST, grid: ['. F .', 'F s F', 'F C F'], docked: [{ socket: 'sock', recipe: 'guest' }], recipes: { guest: GUEST } }, r);
+    expect(overlap.issues.find((i) => i.code === 'BAD_DOCKED')?.message).toMatch(/overlap/);
+  });
 });
+

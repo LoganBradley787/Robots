@@ -220,6 +220,46 @@
         "h": 64
       }
     },
+    "part.heavydocksocket": {
+      "frame": {
+        "x": 3,
+        "y": 479,
+        "w": 128,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 64
+      }
+    },
+    "part.heavydockplug": {
+      "frame": {
+        "x": 135,
+        "y": 479,
+        "w": 128,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 128,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 128,
+        "h": 64
+      }
+    },
     "part.warhead": {
       "frame": {
         "x": 275,
@@ -582,7 +622,7 @@
     },
     "part.laser": {
       "frame": {
-        "x": 3,
+        "x": 267,
         "y": 479,
         "w": 64,
         "h": 128
@@ -602,7 +642,7 @@
     },
     "part.cannon": {
       "frame": {
-        "x": 71,
+        "x": 335,
         "y": 479,
         "w": 128,
         "h": 256
@@ -622,7 +662,7 @@
     },
     "part.lance": {
       "frame": {
-        "x": 203,
+        "x": 467,
         "y": 479,
         "w": 64,
         "h": 256
@@ -682,7 +722,7 @@
     },
     "part.reactor": {
       "frame": {
-        "x": 271,
+        "x": 535,
         "y": 479,
         "w": 192,
         "h": 192
@@ -902,7 +942,7 @@
     },
     "part.fabbay": {
       "frame": {
-        "x": 467,
+        "x": 731,
         "y": 479,
         "w": 192,
         "h": 384
@@ -1025,7 +1065,7 @@
     "image": "parts.png",
     "format": "RGBA8888",
     "size": {
-      "w": 662,
+      "w": 926,
       "h": 866
     },
     "scale": "1"

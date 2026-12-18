@@ -25,5 +25,5 @@
   "acts": "N",
   "behavior": "dockSocket",
   "behaviorConfig": { "key": 2, "reach": 6, "pull": 3000, "align": 1000, "snapMeters": 0.3, "snapDegrees": 10, "snapSpeed": 3, "separation": 12 },
-  "sprite": { "frame": "part.docksocket" }
+  "sprite": { "frame": "part.heavydocksocket" }
 }
