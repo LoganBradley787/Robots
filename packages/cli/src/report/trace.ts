@@ -155,6 +155,12 @@ export class Tracer {
           push(e.robot, 'decoupled', `${e.part} fired${pose !== undefined ? ` (robot tilted ${pose.toFixed(1)} deg)` : ''}`);
           break;
         }
+        case 'docked':
+          push(e.robot, 'docked', `CLANK: ${e.name} (${this.letter(e.guest)}) docked into ${e.part} as ${e.scope}`);
+          break;
+        case 'dockBlocked':
+          push(e.robot, 'dockBlocked', `${e.part} refused a snap: ${e.why}`);
+          break;
         case 'coreWoke': {
           const keys = w.controller(e.robot)?.keys ?? [];
           const scripts = w.scripts(e.robot).map((s) => s.id + (s.enabled ? '' : ' (off)'));

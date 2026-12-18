@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "trinity-wing-l",
+  "kind": "piece",
+  "grid": [
+    "p  p  p  .",
+    "F  C  F  k",
+    "M< B  G  ."
+  ],
+  "legend": {
+    "p": { "part": "propeller", "auto": false, "tags": ["lift"] },
+    "k": { "part": "dockplug", "rot": 270, "tags": ["plug"], "auto": false },
+    "M<": { "part": "gun", "rot": 90, "auto": false }
+  },
+  "autoControls": false,
+  "scripts": [{ "id": "pilot", "source": { "file": "trinity-wing-l.pilot.js" } }]
+}

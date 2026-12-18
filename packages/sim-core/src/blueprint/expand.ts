@@ -1,9 +1,9 @@
 import { isRotation } from '../parts/faces';
 import type { Rotation } from '../parts/types';
 import { DEFAULT_LEGEND } from './legend';
-import type { Binding, BindingMode, Blueprint, CoreControls, Issue, LegendEntry, PlacedPart, Recipe, ScriptSpec } from './types';
+import type { Binding, BindingMode, Blueprint, CoreControls, DockedGuest, Issue, LegendEntry, PlacedPart, Recipe, ScriptSpec } from './types';
 
-const TOP_KEYS = ['format', 'name', 'kind', 'grid', 'legend', 'parts', 'bindings', 'scripts', 'primaryCore', 'corePriority', 'autoControls', 'cores', 'recipes', 'modules'];
+const TOP_KEYS = ['format', 'name', 'kind', 'grid', 'legend', 'parts', 'bindings', 'scripts', 'primaryCore', 'corePriority', 'autoControls', 'cores', 'recipes', 'modules', 'docked'];
 const MODES: readonly BindingMode[] = ['hold', 'toggle', 'pulse', 'script'];
 
 type Obj = Record<string, unknown>;
@@ -78,6 +78,7 @@ export function expandBlueprint(raw: unknown): { blueprint?: Blueprint; issues: 
   const cores = readCores(raw.cores, err);
   const recipes = readRecipes(raw.recipes, err);
   const modules = readModules(raw.modules, err);
+  const docked = readDocked(raw.docked, err);
   if (issues.length > 0) return { issues };
 
   const blueprint: Blueprint = { format: 1, name: raw.name as string, parts, bindings, scripts, continuations };
@@ -88,7 +89,26 @@ export function expandBlueprint(raw: unknown): { blueprint?: Blueprint; issues: 
   if (cores.length > 0) blueprint.cores = cores;
   if (recipes.length > 0) blueprint.recipes = recipes;
   if (modules.length > 0) blueprint.modules = modules;
+  if (docked.length > 0) blueprint.docked = docked;
   return { blueprint, issues };
+}
+
+/** Combine: `docked`, a list of `{ socket, recipe }`: guests that start docked. */
+function readDocked(raw: unknown, err: Err): DockedGuest[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    err('BAD_FORMAT', 'docked must be a list like [{ "socket": "left", "recipe": "trinity-wing" }]', { path: 'docked' });
+    return [];
+  }
+  const out: DockedGuest[] = [];
+  raw.forEach((d: unknown, i) => {
+    if (!isObj(d) || !isNonEmptyString(d.socket) || !isNonEmptyString(d.recipe)) {
+      err('BAD_FORMAT', `docked[${i}] must be { "socket": "<socket tag or id>", "recipe": "<recipe name>" }`, { path: `docked.${i}` });
+      return;
+    }
+    out.push({ socket: d.socket as string, recipe: d.recipe as string });
+  });
+  return out;
 }
 
 /**

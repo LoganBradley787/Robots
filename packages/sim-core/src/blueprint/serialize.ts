@@ -60,6 +60,7 @@ export function toFileJson(bp: Blueprint, registry: PartRegistry, opts: { inline
     }
     out.cores = cores;
   }
+  if (bp.docked && bp.docked.length > 0) out.docked = bp.docked.map((d) => ({ ...d }));
   if (bp.recipes && bp.recipes.length > 0) {
     const recipes: Record<string, unknown> = {};
     for (const r of bp.recipes) Object.defineProperty(recipes, r.name, { value: toFileJson(r.blueprint, registry, opts), enumerable: true, writable: true, configurable: true });

@@ -29,6 +29,7 @@ import { loadBlueprint, validateBlueprint } from '../blueprint/validate';
 import { newPart, spawnRobot } from '../assembly/spawn';
 import { partCells, rootPartId } from '../assembly/assemble';
 import { placeBlueprint } from '../blueprint/place';
+import { toFileJson } from '../blueprint/serialize';
 import { buildSeconds, hollowAt, recipePlacement, recipeStats, scopeBase } from '../fabricate/recipe';
 import { footprintMiddle, partMass } from '../parts/footprint';
 import { rebuildRobot, type BodyMotion } from '../assembly/rebuild';
@@ -48,7 +49,7 @@ import { scopedView } from '../control/target';
 import { Grapples, type GrappleHost } from './grapple';
 import { clampPose, dockParts, runDocks, type DockHost, type Snap } from './dock';
 import { dockFace } from '../behaviors/dock';
-import { dockTurn, guestAnchor, movePart, ownBlueprint, seamCuts, unscopeTags, unscoped } from '../assembly/absorb';
+import { dockAll, dockTurn, guestAnchor, movePart, ownBlueprint, seamCuts, unscopeTags, unscoped } from '../assembly/absorb';
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
 import { busyTicks, jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
@@ -684,8 +685,25 @@ export class World {
   spawnBlueprint(raw: unknown, at: { x: number; y: number }, opts: SpawnOptions = {}): Robot {
     const team = opts.team ?? 0;
     if (!Number.isInteger(team) || team < 0) throw new Error(`team must be a whole number, 0 or more, got ${String(team)}`);
-    const { blueprint, plan } = loadBlueprint(raw, this.registry);
+    let { blueprint, plan } = loadBlueprint(raw, this.registry);
+    const ownParts = blueprint.parts.length;
+    // Combine: guests that start docked are placed first, as a snap would place them.
+    const docking = blueprint.docked !== undefined && blueprint.docked.length > 0 ? dockAll(blueprint, this.registry) : undefined;
+    if (docking && !docking.ok) throw new Error(`${blueprint.name}: ${docking.error}`);
+    if (docking?.ok) ({ blueprint, plan } = loadBlueprint(toFileJson(docking.blueprint, this.registry, { inlineScripts: true }), this.registry));
     const robot = spawnRobot(this.physics, this.registry, blueprint, plan, { id: this.nextRobotId++, tick: this.tickCount, at, team });
+    if (docking?.ok) {
+      for (const [id, faces] of docking.cuts) {
+        const p = robot.parts.get(id);
+        if (p) p.cut = [...(p.cut ?? []), ...faces];
+      }
+      for (const g of docking.guests) {
+        const core = g.core === undefined ? undefined : robot.parts.get(g.core);
+        if (core) core.guestOf = { name: g.name, scope: g.scope, team };
+      }
+      robot.firstCopy ??= ownParts;
+      if (docking.cuts.size > 0) this.dirty.add(robot);
+    }
     this.robots.push(robot);
     this.byId.set(robot.id, robot);
     this.decoyCache = undefined;
