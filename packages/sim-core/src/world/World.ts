@@ -2314,6 +2314,18 @@ export class World {
       robots: this.robots,
       controlled: (robot) => this.controllers.has(robot.id),
       input: (robot, part, name) => this.channels.get(robot.id)?.get(part.id)?.get(name) ?? 0,
+      blind: (ax, ay, bx, by) => {
+        const bubbles = this.jamBubbles();
+        if (bubbles) {
+          const d = hypot(bx - ax, by - ay);
+          for (const at of [{ x: ax, y: ay }, { x: bx, y: by }]) {
+            const near = jamNear(bubbles, at);
+            if (near !== undefined && !(d <= near)) return true;
+          }
+        }
+        for (const c of this.blockingClouds()) if (smokeBlocks(c, ax, ay, bx, by)) return true;
+        return false;
+      },
     });
   }
 

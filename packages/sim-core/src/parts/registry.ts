@@ -39,6 +39,7 @@ import heavyrotator from './defs/heavyrotator.json';
 import docksocket from './defs/docksocket.json';
 import heavydocksocket from './defs/heavydocksocket.json';
 import dockplug from './defs/dockplug.json';
+import heavydockplug from './defs/heavydockplug.json';
 
 export class PartRegistry {
   private readonly defs = new Map<string, PartDef>();
@@ -108,6 +109,7 @@ const SHIPPED: Array<[string, unknown]> = [
   ['docksocket.json', docksocket],
   ['heavydocksocket.json', heavydocksocket],
   ['dockplug.json', dockplug],
+  ['heavydockplug.json', heavydockplug],
   ['reactor.json', reactor],
   ['smallreactor.json', smallreactor],
 ];

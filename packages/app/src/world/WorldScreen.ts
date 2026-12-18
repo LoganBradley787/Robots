@@ -1367,7 +1367,8 @@ export class WorldScreen {
       if (ev?.kind === 'docked') {
         this.effects.clank(ev.x, ev.y);
         if (this.onScreen(ev.x, ev.y)) this.shake = Math.max(this.shake, 7);
-        if (this.focusId === ev.guest) this.focusId = ev.robot;
+        // Following (or driving) the guest: follow the robot it is part of now, and drive that one if it is yours.
+        if (this.focusId === ev.guest) this.focus(ev.robot);
       }
       if (ev?.kind === 'dockBlocked') this.effects.refused(ev.x, ev.y);
       if (ev?.kind === 'shellHit') this.effects.hit(ev.x, ev.y);

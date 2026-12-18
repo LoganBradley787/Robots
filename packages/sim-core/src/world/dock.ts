@@ -17,6 +17,8 @@ export interface DockHost {
   /** Whether a core is in charge of the robot: a wreck latches nothing. */
   controlled(robot: Robot): boolean;
   input(robot: Robot, part: PartInstance, name: string): number;
+  /** Whether a plug's sensor cannot see from a to b: a jammer's bubble or a smoke cloud in the way, as for any sensor. */
+  blind(ax: number, ay: number, bx: number, by: number): boolean;
 }
 
 /** A socket and plug ready to weld. */
@@ -196,7 +198,7 @@ export function runDocks(host: DockHost, dt: number): Snap[] {
     for (const s of sockets) {
       if (s.robot === p.robot || s.key !== p.key) continue;
       const d = Math.hypot(s.x - p.x, s.y - p.y);
-      if (d < bestD) {
+      if (d < bestD && !host.blind(p.x, p.y, s.x, s.y)) {
         bestD = d;
         best = s;
       }
