@@ -2346,7 +2346,8 @@ export class World {
     const sFace = dockFace(socket);
     const pFace = dockFace(plug);
     if (sFace === undefined || pFace === undefined) return;
-    if (guest.groups.length !== 1) return this.dockBlocked(host, socket, 'guest has joints');
+    // A guest with joints (a turret on a rotator, wheels) docks too: its parts go into the host's blueprint and the
+    // rebuild works its bodies and joints out again (review fix, 2026-12-18). Its arms go back to their rest pose.
     const turn = dockTurn(sFace, pFace);
     if (turn === undefined) return this.dockBlocked(host, socket, 'plug cannot face the socket');
     const own = ownBlueprint(guest);

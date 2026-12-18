@@ -53,6 +53,30 @@ describe('combine (dock parts)', () => {
     w.dispose();
   });
 
+  it('docks a guest with joints (a gun on a rotator): the rebuild gives the host its joint, and a release takes it back', async () => {
+    const w = await World.create({ seed: 1 }, flat);
+    const host = w.spawnBlueprint(HOST, { x: -100, y: 0.5 });
+    const TURRET = { ...GUEST, name: 'turret', grid: ['g .', 'r .', 'F C', '. k'], legend: { ...GUEST.legend, r: { part: 'rotator' }, g: { part: 'gun' } } };
+    const guest = w.spawnBlueprint(TURRET, { x: -100, y: 4.5 });
+    expect(guest.groups.length).toBe(2);
+    w.step([...press(host.id, 'l'), ...press(guest.id, 'l')]);
+    for (let i = 0; i < 240 && !w.events.some((e) => e.kind === 'docked'); i++) w.step();
+    expect(w.events.find((e) => e.kind === 'dockBlocked')).toBeUndefined();
+    expect(w.events.find((e) => e.kind === 'docked')).toMatchObject({ robot: host.id, guest: guest.id });
+    w.step();
+    const h = w.robotById(host.id)!;
+    expect(h.groups.length).toBe(2);
+    expect(h.parts.size).toBe(11);
+    for (let i = 0; i < 30; i++) w.step();
+    w.step(press(host.id, 'r'));
+    w.step();
+    const woke = w.events.find((e) => e.kind === 'coreWoke') as { robot: number } | undefined;
+    const back = w.robotById(woke?.robot ?? -1);
+    expect(back?.name).toBe('turret');
+    expect(back?.groups.length).toBe(2);
+    w.dispose();
+  });
+
   it('lets the guest go on release: it wakes as itself, with its own name, tags and controls', async () => {
     const { w, host } = await dockScene();
     for (let i = 0; i < 240 && !w.events.some((e) => e.kind === 'docked'); i++) w.step();
