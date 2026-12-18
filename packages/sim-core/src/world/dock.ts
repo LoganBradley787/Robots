@@ -94,8 +94,14 @@ function clampOf(physics: PhysicsWorld, robot: Robot, part: PartInstance, latch:
   };
 }
 
+/** The clamp face's middle and outward normal in the world, for drawing. Read only. */
+export function clampPose(physics: PhysicsWorld, robot: Robot, part: PartInstance): { x: number; y: number; nx: number; ny: number } | undefined {
+  const c = clampOf(physics, robot, part, 0);
+  return c ? { x: c.x, y: c.y, nx: c.nx, ny: c.ny } : undefined;
+}
+
 /** Whether the socket has a part of its own robot across its clamp face, attached back through it: a guest hangs on. */
-function hasGuest(robot: Robot, socket: PartInstance): PartInstance | undefined {
+export function hasGuest(robot: Robot, socket: PartInstance): PartInstance | undefined {
   const face = dockFace(socket);
   if (face === undefined || (socket.cut ?? []).includes(face)) return undefined;
   const d = faceDir(face);
@@ -157,6 +163,8 @@ export function runDocks(host: DockHost, dt: number): Snap[] {
           st.guestMass = guest ? guestMass(robot, part, guest) : 0;
           delete st.toX;
           delete st.toY;
+          delete st.fromX;
+          delete st.fromY;
         }
         if (!guest && latch > 0.5) {
           const c = clampOf(physics, robot, part, latch);
@@ -225,6 +233,8 @@ export function runDocks(host: DockHost, dt: number): Snap[] {
       st.pulling = 1;
       st.toX = best.x;
       st.toY = best.y;
+      st.fromX = s.x;
+      st.fromY = s.y;
     }
     const pst = best.part.dock;
     if (pst) {

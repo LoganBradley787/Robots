@@ -46,7 +46,7 @@ import { WIND_ACT } from '../behaviors/cannon';
 import type { Binding, Blueprint, CoreControls, PlacedPart, ScriptSpec } from '../blueprint/types';
 import { scopedView } from '../control/target';
 import { Grapples, type GrappleHost } from './grapple';
-import { runDocks, type DockHost, type Snap } from './dock';
+import { clampPose, dockParts, runDocks, type DockHost, type Snap } from './dock';
 import { dockFace } from '../behaviors/dock';
 import { carryState, dockTurn, guestAnchor, ownBlueprint, seamCuts, unscopeTags, unscoped } from '../assembly/absorb';
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
@@ -2449,6 +2449,49 @@ export class World {
       input: (robot, part, name) => this.channels.get(robot.id)?.get(part.id)?.get(name) ?? 0,
       muzzle: (robot, part) => this.muzzle(robot, part),
     });
+  }
+
+  /**
+   * Combine, for drawing: magnet links (a pulling socket's clamp to its plug, with the socket's reach), seams (a docked
+   * socket's clamp face, which way it faces, and the weaker of the socket's and the plug's health), and sleeping guest
+   * cores. Read only.
+   */
+  liveDocks(): {
+    links: { x1: number; y1: number; x2: number; y2: number; reach: number }[];
+    seams: { x: number; y: number; nx: number; ny: number; health: number }[];
+    sleepers: { x: number; y: number; robot: number }[];
+  } {
+    const links: { x1: number; y1: number; x2: number; y2: number; reach: number }[] = [];
+    const seams: { x: number; y: number; nx: number; ny: number; health: number }[] = [];
+    const sleepers: { x: number; y: number; robot: number }[] = [];
+    for (const robot of this.robots) {
+      const list = dockParts(robot);
+      for (const part of list) {
+        const st = part.dock;
+        if (!st) continue;
+        if (st.pulling === 1 && st.fromX !== undefined && st.fromY !== undefined && st.toX !== undefined && st.toY !== undefined) {
+          links.push({ x1: st.fromX, y1: st.fromY, x2: st.toX, y2: st.toY, reach: part.def.behaviorConfig?.reach ?? 4 });
+        }
+        if (st.docked === 1 && part.def.behavior === 'dockSocket') {
+          const c = clampPose(this.physics, robot, part);
+          if (!c) continue;
+          let health = part.health / part.def.health;
+          const d = faceDir(dockFace(part) ?? 'N');
+          for (const q of list) {
+            if (q === part || q.def.behavior !== 'dockPlug' || q.x !== part.x + d.x || q.y !== part.y + d.y) continue;
+            health = Math.min(health, q.health / q.def.health);
+          }
+          seams.push({ x: c.x, y: c.y, nx: c.nx, ny: c.ny, health });
+        }
+      }
+      if (list.length === 0) continue;
+      for (const part of robot.parts.values()) {
+        if (part.guestOf === undefined) continue;
+        const at = this.partPose(robot, part);
+        sleepers.push({ x: at.x + 0.5 * Math.cos(at.angle) - 0.5 * Math.sin(at.angle), y: at.y + 0.5 * Math.sin(at.angle) + 0.5 * Math.cos(at.angle), robot: robot.id });
+      }
+    }
+    return { links, seams, sleepers };
   }
 
   /** Batch: every grapple rope's two ends in the world, for drawing. Read only. */

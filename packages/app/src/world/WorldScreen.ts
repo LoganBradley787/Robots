@@ -17,6 +17,7 @@ import { RepairSparks } from '../render/RepairSparks';
 import { BoltsView } from '../render/BoltsView';
 import { SmokeView } from '../render/SmokeView';
 import { RopesView } from '../render/RopesView';
+import { DockView } from '../render/DockView';
 import { buildTerrainView } from '../render/TerrainView';
 import { buildGridView } from '../render/GridView';
 import { TERRAIN } from '../render/assetKeys';
@@ -162,6 +163,8 @@ export class WorldScreen {
   private shake = 0;
   private readonly smoke = new SmokeView();
   private readonly ropes = new RopesView();
+  private readonly docks = new DockView();
+  private dockClock = 0;
   private readonly stepper: FixedStepper;
   private readonly grid: Graphics;
   private readonly scale = new GroundScale();
@@ -271,6 +274,7 @@ export class WorldScreen {
     renderer.world.addChildAt(this.shells.root, renderer.world.getChildIndex(this.effects.root) + 1);
     renderer.world.addChildAt(this.smoke.root, renderer.world.getChildIndex(this.shells.root) + 1);
     renderer.world.addChildAt(this.ropes.root, renderer.world.getChildIndex(this.shells.root) + 1);
+    renderer.world.addChildAt(this.docks.root, renderer.world.getChildIndex(this.ropes.root) + 1);
     // Beams glow over smoke and ropes.
     renderer.world.addChildAt(this.beams.root, renderer.world.getChildIndex(this.smoke.root) + 1);
     renderer.world.addChildAt(this.bolts.root, renderer.world.getChildIndex(this.beams.root) + 1);
@@ -1254,6 +1258,8 @@ export class WorldScreen {
     this.repairs.draw(this.world, alpha, simDt);
     this.smoke.draw(this.world.smokeClouds());
     this.ropes.draw(this.world.liveRopes());
+    this.dockClock += simDt;
+    this.docks.draw(this.world.liveDocks(), this.world.tick, this.dockClock);
     const focus = this.world.robots.find((r) => r.id === this.focusId);
     if (focus) this.cam = followTarget(this.cam, anchorPosition(this.world, focus, alpha), ticker.deltaMS / 1000);
     this.scale.visible = this.grid.visible;
@@ -1356,6 +1362,13 @@ export class WorldScreen {
       if (notice) this.onNotice?.(notice);
       if (ev?.kind === 'explosion') this.effects.explosion(ev.x, ev.y, ev.radius);
       if (ev?.kind === 'decoupled') this.effects.spark(ev.x, ev.y);
+      // Combine: CLANK, and the camera moves from a guest that docked to the robot it is part of now.
+      if (ev?.kind === 'docked') {
+        this.effects.clank(ev.x, ev.y);
+        if (this.onScreen(ev.x, ev.y)) this.shake = Math.max(this.shake, 7);
+        if (this.focusId === ev.guest) this.focusId = ev.robot;
+      }
+      if (ev?.kind === 'dockBlocked') this.effects.refused(ev.x, ev.y);
       if (ev?.kind === 'shellHit') this.effects.hit(ev.x, ev.y);
       // M15: charged guns. A ring of light at the barrel on firing (and a jolt of the camera for the cannon), a
       // blue-white burst where a bolt takes a part, a grey-blue puff on a backfire.

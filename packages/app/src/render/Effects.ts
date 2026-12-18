@@ -86,6 +86,46 @@ export class Effects {
     });
   }
 
+  /**
+   * Combine: a guest docked, CLANK: a white flash, a blue ring snapping shut, and a burst of sparks off the seam.
+   */
+  clank(x: number, y: number): void {
+    const p = toScreen({ x, y });
+    const r = PIXELS_PER_METER;
+    this.add(p, 0.14, (g, t) => {
+      const k = t / 0.14;
+      g.circle(0, 0, r * (0.6 + 1.2 * k)).fill({ color: 0xffffff, alpha: 0.95 * (1 - k) });
+    }, true);
+    this.add(p, 0.4, (g, t) => {
+      const k = t / 0.4;
+      // A ring that closes in, the magnet clamping.
+      g.circle(0, 0, r * (2.4 - 1.8 * k)).stroke({ color: BOLT_BLUE, width: 6 * (1 - k) + 1, alpha: 0.9 * (1 - k) });
+      g.circle(0, 0, r * (0.4 + 2.5 * k)).stroke({ color: BOLT_PALE, width: 3, alpha: 0.7 * (1 - k) });
+    }, true);
+    const sparks = Array.from({ length: 22 }, () => ({ a: Math.random() * Math.PI * 2, speed: (3 + Math.random() * 5) * r, life: 0.25 + Math.random() * 0.35 }));
+    this.add(p, 0.6, (g, t) => {
+      for (const { a, speed, life } of sparks) {
+        if (t >= life) continue;
+        const k = t / life;
+        const d = speed * t;
+        const tail = Math.max(0, d - 0.3 * r);
+        g.moveTo(Math.cos(a) * tail, Math.sin(a) * tail + 5 * r * t * t)
+          .lineTo(Math.cos(a) * d, Math.sin(a) * d + 5 * r * t * t)
+          .stroke({ color: 0xffe2a0, width: 3, alpha: 1 - k });
+      }
+    }, true);
+  }
+
+  /** Combine: a snap refused (the guest would overlap): a few red sparks. */
+  refused(x: number, y: number): void {
+    const p = toScreen({ x, y });
+    const r = 0.5 * PIXELS_PER_METER;
+    this.add(p, 0.3, (g, t) => {
+      const k = t / 0.3;
+      g.circle(0, 0, r * (0.4 + k)).stroke({ color: 0xff3030, width: 3, alpha: 1 - k });
+    }, true);
+  }
+
   /** A shell hit something (M13): a tiny spark. */
   hit(x: number, y: number): void {
     const p = toScreen({ x, y });

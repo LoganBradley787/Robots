@@ -132,6 +132,8 @@ export interface DockState {
   /** For drawing: the pulled pair's other end (world), and the gap. Not hashed. */
   toX?: number;
   toY?: number;
+  fromX?: number;
+  fromY?: number;
 }
 
 /** The parts that share one rigid body. */
