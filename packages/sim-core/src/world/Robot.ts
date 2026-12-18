@@ -94,6 +94,16 @@ export interface PartInstance {
   fired?: boolean;
   /** What a container part (one with `resource` in its def) holds now. Starts full. Undefined for other parts, and one burnt out. */
   stored?: number;
+  /**
+   * Combine: a dock socket's or plug's state, written by the world's dock pass once a tick (`world/dock.ts`).
+   * Undefined for other parts and for a dock part that never latched or docked. Hashed once set.
+   */
+  dock?: DockState;
+  /**
+   * Combine: on a guest's core while it is docked into another robot: who it was, so it wakes as itself when its piece
+   * comes off (its name, its scope in the host, its team). Hashed once set.
+   */
+  guestOf?: { name: string; scope: string; team: number };
   /** M12: the part's cells when they differ from its def's (a stretchy part placed at another size). */
   readonly footprint?: FootprintCell[];
   /** The robot it was last listed under (`partLists`): the one holding it, once that robot's lists are up to date. Derived, never hashed. */
@@ -103,6 +113,25 @@ export interface PartInstance {
   /** Offset of this part's cell from its group's origin cell, in meters (body frame). */
   localX: number;
   localY: number;
+}
+
+/** Combine: a dock part's state (`PartInstance.dock`). */
+export interface DockState {
+  /** 1 while a guest hangs on the socket (or the plug hangs on a socket) through the clamp face. */
+  docked: number;
+  /** 1 while the socket's magnets pull a plug. */
+  pulling: number;
+  /** The share of its power the socket got this tick: the pull scales by it. */
+  grant: number;
+  /** A socket: kg of guest parts hanging on it. */
+  guestMass: number;
+  /** A plug: 1 while a latching socket of its key is in seek range; its range (m) and bearing (radians, world). */
+  open: number;
+  range: number;
+  bearing: number;
+  /** For drawing: the pulled pair's other end (world), and the gap. Not hashed. */
+  toX?: number;
+  toY?: number;
 }
 
 /** The parts that share one rigid body. */

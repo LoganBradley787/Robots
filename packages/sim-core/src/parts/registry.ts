@@ -36,6 +36,9 @@ import laser from './defs/laser.json';
 import cannon from './defs/cannon.json';
 import lance from './defs/lance.json';
 import heavyrotator from './defs/heavyrotator.json';
+import docksocket from './defs/docksocket.json';
+import heavydocksocket from './defs/heavydocksocket.json';
+import dockplug from './defs/dockplug.json';
 
 export class PartRegistry {
   private readonly defs = new Map<string, PartDef>();
@@ -102,6 +105,9 @@ const SHIPPED: Array<[string, unknown]> = [
   ['cannon.json', cannon],
   ['lance.json', lance],
   ['heavyrotator.json', heavyrotator],
+  ['docksocket.json', docksocket],
+  ['heavydocksocket.json', heavydocksocket],
+  ['dockplug.json', dockplug],
   ['reactor.json', reactor],
   ['smallreactor.json', smallreactor],
 ];

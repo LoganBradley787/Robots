@@ -1,0 +1,23 @@
+{
+  "id": "dockplug",
+  "name": "Dock plug",
+  "category": "Joints",
+  "about": "Docks this robot into another robot's dock socket. While latched, a socket that is latching pulls it in; it reads the range and bearing to the nearest open socket.",
+  "footprint": [{ "x": 0, "y": 0, "faces": ["N", "E", "S", "W"] }],
+  "mass": 1.5,
+  "health": 60,
+  "build": 0.8,
+  "symmetry": 4,
+  "inputs": [{ "name": "latch", "min": 0, "max": 1, "default": 0 }],
+  "outputs": [
+    { "name": "docked", "min": 0, "max": 1, "default": 0 },
+    { "name": "open", "min": 0, "max": 1, "default": 0 },
+    { "name": "range", "min": 0, "max": 300, "default": 300 },
+    { "name": "bearing", "min": -3.15, "max": 3.15, "default": 0 }
+  ],
+  "powerDraw": 0,
+  "acts": "N",
+  "behavior": "dockPlug",
+  "behaviorConfig": { "key": 1, "seek": 300 },
+  "sprite": { "frame": "part.dockplug" }
+}
