@@ -13,11 +13,10 @@ if (!out || !a || !b || !seed || !seconds) {
   console.error('usage: node scripts/hopper-duel.mjs <out> <a> <b> <seed> <seconds> [extra duel args...]');
   process.exit(2);
 }
-// Engine: QuickJS unless extra holds "--engine v8". QuickJS is the default because every baseline so far
-// (robots-fleet, the judging runs, the twin bars) ran on it. V8 is faster and fits ram_gb = 1: Node sizes its heap
-// to the job's cgroup (1800 s titan duels peaked at 300 to 400 MB under a 1 GB cap). Give a V8 run its own --label.
+// Engine: V8 unless extra holds "--engine quickjs". V8 and QuickJS give identical duel hashes; V8 is about 1.9x
+// faster but big fights (Bastion, Shatter pairs) need more than 1 GB, so hopper.toml asks for ram_gb = 1.5.
 const extra = [...rest];
-let engine = 'quickjs';
+let engine = 'v8';
 const at = extra.indexOf('--engine');
 if (at >= 0) {
   engine = extra[at + 1];
