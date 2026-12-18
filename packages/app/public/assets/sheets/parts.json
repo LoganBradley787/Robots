@@ -180,9 +180,49 @@
         "h": 64
       }
     },
-    "part.warhead": {
+    "part.docksocket": {
       "frame": {
         "x": 139,
+        "y": 71,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      }
+    },
+    "part.dockplug": {
+      "frame": {
+        "x": 207,
+        "y": 71,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      }
+    },
+    "part.warhead": {
+      "frame": {
+        "x": 275,
         "y": 71,
         "w": 64,
         "h": 64
@@ -202,7 +242,7 @@
     },
     "part.warhead.armed": {
       "frame": {
-        "x": 207,
+        "x": 343,
         "y": 71,
         "w": 64,
         "h": 64
@@ -222,7 +262,7 @@
     },
     "part.gyro": {
       "frame": {
-        "x": 275,
+        "x": 411,
         "y": 71,
         "w": 64,
         "h": 64
@@ -242,8 +282,8 @@
     },
     "part.rotator": {
       "frame": {
-        "x": 343,
-        "y": 71,
+        "x": 3,
+        "y": 139,
         "w": 64,
         "h": 64
       },
@@ -262,8 +302,8 @@
     },
     "part.heavyrotator": {
       "frame": {
-        "x": 411,
-        "y": 71,
+        "x": 71,
+        "y": 139,
         "w": 64,
         "h": 64
       },
@@ -282,7 +322,7 @@
     },
     "part.rotator.mount": {
       "frame": {
-        "x": 3,
+        "x": 139,
         "y": 139,
         "w": 64,
         "h": 64
@@ -302,7 +342,7 @@
     },
     "part.seeker": {
       "frame": {
-        "x": 71,
+        "x": 207,
         "y": 139,
         "w": 64,
         "h": 64
@@ -322,7 +362,7 @@
     },
     "part.booster": {
       "frame": {
-        "x": 139,
+        "x": 275,
         "y": 139,
         "w": 64,
         "h": 64
@@ -342,7 +382,7 @@
     },
     "part.heavywarhead": {
       "frame": {
-        "x": 207,
+        "x": 343,
         "y": 139,
         "w": 64,
         "h": 64
@@ -362,7 +402,7 @@
     },
     "part.heavywarhead.armed": {
       "frame": {
-        "x": 275,
+        "x": 411,
         "y": 139,
         "w": 64,
         "h": 64
@@ -382,46 +422,6 @@
     },
     "part.heavygyro": {
       "frame": {
-        "x": 343,
-        "y": 139,
-        "w": 64,
-        "h": 64
-      },
-      "rotated": false,
-      "trimmed": false,
-      "spriteSourceSize": {
-        "x": 0,
-        "y": 0,
-        "w": 64,
-        "h": 64
-      },
-      "sourceSize": {
-        "w": 64,
-        "h": 64
-      }
-    },
-    "part.densebattery": {
-      "frame": {
-        "x": 411,
-        "y": 139,
-        "w": 64,
-        "h": 64
-      },
-      "rotated": false,
-      "trimmed": false,
-      "spriteSourceSize": {
-        "x": 0,
-        "y": 0,
-        "w": 64,
-        "h": 64
-      },
-      "sourceSize": {
-        "w": 64,
-        "h": 64
-      }
-    },
-    "part.radar": {
-      "frame": {
         "x": 3,
         "y": 207,
         "w": 64,
@@ -440,7 +440,7 @@
         "h": 64
       }
     },
-    "part.flare": {
+    "part.densebattery": {
       "frame": {
         "x": 71,
         "y": 207,
@@ -460,7 +460,7 @@
         "h": 64
       }
     },
-    "part.flare.lit": {
+    "part.radar": {
       "frame": {
         "x": 139,
         "y": 207,
@@ -480,7 +480,7 @@
         "h": 64
       }
     },
-    "part.jammer": {
+    "part.flare": {
       "frame": {
         "x": 207,
         "y": 207,
@@ -500,7 +500,7 @@
         "h": 64
       }
     },
-    "part.jammer.lit": {
+    "part.flare.lit": {
       "frame": {
         "x": 275,
         "y": 207,
@@ -520,10 +520,50 @@
         "h": 64
       }
     },
-    "part.gun": {
+    "part.jammer": {
       "frame": {
         "x": 343,
         "y": 207,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      }
+    },
+    "part.jammer.lit": {
+      "frame": {
+        "x": 411,
+        "y": 207,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      }
+    },
+    "part.gun": {
+      "frame": {
+        "x": 3,
+        "y": 275,
         "w": 64,
         "h": 64
       },
@@ -602,8 +642,8 @@
     },
     "part.armorplate": {
       "frame": {
-        "x": 411,
-        "y": 207,
+        "x": 71,
+        "y": 275,
         "w": 64,
         "h": 64
       },
@@ -622,7 +662,7 @@
     },
     "part.solar": {
       "frame": {
-        "x": 3,
+        "x": 139,
         "y": 275,
         "w": 64,
         "h": 64
@@ -662,7 +702,7 @@
     },
     "part.smallreactor": {
       "frame": {
-        "x": 71,
+        "x": 207,
         "y": 275,
         "w": 64,
         "h": 64
@@ -682,7 +722,7 @@
     },
     "part.swivelthruster": {
       "frame": {
-        "x": 139,
+        "x": 275,
         "y": 275,
         "w": 64,
         "h": 64
@@ -702,7 +742,7 @@
     },
     "part.fin": {
       "frame": {
-        "x": 207,
+        "x": 343,
         "y": 275,
         "w": 64,
         "h": 64
@@ -722,7 +762,7 @@
     },
     "part.charge": {
       "frame": {
-        "x": 275,
+        "x": 411,
         "y": 275,
         "w": 64,
         "h": 64
@@ -742,46 +782,6 @@
     },
     "part.charge.armed": {
       "frame": {
-        "x": 343,
-        "y": 275,
-        "w": 64,
-        "h": 64
-      },
-      "rotated": false,
-      "trimmed": false,
-      "spriteSourceSize": {
-        "x": 0,
-        "y": 0,
-        "w": 64,
-        "h": 64
-      },
-      "sourceSize": {
-        "w": 64,
-        "h": 64
-      }
-    },
-    "part.radio": {
-      "frame": {
-        "x": 411,
-        "y": 275,
-        "w": 64,
-        "h": 64
-      },
-      "rotated": false,
-      "trimmed": false,
-      "spriteSourceSize": {
-        "x": 0,
-        "y": 0,
-        "w": 64,
-        "h": 64
-      },
-      "sourceSize": {
-        "w": 64,
-        "h": 64
-      }
-    },
-    "part.smoke": {
-      "frame": {
         "x": 3,
         "y": 343,
         "w": 64,
@@ -800,7 +800,7 @@
         "h": 64
       }
     },
-    "part.grapple": {
+    "part.radio": {
       "frame": {
         "x": 71,
         "y": 343,
@@ -820,7 +820,7 @@
         "h": 64
       }
     },
-    "part.piston": {
+    "part.smoke": {
       "frame": {
         "x": 139,
         "y": 343,
@@ -840,9 +840,49 @@
         "h": 64
       }
     },
-    "part.piston.mount": {
+    "part.grapple": {
       "frame": {
         "x": 207,
+        "y": 343,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      }
+    },
+    "part.piston": {
+      "frame": {
+        "x": 275,
+        "y": 343,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      }
+    },
+    "part.piston.mount": {
+      "frame": {
+        "x": 343,
         "y": 343,
         "w": 64,
         "h": 64
@@ -882,7 +922,7 @@
     },
     "part.fabbay.floor": {
       "frame": {
-        "x": 275,
+        "x": 411,
         "y": 343,
         "w": 64,
         "h": 64
@@ -902,8 +942,8 @@
     },
     "part.fabbay.corner": {
       "frame": {
-        "x": 343,
-        "y": 343,
+        "x": 3,
+        "y": 411,
         "w": 64,
         "h": 64
       },
@@ -922,8 +962,8 @@
     },
     "part.fabbay.wall": {
       "frame": {
-        "x": 411,
-        "y": 343,
+        "x": 71,
+        "y": 411,
         "w": 64,
         "h": 64
       },
@@ -942,7 +982,7 @@
     },
     "part.fabbay.mouth": {
       "frame": {
-        "x": 3,
+        "x": 139,
         "y": 411,
         "w": 64,
         "h": 64
@@ -962,7 +1002,7 @@
     },
     "part.fabbay.back": {
       "frame": {
-        "x": 71,
+        "x": 207,
         "y": 411,
         "w": 64,
         "h": 64

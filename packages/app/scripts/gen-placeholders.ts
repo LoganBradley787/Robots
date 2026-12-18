@@ -493,6 +493,45 @@ function drawDecoupler(): Canvas {
   return cv;
 }
 
+/** Combine: a dock socket: a steel block with a clamp mouth on its N edge, blue magnet coils either side. */
+function drawDockSocket(): Canvas {
+  const cv = new Canvas(CELL, CELL);
+  plate(cv, 0, 0, CELL, CELL, hex('#5d6470'), hex('#2f343c'), 3);
+  // The clamp mouth: a notch in the N edge, dark inside, a bright lip.
+  cv.fill(rect(20, 3, 44, 24), OUTLINE);
+  cv.fill(rect(23, 3, 41, 21), hex('#14171c'));
+  cv.fill(rect(20, 24, 44, 26), hex('#9aa3b0'));
+  // Magnet coils.
+  for (const x0 of [6, 46] as const) {
+    cv.fill(rect(x0, 6, x0 + 12, 30), hex('#1b3f6e'));
+    for (let y = 8; y < 30; y += 4) cv.fill(rect(x0 + 1, y, x0 + 11, y + 2), hex('#4fa8ff'));
+    cv.fill(rect(x0, 6, x0 + 12, 8), WHITE, 0.25);
+  }
+  // Hazard band along the bottom and bolts.
+  hazard(cv, rect(3, 46, 61, 58));
+  for (const [x, y] of [[10, 38], [54, 38]] as const) rivet(cv, x, y, 2.4);
+  cv.fill(circle(32, 36, 4), hex('#4fa8ff'));
+  cv.fill(circle(31, 35, 1.6), WHITE, 0.7);
+  return cv;
+}
+
+/** Combine: a dock plug: a peg sticking out of its N edge with a blue magnet tip, on a small steel foot. */
+function drawDockPlug(): Canvas {
+  const cv = new Canvas(CELL, CELL);
+  plate(cv, 4, 30, 60, 61, hex('#6b7380'), hex('#383d46'), 3);
+  // The peg.
+  cv.fill(rect(22, 8, 42, 32), OUTLINE);
+  cv.fill(rect(24, 10, 40, 32), hex('#a2a8b1'));
+  bevel(cv, 24, 10, 40, 32, 1.5, 0.3, 0.3);
+  // Magnet tip.
+  cv.fill(rect(22, 2, 42, 10), hex('#1b3f6e'));
+  cv.fill(rect(24, 3, 40, 8), hex('#4fa8ff'));
+  cv.fill(rect(24, 3, 40, 4.5), WHITE, 0.5);
+  for (const [x, y] of [[12, 46], [52, 46]] as const) rivet(cv, x, y, 2.2);
+  hazard(cv, rect(20, 40, 44, 52));
+  return cv;
+}
+
 function drawWarhead(red = hex('#8e2323'), edge = hex('#561414'), band = hex('#c0463c'), armed = false): Canvas {
   const cv = new Canvas(CELL, CELL);
   plate(cv, 0, 0, CELL, CELL, red, edge, 3);
@@ -1277,6 +1316,8 @@ function main(): void {
     { name: 'part.thruster', canvas: drawThruster() },
     { name: 'part.propeller', canvas: drawPropeller(1) },
     { name: 'part.decoupler', canvas: drawDecoupler() },
+    { name: 'part.docksocket', canvas: drawDockSocket() },
+    { name: 'part.dockplug', canvas: drawDockPlug() },
     { name: 'part.warhead', canvas: drawWarhead() },
     { name: 'part.warhead.armed', canvas: drawWarhead(undefined, undefined, undefined, true) },
     { name: 'part.gyro', canvas: drawGyro() },
