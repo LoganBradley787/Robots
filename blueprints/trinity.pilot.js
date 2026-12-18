@@ -1,6 +1,6 @@
 // Trinity: a hull with three drones docked into it (two wings and a belly). Combined it flies on all 14 propellers
-// and fires every gun whose sight sees an enemy. It bursts (releases all three sockets in one tick) when the hull drops
-// under half health, or at `burstAt` seconds for the show; the three drones wake and fight on their own. After `regroup`
+// and fires every gun whose sight sees an enemy. It bursts (releases all three sockets in one tick) when the hull has lost
+// 30 percent of its own parts, or at `burstAt` seconds for the show; the three drones wake and fight on their own. After `regroup`
 // seconds it opens its sockets again and the drones fly home and dock, each with its own CLANK.
 // Keys: B bursts by hand (a binding), W and S move the height, A and D the hover point.
 
@@ -18,10 +18,11 @@ function setup() {
   state.full = hullHealth();
 }
 
+/** The hull's own parts still on: not a guest's (a guest's parts carry its scope, `left`, `right` or `belly`). */
 function hullHealth() {
-  let h = 0;
-  for (const p of parts) if (!p.tags.some((t) => t === 'left' || t === 'right' || t === 'belly' || t.includes('.'))) h += p.health ?? 0;
-  return h;
+  let n = 0;
+  for (const p of parts) if (!p.tags.some((t) => t === 'left' || t === 'right' || t === 'belly' || t.includes('.')) || p.type === 'docksocket') n++;
+  return n;
 }
 
 function fly() {
@@ -57,7 +58,7 @@ function tick() {
   let latch = 0;
   if (state.mode === 'combined') {
     latch = 1;
-    const hurt = state.full > 0 && hullHealth() < 0.5 * state.full;
+    const hurt = state.full > 0 && hullHealth() < 0.7 * state.full;
     const show = burstAt > 0 && time - state.since > burstAt;
     if (docked > 0 && (hurt || show)) {
       release = 1;
