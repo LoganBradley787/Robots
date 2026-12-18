@@ -129,3 +129,12 @@ takes them unscoped (it already handles a core-less source).
 - A pulling hum loop; a red "seam about to go" flash.
 - A Trinity whose guns aim (rotators on the hull, not on the guests) so the combined form is worth its seams.
 - Kamikaze boarding (fork 4): a plug drone carrying a charge that docks into an enemy's open socket.
+
+## Review fixes (2026-12-18 morning)
+
+- Guests with joints dock: removed the `guest has joints` refusal in `World.absorb`. The guest's parts go into the host's blueprint as before and the host's rebuild works its bodies and joints out again; arms come back at their rest pose. A release gives the guest back with its joints.
+- Test in `dock.test.ts`: a guest with a gun on a rotator docks (host gets 2 bodies, 11 parts) and wakes with 2 bodies on release. Golden hashes unchanged.
+- New demo blueprint `dock-pup-turret` (+ pilot, same as dock-pup): docks under `dock-mother` at about 9.5 s in `/?duel=dock-mother,dock-pup-turret&xa=-8&xb=8&ya=4&yb=2`.
+- Commits on build/combine: 67f293f9 (engine and test), 75efd179 (demo).
+- Not done: current pose on docking, the tender fight payoff, team color after release, release banner.
+- Filmed: turret (new shot).
