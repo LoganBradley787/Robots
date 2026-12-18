@@ -1,4 +1,57 @@
-import { autoBindings, buildSeconds, createCost, defaultRegistry, footprintOf, jobSeconds, worth, keysScriptsRead, recipeStats, staticStats, formatIssues, rootPartId, toGrid, validateBlueprint, type Binding, type GridForm, type ScriptSpec } from '@robots/sim-core';
+import { dockAll, autoBindings, buildSeconds, createCost, defaultRegistry, footprintOf, jobSeconds, worth, keysScriptsRead, recipeStats, staticStats, formatIssues, rootPartId, toGrid, validateBlueprint, type Binding, type GridForm, type ScriptSpec } from '@robots/sim-core';
+
+/**
+ * Combine: the blueprint with its `docked` guests placed at their sockets, as it spawns, shown as `show` shows any
+ * blueprint (the grid is made from the parts). Guests' parts carry their socket's scope in their tags.
+ */
+export function showDocked(blueprint: unknown): { ok: boolean; text: string } {
+  const registry = defaultRegistry();
+  const v = validateBlueprint(blueprint, registry);
+  if (!v.blueprint || !v.plan) return { ok: false, text: formatIssues(v.issues) };
+  if (!v.blueprint.docked || v.blueprint.docked.length === 0) return { ok: false, text: `${v.blueprint.name} has no docked guests (no "docked" list)` };
+  const d = dockAll(v.blueprint, registry);
+  if (!d.ok) return { ok: false, text: d.error };
+  const bp = d.blueprint;
+  const own = new Set(v.blueprint.parts.map((p) => p.id));
+  const letter: Record<string, string> = { core: 'C', frame: 'F', battery: 'B', propeller: 'P', gyro: 'G', radar: 'O', docksocket: 'S', heavydocksocket: 'S', dockplug: 'K', gun: 'M', laser: 'L', thruster: 'T', armorplate: 'A', warhead: 'X' };
+  const cells = new Map<string, string>();
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of bp.parts) {
+    const def = registry.get(p.part);
+    const guest = !own.has(p.id);
+    const ch = (letter[p.part] ?? p.part.charAt(0).toUpperCase()) as string;
+    for (const fc of footprintOf(def, p.size)) {
+      const r = p.rot;
+      const ox = r === 0 ? fc.x : r === 90 ? -fc.y : r === 180 ? -fc.x : fc.y;
+      const oy = r === 0 ? fc.y : r === 90 ? fc.x : r === 180 ? -fc.y : -fc.x;
+      const x = p.x + ox;
+      const y = p.y + oy;
+      cells.set(`${x},${y}`, guest ? ch.toLowerCase() : ch);
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  const rows: string[] = [];
+  for (let y = maxY; y >= minY; y--) {
+    const row: string[] = [];
+    for (let x = minX; x <= maxX; x++) row.push(cells.get(`${x},${y}`) ?? '.');
+    rows.push(`  ${row.join(' ')}`);
+  }
+  const mass = bp.parts.reduce((m, p) => m + registry.get(p.part).mass, 0);
+  const lines = [
+    `${bp.name} with its guests docked: ${bp.parts.length} parts, ${mass.toFixed(1)} kg, ${d.guests.length + 1} cores (1 awake)`,
+    'grid (UPPER: the host, lower: docked guests; C core, F frame, B battery, P propeller, G gyro, O radar, S dock socket, K dock plug, M gun):',
+    ...rows,
+    'docked guests (each core asleep until its seam comes apart):',
+    ...d.guests.map((g) => `  ${g.scope}: ${g.name}, core ${g.core ?? 'none'}; the host drives its parts as ${g.scope}.<tag>`),
+  ];
+  return { ok: true, text: lines.join('\n') };
+}
 
 /** Human and AI readable summary: grid, legend, mass, static center of mass, and body structure. */
 export function showBlueprint(blueprint: unknown): { ok: boolean; text: string } {

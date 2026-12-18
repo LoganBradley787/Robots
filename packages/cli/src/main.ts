@@ -4,7 +4,7 @@ import { BLUEPRINT_DIR, DEFAULT_WORLD, loadBlueprintFile, readBlueprint, readJso
 import { formatReport, InvalidBlueprint, runSim } from './commands/run';
 import { checkDeterminism } from './commands/determinism';
 import { validateWithScripts } from './commands/validate';
-import { showBlueprint } from './commands/show';
+import { showBlueprint, showDocked } from './commands/show';
 import { tune } from './commands/tune';
 import { formatBuilds, formatReplay, replayCommand, savedBuild } from './commands/replay';
 import { placeCommand } from './commands/place';
@@ -254,7 +254,8 @@ async function main(): Promise<number> {
   const raw = loadBlueprintFile(bpArg);
   // show and validate read the file as written and take no flags; run and determinism deploy it flipped or turned (M8).
   if (command === 'show') {
-    const s = showBlueprint(raw);
+    // Combine: `--docked` shows the robot with the guests it starts with docked in, as it spawns.
+    const s = flags.has('docked') ? showDocked(raw) : showBlueprint(raw);
     console.log(s.text);
     return s.ok ? 0 : 1;
   }
