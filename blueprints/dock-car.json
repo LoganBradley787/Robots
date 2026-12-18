@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "name": "dock-car",
+  "kind": "yours",
+  "grid": [
+    ".  .  s  .  .  .",
+    "F  B  C  B  B  F",
+    "W  .  .  .  .  W"
+  ],
+  "legend": {
+    "W": { "part": "wheel", "tags": ["wheels"], "auto": false },
+    "s": { "part": "docksocket", "tags": ["roof"], "auto": false }
+  },
+  "autoControls": false,
+  "bindings": [{ "key": "h", "mode": "script", "script": "drive" }],
+  "scripts": [{ "id": "drive", "source": { "file": "dock-car.drive.js" } }]
+}
