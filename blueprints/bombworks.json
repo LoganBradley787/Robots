@@ -1,0 +1,240 @@
+{
+  "format": 1,
+  "name": "bombworks",
+  "kind": "enemy",
+  "grid": [
+    ". . . . = . . . . . = . . . .",
+    ". . . . = . . . . . = . . . .",
+    ". . . . = . . . . . = . . . .",
+    ". . . . = q = = = = = . . . .",
+    "a b F c c c F d F e e e F f g",
+    "h i F F F Z Z C Z Z F F F j k",
+    "l m F c c c c n e e e e F o p"
+  ],
+  "legend": {
+    "a": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare1"
+      ]
+    },
+    "b": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip1"
+      ]
+    },
+    "c": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "lprop"
+      ],
+      "auto": false
+    },
+    "d": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "stab"
+      ]
+    },
+    "e": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "rprop"
+      ],
+      "auto": false
+    },
+    "f": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip1"
+      ]
+    },
+    "g": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare1"
+      ]
+    },
+    "h": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare2"
+      ]
+    },
+    "i": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip2"
+      ]
+    },
+    "j": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip2"
+      ]
+    },
+    "k": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare2"
+      ]
+    },
+    "l": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare3"
+      ]
+    },
+    "m": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip3"
+      ]
+    },
+    "n": {
+      "part": "radar",
+      "rot": 0,
+      "tags": [
+        "radar"
+      ]
+    },
+    "o": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip3"
+      ]
+    },
+    "p": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare3"
+      ]
+    },
+    "q": {
+      "part": "fabbay",
+      "rot": 0,
+      "tags": [
+        "bay"
+      ],
+      "makes": "heavy-drone-bomb",
+      "size": [
+        5,
+        3
+      ]
+    }
+  },
+  "scripts": [
+    {
+      "id": "pilot",
+      "source": {
+        "file": "bombworks.pilot.js"
+      },
+      "params": {
+        "level": 30,
+        "settle": 0,
+        "jitter": 0,
+        "minRange": 0,
+        "maxRange": 1000,
+        "standoff": 180,
+        "above": 25
+      }
+    },
+    {
+      "id": "flares",
+      "source": {
+        "file": "bombworks.flares.js"
+      },
+      "params": {
+        "auto": 1
+      }
+    }
+  ],
+  "recipes": {
+    "heavy-drone-bomb": {
+      "format": 1,
+      "name": "heavy-drone-bomb",
+      "grid": [
+        "L  L  R  R",
+        "H  C  O  H",
+        ".  G  E  ."
+      ],
+      "legend": {
+        "L": {
+          "part": "propeller",
+          "tags": [
+            "lprop"
+          ],
+          "auto": false
+        },
+        "R": {
+          "part": "propeller",
+          "tags": [
+            "rprop"
+          ],
+          "auto": false
+        },
+        "O": {
+          "part": "radar",
+          "tags": [
+            "radar"
+          ]
+        },
+        "H": {
+          "part": "heavywarhead",
+          "auto": false
+        },
+        "G": {
+          "part": "gyro",
+          "tags": [
+            "stab"
+          ],
+          "auto": false
+        }
+      },
+      "scripts": [
+        {
+          "id": "pilot",
+          "source": {
+            "file": "bombworks.heavy-drone-bomb.pilot.js"
+          },
+          "params": {
+            "clearWidth": 10,
+            "brake": 25,
+            "ram": 10,
+            "speed": 70,
+            "lean": 75,
+            "ceiling": 15
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,128 @@
+{
+  "format": 1,
+  "name": "skirmisher",
+  "kind": "enemy",
+  "grid": [
+    ". . . . . . . . . . = = . . . . . .",
+    ". . . . . . . . . . = = . . . . . .",
+    ". . . . . . . . . . = = . . . . . .",
+    ". . . . . . . . . . m = . . . . . .",
+    ". . . . . . . . . . s . . . . . . .",
+    ". . . . . . . . . . F . . . . . . .",
+    ". . . . . . . . . . F . . . . . . .",
+    ". . . . . . . . . . F . . . . . . .",
+    ". . . . . . . . . . F . . . . . . .",
+    ". F a a a a a a O b F c c c c c c F",
+    ". F F F F Z Z Z Z C Z Z Z Z F F F F",
+    ". F a a a a a a a F c c c c c c c F",
+    ". . . . . . . . . F . . . . . . . .",
+    ". . . . . . . . . F . . . . . . . .",
+    ". . . . . . . . . F . . . . . . . .",
+    ". . . . . . . . . F . . . . . . . .",
+    ". . . . . . . . . r . . . . . . . .",
+    ". . . . . . . . = n . . . . . . . .",
+    ". . . . . . . . = = . . . . . . . .",
+    ". . . . . . . . = = . . . . . . . .",
+    ". . . . . . . . = = . . . . . . . ."
+  ],
+  "legend": {
+    "a": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "lprop"
+      ],
+      "auto": false
+    },
+    "b": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "stab"
+      ]
+    },
+    "c": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "rprop"
+      ],
+      "auto": false
+    },
+    "O": {
+      "part": "radar",
+      "rot": 0,
+      "tags": [
+        "radar"
+      ]
+    },
+    "r": {
+      "part": "heavyrotator",
+      "rot": 180,
+      "tags": [
+        "cannon-turret1",
+        "cannon-turret1.rot"
+      ],
+      "auto": false
+    },
+    "n": {
+      "part": "cannon",
+      "rot": 180,
+      "tags": [
+        "cannon-turret1",
+        "cannon-turret1.cannon"
+      ]
+    },
+    "s": {
+      "part": "heavyrotator",
+      "rot": 0,
+      "tags": [
+        "cannon-turret2",
+        "cannon-turret2.rot"
+      ],
+      "auto": false
+    },
+    "m": {
+      "part": "cannon",
+      "rot": 0,
+      "tags": [
+        "cannon-turret2",
+        "cannon-turret2.cannon"
+      ]
+    }
+  },
+  "primaryCore": "core@9,10",
+  "scripts": [
+    {
+      "id": "pilot",
+      "source": {
+        "file": "skirmisher.pilot.js"
+      },
+      "params": {
+        "standoff": 330,
+        "run": 120,
+        "speed": 30,
+        "lean": 20,
+        "maxSpeed": 80,
+        "above": 15,
+        "settle": 0,
+        "jitter": 0
+      }
+    },
+    {
+      "id": "turrets",
+      "source": {
+        "file": "skirmisher.turrets.js"
+      },
+      "params": {
+        "off": -0.5,
+        "swing": 115,
+        "wide": 1.2,
+        "reach": 400,
+        "early": 300,
+        "track": 800,
+        "linger": 2
+      }
+    }
+  ]
+}

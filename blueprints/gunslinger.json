@@ -1,0 +1,364 @@
+{
+  "format": 1,
+  "name": "gunslinger",
+  "kind": "enemy",
+  "grid": [
+    ". . . . . . j1 . j2 . . . . . .",
+    ". . . . . . j3 . j4 . . . . . .",
+    ". . 1 . . . j5 . j6 . . . 3 . .",
+    ". . 2 . . . j7 . j8 . . . 4 . .",
+    ". . F c c c F d F e e e F . .",
+    "s r F F F Z Z C Z Z F F F t u",
+    ". . F c c c c n e e e e F . .",
+    ". . 7 . . a b F f g . . 9 . .",
+    ". . 8 . . h i F j k . . 0 . .",
+    ". . . . . l m F o p . . . . .",
+    ". . . . . . . 6 . . . . . . .",
+    ". . . . . . . 5 . . . . . . ."
+  ],
+  "legend": {
+    "0": {
+      "part": "gun",
+      "rot": 180,
+      "tags": [
+        "gun-turret7",
+        "gun-turret7.gun"
+      ]
+    },
+    "1": {
+      "part": "gun",
+      "rot": 0,
+      "tags": [
+        "gun-turret3",
+        "gun-turret3.gun"
+      ]
+    },
+    "2": {
+      "part": "rotator",
+      "rot": 0,
+      "tags": [
+        "gun-turret3",
+        "gun-turret3.rot"
+      ],
+      "auto": false
+    },
+    "3": {
+      "part": "gun",
+      "rot": 0,
+      "tags": [
+        "gun-turret4",
+        "gun-turret4.gun"
+      ]
+    },
+    "4": {
+      "part": "rotator",
+      "rot": 0,
+      "tags": [
+        "gun-turret4",
+        "gun-turret4.rot"
+      ],
+      "auto": false
+    },
+    "5": {
+      "part": "gun",
+      "rot": 180,
+      "tags": [
+        "gun-turret5",
+        "gun-turret5.gun"
+      ]
+    },
+    "6": {
+      "part": "rotator",
+      "rot": 180,
+      "tags": [
+        "gun-turret5",
+        "gun-turret5.rot"
+      ],
+      "auto": false
+    },
+    "7": {
+      "part": "rotator",
+      "rot": 180,
+      "tags": [
+        "gun-turret6",
+        "gun-turret6.rot"
+      ],
+      "auto": false
+    },
+    "8": {
+      "part": "gun",
+      "rot": 180,
+      "tags": [
+        "gun-turret6",
+        "gun-turret6.gun"
+      ]
+    },
+    "9": {
+      "part": "rotator",
+      "rot": 180,
+      "tags": [
+        "gun-turret7",
+        "gun-turret7.rot"
+      ],
+      "auto": false
+    },
+    "c": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "lprop"
+      ],
+      "auto": false
+    },
+    "d": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "stab"
+      ]
+    },
+    "e": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "rprop"
+      ],
+      "auto": false
+    },
+    "n": {
+      "part": "radar",
+      "rot": 0,
+      "tags": [
+        "radar"
+      ]
+    },
+    "a": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare1"
+      ]
+    },
+    "b": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip1"
+      ]
+    },
+    "h": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare2"
+      ]
+    },
+    "i": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip2"
+      ]
+    },
+    "l": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare3"
+      ]
+    },
+    "m": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip3"
+      ]
+    },
+    "f": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip1"
+      ]
+    },
+    "g": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare1"
+      ]
+    },
+    "j": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip2"
+      ]
+    },
+    "k": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare2"
+      ]
+    },
+    "o": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip3"
+      ]
+    },
+    "p": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare3"
+      ]
+    },
+    "r": {
+      "part": "rotator",
+      "rot": 90,
+      "tags": [
+        "gun-turret1",
+        "gun-turret1.rot"
+      ],
+      "auto": false
+    },
+    "s": {
+      "part": "gun",
+      "rot": 90,
+      "tags": [
+        "gun-turret1",
+        "gun-turret1.gun"
+      ]
+    },
+    "t": {
+      "part": "rotator",
+      "rot": 270,
+      "tags": [
+        "gun-turret2",
+        "gun-turret2.rot"
+      ],
+      "auto": false
+    },
+    "u": {
+      "part": "gun",
+      "rot": 270,
+      "tags": [
+        "gun-turret2",
+        "gun-turret2.gun"
+      ]
+    },
+    "j1": {
+      "part": "jammer",
+      "rot": 0,
+      "tags": [
+        "jam1"
+      ]
+    },
+    "j2": {
+      "part": "jammer",
+      "rot": 0,
+      "tags": [
+        "jam2"
+      ]
+    },
+    "j3": {
+      "part": "jammer",
+      "rot": 0,
+      "tags": [
+        "jam3"
+      ]
+    },
+    "j4": {
+      "part": "jammer",
+      "rot": 0,
+      "tags": [
+        "jam4"
+      ]
+    },
+    "j5": {
+      "part": "jammer",
+      "rot": 0,
+      "tags": [
+        "jam5"
+      ]
+    },
+    "j6": {
+      "part": "jammer",
+      "rot": 0,
+      "tags": [
+        "jam6"
+      ]
+    },
+    "j7": {
+      "part": "jammer",
+      "rot": 0,
+      "tags": [
+        "jam7"
+      ]
+    },
+    "j8": {
+      "part": "jammer",
+      "rot": 0,
+      "tags": [
+        "jam8"
+      ]
+    }
+  },
+  "scripts": [
+    {
+      "id": "pilot",
+      "source": {
+        "file": "gunslinger.pilot.js"
+      },
+      "params": {
+        "standoff": 40,
+        "speed": 35,
+        "above": 15,
+        "settle": 0,
+        "jitter": 0,
+        "weave": 0,
+        "weavePeriod": 1.6,
+        "jamPods": 8,
+        "over": 30,
+        "climb": 10
+      }
+    },
+    {
+      "id": "turrets",
+      "source": {
+        "file": "gunslinger.turrets.js"
+      },
+      "params": {
+        "reach": 280,
+        "size": 2.5,
+        "shake": 2
+      }
+    },
+    {
+      "id": "flares",
+      "source": {
+        "file": "gunslinger.flares.js"
+      },
+      "params": {
+        "auto": 1,
+        "screen": 175,
+        "screenGap": 0.7
+      }
+    }
+  ]
+}

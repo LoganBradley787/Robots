@@ -1,0 +1,210 @@
+{
+  "format": 1,
+  "name": "railgun",
+  "kind": "enemy",
+  "grid": [
+    "a  b  F  c  c  c  c  c  c  d  e  F  f  f  f  f  f  f  F  n  m",
+    "g  h  F  F  F  F  Z  Z  Z  Z  C  Z  Z  Z  Z  F  F  F  F  p  o",
+    "i  j  F  c  c  c  c  c  c  c  rc f  f  f  f  f  f  f  F  r  q",
+    ".  .  .  .  .  .  .  .  .  .  F  .  .  .  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  .  .  .  F  .  .  .  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  .  .  .  F  .  .  .  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  .  .  .  F  .  .  .  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  .  .  .  k  .  .  .  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  .  .  =  l  .  .  .  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  .  .  =  =  .  .  .  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  .  .  =  =  .  .  .  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  .  .  =  =  .  .  .  .  .  .  .  .  .  ."
+  ],
+  "legend": {
+    "a": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare1"
+      ]
+    },
+    "b": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip1"
+      ]
+    },
+    "c": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "lprop"
+      ],
+      "auto": false
+    },
+    "d": {
+      "part": "radar",
+      "rot": 0,
+      "tags": [
+        "radar"
+      ]
+    },
+    "e": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "stab"
+      ]
+    },
+    "f": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "rprop"
+      ],
+      "auto": false
+    },
+    "g": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare2"
+      ]
+    },
+    "h": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip2"
+      ]
+    },
+    "i": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare3"
+      ]
+    },
+    "j": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip3"
+      ]
+    },
+    "k": {
+      "part": "heavyrotator",
+      "rot": 180,
+      "tags": [
+        "cannon-turret1",
+        "cannon-turret1.rot"
+      ],
+      "auto": false
+    },
+    "l": {
+      "part": "cannon",
+      "rot": 180,
+      "tags": [
+        "cannon-turret1",
+        "cannon-turret1.cannon"
+      ]
+    },
+    "m": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare1"
+      ]
+    },
+    "n": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip1"
+      ]
+    },
+    "o": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare2"
+      ]
+    },
+    "p": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip2"
+      ]
+    },
+    "q": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare3"
+      ]
+    },
+    "r": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip3"
+      ]
+    }
+  },
+  "primaryCore": "core@10,10",
+  "scripts": [
+    {
+      "id": "pilot",
+      "params": {
+        "standoff": 300,
+        "above": 15,
+        "settle": 0,
+        "jitter": 0,
+        "speed": 30,
+        "dodge": 0,
+        "roam": 1,
+        "roamAmp": 150,
+        "roamPeriod": 4, "minMass": 20, "highCeiling": 150, "highOver": 40
+      },
+      "source": {
+        "file": "railgun.enemy-cannon-drone.pilot.js"
+      }
+    },
+    {
+      "id": "turrets",
+      "params": {
+        "off": -0.5,
+        "swing": 115,
+        "wide": 1.2,
+        "reach": 500,
+        "track": 800,
+        "early": 60, "light": 20
+      },
+      "source": {
+        "file": "railgun.enemy-cannon-drone.turrets.js"
+      }
+    },
+    {
+      "id": "flares",
+      "source": {
+        "file": "railgun.flares.js"
+      },
+      "params": {
+        "auto": 1,
+        "ahead": 2.5,
+        "miss": 25,
+        "gap": 1
+      }
+    }
+  ]
+}
