@@ -89,7 +89,6 @@ const SHIPPED: Array<[string, unknown]> = [
   ['flare.json', flare],
   ['fabbay.json', fabbay],
   ['gun.json', gun],
-  ['ioncannon.json', ioncannon],
   ['armorplate.json', armorplate],
   ['solar.json', solar],
   ['swivelthruster.json', swivelthruster],
@@ -106,6 +105,7 @@ const SHIPPED: Array<[string, unknown]> = [
   ['heavyrotator.json', heavyrotator],
   ['reactor.json', reactor],
   ['smallreactor.json', smallreactor],
+  ['ioncannon.json', ioncannon],
 ];
 
 let shipped: PartRegistry | null = null;
