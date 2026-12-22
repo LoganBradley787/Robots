@@ -289,14 +289,21 @@ export interface SmokeSpec {
 }
 
 /**
- * A grapple (Batch): while its `fire` input rises above 0.5 (once per press) it casts a ray out of its `acts` face up
- * to `reach` meters; what the ray hits first (a robot's part, debris, a loose body, or the ground) gets a rope joint
- * from the grapple to the hit point, `maxLength` at most and `minLength` at least. `reel` (-1 to 1, positive pulls in)
- * changes the rope's length at up to `reelSpeed` m/s; `release` above 0.5 drops it.
+ * A grapple: a rope with a sticky end. While `fire` is above 0.5 and no rope is out, the end flies out of the `acts` face
+ * at `speed` m/s (plus the grapple's own speed), falls as anything thrown does, and pays out rope behind it up to
+ * `maxLength` meters. It sticks to the first thing it touches that is not its own robot (a part, debris, the ground):
+ * the rope is then tied there, as long as it is (`minLength` at least). A tied rope pulls when its ends are farther apart
+ * than its length, with at most `strength` N; past `snap` meters of stretch it snaps. The rope has `rope` health: shells,
+ * beams and blasts that cross it burn it, and at 0 it is cut. `reel` (-1 to 1, positive pulls in) changes a tied rope's
+ * length at up to `reelSpeed` m/s; `release` above 0.5 lets go. A rope let go, cut, snapped, or thrown at nothing comes
+ * home at `reelSpeed` times 6 before the next throw.
  */
 export interface GrappleSpec {
-  reach: number;
+  speed: number;
   reelSpeed: number;
+  strength: number;
+  rope: number;
+  snap: number;
   minLength: number;
   maxLength: number;
 }

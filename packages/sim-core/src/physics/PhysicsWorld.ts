@@ -308,7 +308,7 @@ export class PhysicsWorld {
    * Batch: ropes between two bodies, gone with either body. A rope is forces, not a Rapier joint: a robot with a rotator
    * or wheels is multibody links, and Rapier drops impulses on links, so a rope joint stretched without limit there.
    */
-  private readonly ropes = new Map<RopeId, { a: BodyId; b: BodyId; anchorA: { x: number; y: number }; anchorB: { x: number; y: number }; length: number }>();
+  private readonly ropes = new Map<RopeId, { a: BodyId; b: BodyId; anchorA: { x: number; y: number }; anchorB: { x: number; y: number }; length: number; max: number; pull: number; stretch: number }>();
   private nextRopeId: RopeId = 1;
   /** The fixed step as Rapier holds it (a 32-bit float), seconds. */
   private readonly stepSeconds: number;
@@ -593,10 +593,19 @@ export class PhysicsWorld {
    * Batch (grapple): a rope joint holding two points, one in each body's frame, at most `length` meters apart. Slack
    * ropes do nothing. It goes when either body is removed (a robot rebuilt after damage): make it again on the new body.
    */
-  createRope(a: BodyId, b: BodyId, anchorA: { x: number; y: number }, anchorB: { x: number; y: number }, length: number): RopeId {
+  createRope(a: BodyId, b: BodyId, anchorA: { x: number; y: number }, anchorB: { x: number; y: number }, length: number, maxForce = ROPE_MAX_FORCE): RopeId {
     const id = this.nextRopeId++;
-    this.ropes.set(id, { a, b, anchorA: { ...anchorA }, anchorB: { ...anchorB }, length });
+    this.ropes.set(id, { a, b, anchorA: { ...anchorA }, anchorB: { ...anchorB }, length, max: maxForce, pull: 0, stretch: 0 });
     return id;
+  }
+
+  /**
+   * What a rope did in the last step: `pull` (N, 0 when slack) and `stretch` (meters its ends were past its length, 0
+   * when slack). Zero for a rope that is gone.
+   */
+  ropeLoad(id: RopeId): { pull: number; stretch: number } {
+    const r = this.ropes.get(id);
+    return r ? { pull: r.pull, stretch: r.stretch } : { pull: 0, stretch: 0 };
   }
 
   /**
@@ -606,6 +615,8 @@ export class PhysicsWorld {
    */
   private pullRopes(): void {
     for (const r of this.ropes.values()) {
+      r.pull = 0;
+      r.stretch = 0;
       const ba = this.bodies.get(r.a);
       const bb = this.bodies.get(r.b);
       if (!ba || !bb) continue;
@@ -627,13 +638,15 @@ export class PhysicsWorld {
       const dy = q.y - p.y;
       const d = Math.sqrt(dx * dx + dy * dy);
       if (d <= r.length || d === 0) continue;
+      r.stretch = d - r.length;
       const ux = dx / d;
       const uy = dy / d;
       const m = p.m > 0 && q.m > 0 ? (p.m * q.m) / (p.m + q.m) : Math.max(p.m, q.m);
       if (m <= 0) continue;
       const omega = 2 * Math.PI * ROPE_HZ;
       const opening = (q.vx - p.vx) * ux + (q.vy - p.vy) * uy;
-      const pull = Math.min(ROPE_MAX_FORCE, Math.max(0, m * omega * omega * (d - r.length) + 2 * ROPE_DAMPING * m * omega * opening));
+      const pull = Math.min(r.max, Math.max(0, m * omega * omega * (d - r.length) + 2 * ROPE_DAMPING * m * omega * opening));
+      r.pull = pull;
       if (pull === 0) continue;
       if (p.m > 0) this.addForceAt(r.a, ux * pull, uy * pull, p.x, p.y);
       if (q.m > 0) this.addForceAt(r.b, -ux * pull, -uy * pull, q.x, q.y);

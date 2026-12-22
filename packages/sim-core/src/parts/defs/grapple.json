@@ -2,7 +2,7 @@
   "id": "grapple",
   "name": "Grapple",
   "category": "Joints",
-  "about": "Throws a hook on a rope, then reels it in or out.",
+  "about": "Throws a sticky rope end that sticks to whatever it touches, ground included, then reels it in or out. The rope can be shot, burnt or blown through, and snaps if pulled too hard.",
   "footprint": [{ "x": 0, "y": 0, "faces": ["S"] }],
   "mass": 1,
   "health": 30,
@@ -15,11 +15,12 @@
   ],
   "outputs": [
     { "name": "hooked", "min": 0, "max": 1, "default": 0 },
-    { "name": "length", "min": 0, "max": 60, "default": 0 }
+    { "name": "length", "min": 0, "max": 60, "default": 0 },
+    { "name": "ready", "min": 0, "max": 1, "default": 1 }
   ],
   "busy": ["fire", "reel", "hooked"],
   "powerDraw": 0,
   "acts": "N",
-  "grapple": { "reach": 60, "reelSpeed": 5, "minLength": 1, "maxLength": 60 },
+  "grapple": { "speed": 45, "reelSpeed": 5, "minLength": 1, "maxLength": 60, "strength": 30000, "rope": 30, "snap": 1 },
   "sprite": { "frame": "part.grapple" }
 }

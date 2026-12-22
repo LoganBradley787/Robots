@@ -335,14 +335,22 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
     def.smoke = { radius: r.positive(sm, 'radius', 'smoke'), seconds: r.positive(sm, 'seconds', 'smoke') };
   }
   if (o.grapple !== undefined) {
-    const g = r.obj(o.grapple, 'grapple', ['reach', 'reelSpeed', 'minLength', 'maxLength']);
+    const g = r.obj(o.grapple, 'grapple', ['speed', 'reelSpeed', 'minLength', 'maxLength', 'strength', 'rope', 'snap']);
     if (def.acts === undefined) r.fail('grapple', 'a grapple needs "acts" (the way it fires)');
     for (const input of ['fire', 'reel', 'release']) if (!def.inputs.some((c) => c.name === input)) r.fail('grapple', `a grapple must have a "${input}" input`);
     for (const out of ['hooked', 'length']) if (!def.outputs.some((c) => c.name === out)) r.fail('grapple', `a grapple must have a "${out}" output`);
     const minLength = r.positive(g, 'minLength', 'grapple');
     const maxLength = r.positive(g, 'maxLength', 'grapple');
     if (maxLength < minLength) r.fail('grapple.maxLength', 'must be at least minLength');
-    def.grapple = { reach: r.positive(g, 'reach', 'grapple'), reelSpeed: r.positive(g, 'reelSpeed', 'grapple'), minLength, maxLength };
+    def.grapple = {
+      speed: r.positive(g, 'speed', 'grapple'),
+      reelSpeed: r.positive(g, 'reelSpeed', 'grapple'),
+      minLength,
+      maxLength,
+      strength: r.positive(g, 'strength', 'grapple'),
+      rope: r.positive(g, 'rope', 'grapple'),
+      snap: r.positive(g, 'snap', 'grapple'),
+    };
   }
   if (o.stretch !== undefined) {
     const so = r.obj(o.stretch, 'stretch', ['shape', 'min', 'max', 'massPerCell']);
