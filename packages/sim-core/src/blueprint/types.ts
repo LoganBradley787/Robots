@@ -122,6 +122,12 @@ export interface Blueprint {
   corePriority?: string[];
   /** `false` turns auto controls off for the whole blueprint (`11`). Absent means on. */
   autoControls?: false;
+  /**
+   * Servo: `true` lets the robot's limbs pass each other (two legs side by side in depth): each tree of bodies hanging by
+   * a joint off its main body is a limb, and two limbs do not touch. Each still touches the body it hangs from, the
+   * world and other robots. Absent: everything touches, as before.
+   */
+  limbsPass?: true;
   /** Controls of other cores, in file order (M7). Absent or empty when only the primary core has controls. */
   cores?: CoreControls[];
   /** Grid cells written as `=`, checked against multi-cell footprints by the validator. */

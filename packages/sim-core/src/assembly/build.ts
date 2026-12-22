@@ -270,6 +270,7 @@ export function buildBodies(
   parts: ReadonlyMap<string, PartInstance>,
   plan: { groups: BuildGroup[] },
   pose: (group: GroupPlan) => GroupPose,
+  limbsPass = false,
 ): BodyGroup[] {
   const part = (id: string): PartInstance => {
     const p = parts.get(id);
@@ -340,7 +341,35 @@ export function buildBodies(
     }
     child.joint = { partId: g.joint.partId, parentGroup: g.joint.parentGroup, jointId, anchorParentX, anchorParentY };
   }
+  if (limbsPass) passLimbs(physics, groups);
   return groups;
+}
+
+/**
+ * Servo (`limbsPass`): each tree of bodies hanging by a joint off a root body (a body with no joint: the hull) is a
+ * limb, and the bodies of two different limbs of one piece do not touch. A limb still touches the body it hangs from,
+ * its own other bodies, the world and every other robot. The piece is the first group's body.
+ */
+function passLimbs(physics: PhysicsWorld, groups: BodyGroup[]): void {
+  const piece = groups[0]?.bodyId;
+  if (piece === undefined) return;
+  const limbOf = (g: BodyGroup): BodyGroup | undefined => {
+    let at = g;
+    for (let hops = 0; hops < groups.length; hops++) {
+      const parent = at.joint ? groups[at.joint.parentGroup] : undefined;
+      if (!parent) return at === g && !g.joint ? undefined : at;
+      if (!parent.joint) return at;
+      at = parent;
+    }
+    return at;
+  };
+  const marks: [BodyGroup, BodyGroup][] = [];
+  for (const g of groups) {
+    const limb = limbOf(g);
+    if (limb) marks.push([g, limb]);
+  }
+  if (new Set(marks.map(([, l]) => l)).size < 2) return;
+  for (const [g, limb] of marks) physics.setLimb(g.bodyId, piece, limb.bodyId);
 }
 
 /** Groups ordered so every joint's parent comes before its child (breadth first from the roots, then group order). */

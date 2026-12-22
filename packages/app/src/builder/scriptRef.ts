@@ -56,6 +56,7 @@ const n2 = (v: number): string => String(Number(v.toFixed(3)));
 /** A range in plain words: what the two ends mean. */
 function rangeWords(c: ChannelDef, input: boolean): string {
   if (!input) return c.min === 0 && c.max === 1 ? 'none to all' : '';
+  if (c.default !== c.default) return 'off until something sets it';
   if (c.min === 0 && c.max === 1) return 'off to full';
   if (c.min === -c.max && c.max > 0) return `full one way to full the other${c.default === 0 ? ', 0 rests' : ''}`;
   return c.default !== 0 ? `rests at ${n2(c.default)}` : '';

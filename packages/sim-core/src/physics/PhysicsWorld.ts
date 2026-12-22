@@ -308,6 +308,8 @@ export class PhysicsWorld {
    * Batch: ropes between two bodies, gone with either body. A rope is forces, not a Rapier joint: a robot with a rotator
    * or wheels is multibody links, and Rapier drops impulses on links, so a rope joint stretched without limit there.
    */
+  /** Servo: bodies of robots whose limbs pass each other (`setLimb`): the piece and the limb each belongs to. */
+  private readonly limbs = new Map<BodyId, { piece: BodyId; limb: BodyId }>();
   private readonly ropes = new Map<RopeId, { a: BodyId; b: BodyId; anchorA: { x: number; y: number }; anchorB: { x: number; y: number }; length: number }>();
   private nextRopeId: RopeId = 1;
   /** The fixed step as Rapier holds it (a 32-bit float), seconds. */
@@ -398,6 +400,7 @@ export class PhysicsWorld {
   /** A collider made on a body (`colliderBody`, `collidersAt`). */
   private noteCollider(bodyId: BodyId, handle: number): void {
     this.colliderBody.set(handle, bodyId);
+    if (this.limbs.has(bodyId)) this.world.getCollider(handle)?.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
     const list = this.collidersAt.get(bodyId);
     if (list) list.push(handle);
     else this.collidersAt.set(bodyId, [handle]);
@@ -438,6 +441,7 @@ export class PhysicsWorld {
       this.movingTerrain.delete(handle);
     }
     this.collidersAt.delete(id);
+    this.limbs.delete(id);
     this.fixedBodies.delete(id);
     for (const jointId of this.jointsAt.get(id) ?? []) {
       this.joints.delete(jointId);
@@ -546,7 +550,7 @@ export class PhysicsWorld {
     this.kicks.clear();
     this.world.timestep = h;
     this.world.numSolverIterations = 1;
-    this.world.step();
+    this.stepWorld();
     for (const x of held) {
       x.body.resetForces(false);
       x.body.resetTorques(false);
@@ -892,6 +896,40 @@ export class PhysicsWorld {
     entry.damping = damping;
     entry.maxTorque = maxTorque;
   }
+
+  /**
+   * Servo: marks a body as part of limb `limb` (a body id) of piece `piece` (`limbsPass` blueprints). Bodies of one
+   * piece on different limbs do not touch: a contact filter, run only for colliders of marked bodies, skips the pair.
+   * A world with no marked body steps exactly as before. From build/stride: joints to switch contacts off do not work
+   * here (any impulse joint between two links of a walking multibody stalled it), and rapier.js passes hooks to the
+   * step only together with an event queue.
+   */
+  setLimb(id: BodyId, piece: BodyId, limb: BodyId): void {
+    this.limbs.set(id, { piece, limb });
+    for (const handle of this.collidersAt.get(id) ?? []) this.world.getCollider(handle)?.setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
+  }
+
+  /** Rapier's step, with the limb filter when any body is a limb. */
+  private stepWorld(): void {
+    if (this.limbs.size === 0) {
+      this.world.step();
+      return;
+    }
+    this.limbQueue ??= new RAPIER.EventQueue(false);
+    this.world.step(this.limbQueue, this.limbHooks);
+    this.limbQueue.clear();
+  }
+
+  private limbQueue: RAPIER.EventQueue | undefined;
+
+  private readonly limbHooks: RAPIER.PhysicsHooks = {
+    filterContactPair: (c1, c2) => {
+      const a = this.limbs.get(this.colliderBody.get(c1) ?? -1);
+      const b = this.limbs.get(this.colliderBody.get(c2) ?? -1);
+      return a && b && a.piece === b.piece && a.limb !== b.limb ? null : RAPIER.SolverFlags.COMPUTE_IMPULSE;
+    },
+    filterIntersectionPair: () => true,
+  };
 
   /** Servo: a position motor's integral term now (N m): the steady load it has learned to hold (a leg's share of the hull). */
   motorIntegral(jointId: JointId): number {
@@ -1642,10 +1680,10 @@ export class PhysicsWorld {
       // The step's other substeps, each as long as usual.
       this.world.timestep = (this.stepSeconds / SOLVER_ITERATIONS) * (SOLVER_ITERATIONS - 1);
       this.world.numSolverIterations = SOLVER_ITERATIONS - 1;
-      this.world.step();
+      this.stepWorld();
       this.world.timestep = this.stepSeconds;
       this.world.numSolverIterations = SOLVER_ITERATIONS;
-    } else this.world.step();
+    } else this.stepWorld();
     this.readings.clear();
     this.dampings.clear();
     this.fresh = [];
@@ -1712,6 +1750,7 @@ export class PhysicsWorld {
   }
 
   free(): void {
+    this.limbQueue?.free();
     this.world.free();
   }
 }
