@@ -33,6 +33,8 @@ import radio from './defs/radio.json';
 import jammer from './defs/jammer.json';
 import smoke from './defs/smoke.json';
 import grapple from './defs/grapple.json';
+import parachute from './defs/parachute.json';
+import balloon from './defs/balloon.json';
 import laser from './defs/laser.json';
 import cannon from './defs/cannon.json';
 import lance from './defs/lance.json';
@@ -114,6 +116,8 @@ const SHIPPED: Array<[string, unknown]> = [
   ['drill.json', drill],
   ['dirtbomb.json', dirtbomb],
   ['radiator.json', radiator],
+  ['parachute.json', parachute],
+  ['balloon.json', balloon],
 ];
 
 let shipped: PartRegistry | null = null;

@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "name": "strafer-eject",
+  "kind": "piece",
+  "grid": [
+    "t  .  .   .  .  Pc^ .  .  .",
+    "t  .  .   .  .  C   .  .  .",
+    "t  F  F   w  w  D   w  B  M>",
+    "t  .  T>  .  O  B   .  .  ."
+  ],
+  "legend": {
+    "t": { "part": "fin", "rot": 90, "tags": ["tail"], "auto": false },
+    "w": { "part": "fin", "rot": 90, "tags": ["wing"], "auto": false },
+    "T>": { "part": "thruster", "rot": 270, "tags": ["engine"], "auto": false },
+    "M>": { "part": "gun", "rot": 270, "tags": ["guns"] },
+    "D": { "part": "decoupler", "rot": 0, "tags": ["seat"] },
+    "Pc^": { "part": "parachute", "rot": 0, "tags": ["chute"] }
+  },
+  "bindings": [{ "key": "j", "mode": "hold", "target": "seat", "channel": "fire", "value": 1 }],
+  "scripts": [
+    { "id": "pilot", "params": {}, "source": { "file": "strafer-eject.pilot.js" } },
+    { "id": "eject", "params": {}, "source": { "file": "strafer-eject.eject.js" } }
+  ]
+}

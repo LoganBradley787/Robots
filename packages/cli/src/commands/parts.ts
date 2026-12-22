@@ -70,8 +70,17 @@ function details(d: PartDef): string[] {
     out.push(`swivels: the swivel input (-1 to 1) tilts its push up to ${d.behaviorConfig?.swivel} degrees counterclockwise (positive) or clockwise (negative) from its ${d.acts ?? 'N'} face; the push lands at its cell, so a tilt also turns the robot; no auto key for swivel: bind one or use a script`);
   }
   if (d.behavior === 'fin' && d.behaviorConfig) {
-    const area = d.behaviorConfig.area ?? 0;
-    out.push(`fin: a flat plate along its ${d.acts ?? 'N'} axis that pushes on the air: at speed it takes 0.5 * 1.2 * ${area} * (speed across the plate) * speed N, against the way it moves, at its cell (${(0.6 * area).toFixed(2)} N per (m/s)^2 straight across; nothing along the plate); deflect (-1 to 1) turns the plate up to ${d.behaviorConfig.deflect ?? 0} degrees counterclockwise to steer; fins behind the middle keep the nose into the wind; no energy`);
+    const c = d.behaviorConfig;
+    const area = c.area ?? 0;
+    const cl = (c.lift ?? 0) * (c.stall ?? 0) * (Math.PI / 180);
+    out.push(`wing: a symmetric airfoil lying along its ${d.acts ?? 'N'} axis; the air crossing it at an angle of attack a lifts it across the air (lift ${c.lift} * a per radian, the same either side and either way along it) with drag ${c.cd0} + ${c.induced} * lift^2, both times 0.5 * 1.2 * ${area} * speed^2, at its cell; past ${c.stall} degrees it stalls, the lift falling over ${c.soft} degrees to a flat plate's (most lift ${cl.toFixed(2)}, ${(0.6 * area * cl).toFixed(3)} N per (m/s)^2); deflect (-1 to 1) turns the whole plate up to ${c.deflect ?? 0} degrees counterclockwise; a row is a wing, a few behind the middle are a tail; no energy`);
+  }
+  if (d.canopy) {
+    const cp = d.canopy;
+    const kind = cp.volume > 0 ? 'balloon' : 'parachute';
+    const start = cp.packed ? `packed: open above 0.5 throws it out of its ${d.acts ?? 'N'} face at ${cp.eject} m/s, its lines pay out, and it fills after ${cp.fill} m of air through it` : `out from the start, on its ${d.acts ?? 'N'} face`;
+    const lift = cp.volume > 0 ? `; ${cp.volume} m3 of gas at ${cp.gas} kg/m3 floats on air of 1.2 kg/m3 at the ground thinning to half 300 m up (${(cp.volume * (1.2 - cp.gas) * 9.81).toFixed(0)} N of lift at the ground)` : '';
+    out.push(`${kind}: ${cp.nodes === 1 ? 'a round bag' : `a canopy of ${cp.nodes} points`} ${cp.width} m across on ${cp.line} m of line, ${start}; it pulls only along its lines, from this cell; drag 0.5 * 1.2 * ${cp.cd} * ${cp.area} * speed^2 when full${lift}; cut above 0.5 lets it go, and so does losing this part; shells and beams that cross it tear it (${cp.health} health ${cp.nodes === 1 ? 'for the bag' : 'each panel'}) and fly on; outputs out (0 or 1) and full (0 to 1)`);
   }
   const boom = d.onDestroyed?.explode;
   const once = d.arming ? ' once armed' : '';

@@ -1,0 +1,77 @@
+{
+  "format": 1,
+  "name": "balloon-platform",
+  "kind": "piece",
+  "grid": [
+    "bl  .  Bl^ .  Bl^ .  br",
+    "F   F  F   C  F   F  F",
+    ".   .  O   B  .   .  .",
+    ".   .  .   r  g   .  ."
+  ],
+  "legend": {
+    "Bl^": {
+      "part": "balloon",
+      "rot": 0,
+      "tags": [
+        "bags"
+      ]
+    },
+    "bl": {
+      "part": "balloon",
+      "rot": 0,
+      "tags": [
+        "bags",
+        "leftbag"
+      ]
+    },
+    "br": {
+      "part": "balloon",
+      "rot": 0,
+      "tags": [
+        "bags",
+        "rightbag"
+      ]
+    },
+    "r": {
+      "part": "rotator",
+      "rot": 180,
+      "tags": [
+        "gun-turret1",
+        "gun-turret1.rot"
+      ],
+      "auto": false
+    },
+    "g": {
+      "part": "gun",
+      "rot": 270,
+      "tags": [
+        "gun-turret1",
+        "gun-turret1.gun"
+      ]
+    }
+  },
+  "bindings": [
+    {
+      "key": "k",
+      "mode": "pulse",
+      "target": "leftbag",
+      "channel": "cut",
+      "value": 1
+    },
+    {
+      "key": "l",
+      "mode": "pulse",
+      "target": "rightbag",
+      "channel": "cut",
+      "value": 1
+    }
+  ],
+  "scripts": [
+    {
+      "id": "turrets",
+      "source": {
+        "file": "balloon-platform.turrets.js"
+      }
+    }
+  ]
+}

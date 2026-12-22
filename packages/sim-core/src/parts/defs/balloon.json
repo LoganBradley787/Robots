@@ -1,0 +1,20 @@
+{
+  "id": "balloon",
+  "name": "Balloon",
+  "category": "Movement",
+  "about": "A bag of gas on a 4 m line, out from its arrow face: lifts about 60 N on the ground, less as the air thins, so a robot floats where its balloons meet its weight. Cut lets it go. One hit pops it.",
+  "footprint": [{ "x": 0, "y": 0, "faces": ["E", "S", "W"] }],
+  "mass": 0.4,
+  "health": 10,
+  "build": 0.3,
+  "symmetry": 4,
+  "inputs": [{ "name": "cut", "min": 0, "max": 1, "default": 0 }],
+  "outputs": [
+    { "name": "out", "min": 0, "max": 1, "default": 0 },
+    { "name": "full", "min": 0, "max": 1, "default": 0 }
+  ],
+  "powerDraw": 0,
+  "acts": "N",
+  "canopy": { "nodes": 1, "line": 4, "width": 2.6, "mass": 0.3, "health": 3, "area": 4, "cd": 0.5, "volume": 6, "gas": 0.17, "packed": false, "eject": 5, "fill": 1 },
+  "sprite": { "frame": "part.balloon" }
+}

@@ -1,0 +1,23 @@
+{
+  "id": "parachute",
+  "name": "Parachute",
+  "category": "Movement",
+  "about": "A packed canopy on 7 m lines. Open sends it out of its arrow face: it streams, fills with the air, and pulls from this cell (a 30 kg robot comes down at about 5 m/s). Cut lets it go. Shells and lasers tear its panels.",
+  "footprint": [{ "x": 0, "y": 0, "faces": ["E", "S", "W"] }],
+  "mass": 1,
+  "health": 15,
+  "build": 0.4,
+  "symmetry": 4,
+  "inputs": [
+    { "name": "open", "min": 0, "max": 1, "default": 0 },
+    { "name": "cut", "min": 0, "max": 1, "default": 0 }
+  ],
+  "outputs": [
+    { "name": "out", "min": 0, "max": 1, "default": 0 },
+    { "name": "full", "min": 0, "max": 1, "default": 0 }
+  ],
+  "powerDraw": 0,
+  "acts": "N",
+  "canopy": { "nodes": 5, "line": 7, "width": 5, "mass": 0.6, "health": 20, "area": 12, "cd": 1.4, "volume": 0, "gas": 0, "packed": true, "eject": 14, "fill": 10 },
+  "sprite": { "frame": "part.parachute" }
+}

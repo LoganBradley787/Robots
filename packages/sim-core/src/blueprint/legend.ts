@@ -103,4 +103,12 @@ export const DEFAULT_LEGEND: Readonly<Record<string, LegendEntry>> = {
   Iv: { part: 'piston', rot: 180 },
   'I<': { part: 'piston', rot: 90 },
   'I>': { part: 'piston', rot: 270 },
+  'Pc^': { part: 'parachute', rot: 0 },
+  Pcv: { part: 'parachute', rot: 180 },
+  'Pc<': { part: 'parachute', rot: 90 },
+  'Pc>': { part: 'parachute', rot: 270 },
+  'Bl^': { part: 'balloon', rot: 0 },
+  Blv: { part: 'balloon', rot: 180 },
+  'Bl<': { part: 'balloon', rot: 90 },
+  'Bl>': { part: 'balloon', rot: 270 },
 };

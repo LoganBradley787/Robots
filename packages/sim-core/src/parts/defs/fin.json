@@ -1,8 +1,8 @@
 {
   "id": "fin",
-  "name": "Fin",
+  "name": "Wing",
   "category": "Movement",
-  "about": "A small wing that tilts. Steers anything moving fast through the air.",
+  "about": "One cell of wing: a symmetric airfoil along its arrow that lifts across the air, the same either side and either way along it, and stalls past 14 degrees. A row is a wing; a few behind the middle, deflected, are a tail; two on a missile steer it.",
   "footprint": [{ "x": 0, "y": 0, "faces": ["N", "E", "S", "W"] }],
   "mass": 0.3,
   "health": 10,
@@ -13,7 +13,7 @@
   "busy": ["deflect"],
   "powerDraw": 0,
   "behavior": "fin",
-  "behaviorConfig": { "area": 0.6, "deflect": 20 },
+  "behaviorConfig": { "area": 0.3, "deflect": 20, "lift": 5, "stall": 14, "soft": 8, "cd0": 0.03, "induced": 0.06 },
   "acts": "N",
   "sprite": { "frame": "part.fin" }
 }

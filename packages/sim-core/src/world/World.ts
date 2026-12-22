@@ -48,6 +48,7 @@ import { DEBRIS_REST_SECONDS, isUnderground, sweepDebris, UNDER_SURFACE } from '
 import { SIGHT, type GunSight, type IonShot, type Shell } from '../weapons/shells';
 import type { Beam } from '../weapons/beams';
 import { clearHeat, heatScale, runHeat } from './heat';
+import { Canopies, type CanopyHost, type CanopyView } from './canopy';
 import type { Bolt } from '../weapons/bolts';
 import { compareText } from '../replay/compareText';
 import { WIND_ACT } from '../behaviors/cannon';
@@ -149,6 +150,9 @@ export type WorldEvent =
   | { tick: number; robot: number; kind: 'copyLoose'; part: string; scope: string }
   /** A grapple's sticky end stuck to something (`to` is the robot it stuck to, 0 for the ground or a loose body) and tied a rope of `length` meters. */
   | { tick: number; robot: number; kind: 'hooked'; part: string; to: number; length: number }
+  /** Air: a parachute or balloon came out of its part, was let go (cut, or its part shot off), was torn through, or popped. */
+  | { tick: number; robot: number; kind: 'canopyOpen' | 'canopyLoose'; part: string }
+  | { tick: number; robot: number; kind: 'canopyTorn' | 'canopyPopped'; part: string; by: number }
   /**
    * A grapple's tied rope stopped holding: let go on purpose, lost (its far end's part was destroyed, or the grapple
    * itself), cut (shot, burnt or blown through), or snapped (stretched past its `snap` by a pull over its strength).
@@ -608,6 +612,8 @@ export class World {
   private readonly unprimed = new Set<Robot>();
   /** Grapple ropes. Simulation state, hashed when present. */
   private readonly grapples = new Grapples();
+  private readonly canopies = new Canopies();
+  private canopyHost: CanopyHost | undefined;
   private grappleHost?: GrappleHost;
   /** Shell paths and beams of this tick that can burn a rope: gathered only while a rope is out. Not simulation state. */
   private ropeHazards: RopeHazard[] = [];
@@ -988,6 +994,7 @@ export class World {
     for (const snap of runDocks(this.dh(), this.dt)) this.absorb(snap);
     this.applyPendingForces();
     this.grapples.sync(this.gh());
+    if (this.canopies.list.length > 0 || this.anyCanopyParts()) this.canopies.run(this.ch());
     this.physics.step();
     this.weaponBodies = undefined;
     if (this.ropeHazards.length > 0) this.ropeHazards = [];
@@ -2657,6 +2664,34 @@ export class World {
     });
   }
 
+  /** Air: what the canopy logic needs of the world. */
+  private ch(): CanopyHost {
+    const world = this;
+    return (this.canopyHost ??= {
+      physics: this.physics,
+      dt: this.dt,
+      gravityY: this.gravityY,
+      robots: this.robots,
+      events: this.events,
+      get tick() {
+        return world.tickCount;
+      },
+      input: (robot, part, name) => this.channels.get(robot.id)?.get(part.id)?.get(name) ?? 0,
+      ...(this.terra ? { solid: groundAt(this.terra) } : {}),
+    });
+  }
+
+  /** Whether any robot has a parachute or balloon part (so worlds without them never run the canopy pass). */
+  private anyCanopyParts(): boolean {
+    for (const robot of this.robots) if (partLists(robot).canopies.length > 0) return true;
+    return false;
+  }
+
+  /** Air: every parachute and balloon out, for drawing. Read only. */
+  liveCanopies(): CanopyView[] {
+    return this.canopies.list.length > 0 ? this.canopies.views(this.ch()) : [];
+  }
+
   /**
    * Combine, for drawing: magnet links (a pulling port's clamp to the port it pulls, with its reach), seams (a docked
    * pair's meeting face, which way it faces, and the weaker of the two ports' health), and sleeping guest cores. Read only.
@@ -2871,6 +2906,10 @@ export class World {
         const hit = this.physics.castRay(m.x, m.y, m.dx, m.dy, spec.range, (b, owner) => owner === part.id && bodies.get(b) === robot, part.id);
         const b = this.beam(robot, part, spec, power, m, bodies, hit);
         if (b) burns.push({ robot, part, ...b });
+        if (this.canopies.list.length > 0) {
+          const beam = this.beams[this.beams.length - 1];
+          if (beam) this.canopies.hit(this.ch(), beam.x1, beam.y1, beam.x2, beam.y2, spec.dps * this.dt * power, robot.id);
+        }
         // Its sight looks along the same ray, from the same muzzle, as far: the beam's cast answers it (nothing has
         // changed since), so the ray is cast once.
         if (sightRange(part) === spec.range) {
@@ -3283,6 +3322,10 @@ export class World {
           hit = h;
           break;
         }
+      }
+      if (this.canopies.list.length > 0) {
+        const reach = hit ? hit.distance - back : len;
+        this.canopies.hit(this.ch(), sh.x, sh.y, sh.x + dx * reach, sh.y + dy * reach, sh.damage, sh.robot);
       }
       if (hit) {
         const hx = sh.x;
@@ -4305,6 +4348,7 @@ export class World {
     if (part.def.reactor !== undefined && (name === 'heat' || name === 'load')) return name === 'heat' ? (part.heat ?? 0) : (part.load ?? 0);
     if (part.def.gun !== undefined || part.def.laser !== undefined || part.def.cannon !== undefined) return gunOutput(part, name);
     if (part.def.grapple !== undefined) return this.grapples.output(part, name);
+    if (part.def.canopy !== undefined) return this.canopies.output(part, name);
     return undefined;
   }
 
@@ -4331,7 +4375,9 @@ export class World {
         ? (part) => gunOutput(part, name)
         : def.grapple !== undefined
           ? (part) => this.grapples.output(part, name)
-          : () => undefined;
+          : def.canopy !== undefined
+            ? (part) => this.canopies.output(part, name)
+            : () => undefined;
     let tail: OutputReader;
     if (name === 'charge') {
       const resource = def.resource;
@@ -5813,6 +5859,8 @@ export class World {
     }
     // Grapple ropes. None out adds nothing, so worlds without ropes hash as before.
     this.grapples.hashInto(h, this.gh());
+    // Parachutes and balloons (air). None adds nothing, so worlds without them hash as before.
+    this.canopies.hashInto(h);
     // Repair tanks and jobs. A robot that never got an order through adds nothing, so worlds without repair hash as before.
     hashRepairs(h, this.robots, this.tickCount, this.dt);
     // Held keys and toggles shape the future, so they are state too.
@@ -6388,5 +6436,14 @@ function ropeGround(terra: Terrain): RopeGround {
     },
     solid: (k) => g.mat[k] !== 0,
     bodyOf: (k) => terra.bodyOfCell(k),
+  };
+}
+
+/** A terrain grid as ground for canopy points: a solid cell, or under y 0 outside the grid (`canopy.ts`, `solid`). */
+function groundAt(terra: Terrain): (x: number, y: number) => boolean {
+  const g = terra.grid;
+  return (x, y) => {
+    const k = g.indexAt(x, y);
+    return k >= 0 ? g.mat[k] !== 0 : y < 0;
   };
 }

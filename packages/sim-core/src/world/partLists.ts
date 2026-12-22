@@ -31,6 +31,8 @@ export interface PartLists {
   /** Terrain: drills. */
   drills: PartInstance[];
   grapples: PartInstance[];
+  /** Air: parachutes and balloons, the parts whose def has a `canopy` (`world/canopy.ts`). */
+  canopies: PartInstance[];
   /** Parts whose def lists `busy` channels: what `markBusy` looks at. */
   busy: PartInstance[];
   /** Its body groups, in the order its parts first name them. */
@@ -44,7 +46,7 @@ const kept = new WeakMap<Robot, PartLists>();
 export function partLists(robot: Robot): PartLists {
   const had = kept.get(robot);
   if (had && had.version === robot.version && had.parts === robot.parts && had.size === robot.parts.size) return had;
-  const lists: PartLists = { version: robot.version, parts: robot.parts, size: robot.parts.size, all: [], sealed: NO_PARTS, arming: [], solar: [], reactors: [], fuses: [], charges: [], guns: [], lasers: [], cannons: [], drills: [], grapples: [], busy: [], groups: [], shrugsOff: Infinity };
+  const lists: PartLists = { version: robot.version, parts: robot.parts, size: robot.parts.size, all: [], sealed: NO_PARTS, arming: [], solar: [], reactors: [], fuses: [], charges: [], guns: [], lasers: [], cannons: [], drills: [], grapples: [], canopies: [], busy: [], groups: [], shrugsOff: Infinity };
   const seen = new Set<number>();
   // One walk over the parts: what is sealed (`sealedParts`) is only known at its end, so the lists that leave sealed
   // parts out take every candidate here and drop the sealed ones after, keeping their order.
@@ -75,6 +77,7 @@ export function partLists(robot: Robot): PartLists {
       if ((flags & CANNON) !== 0) lists.cannons.push(part);
       if ((flags & GRAPPLE) !== 0) lists.grapples.push(part);
       if ((flags & DRILL) !== 0) lists.drills.push(part);
+      if ((flags & CANOPY) !== 0) lists.canopies.push(part);
       if ((flags & BUSY) !== 0) lists.busy.push(part);
     }
     if (!seen.has(part.group)) {
@@ -108,6 +111,7 @@ const CANNON = 128;
 const GRAPPLE = 256;
 const BUSY = 512;
 const DRILL = 1024;
+const CANOPY = 2048;
 
 /** Which of the lists a def's parts go in (the flags above), and the least speed that sets off its fuze or charge. */
 interface DefKind {
@@ -134,6 +138,7 @@ function kindOf(def: PartDef): DefKind {
     if (def.grapple !== undefined) flags |= GRAPPLE;
     if (def.busy !== undefined) flags |= BUSY;
     if (def.drill !== undefined) flags |= DRILL;
+    if (def.canopy !== undefined) flags |= CANOPY;
     k = { flags, shrugsOff: Math.min(def.impact?.speed ?? Infinity, def.charge?.crash ?? Infinity) };
     kinds.set(def, k);
   }
