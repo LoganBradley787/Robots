@@ -590,10 +590,15 @@ class V8Instance implements ScriptInstance {
   /** The browser's loop and call counter (`guard.ts`), armed with `budget` before every call. */
   private readonly guard: GuardControl | undefined;
   private readonly budget: number;
+  /** The most counts one call has used (with the guard). */
+  private peak = 0;
+  peakBudget?: () => number;
 
   constructor(g: Record<string, unknown>, entry: Entry, params: ScriptInstance['params'], services: { current?: Services }, doubt: (why: string) => ScriptError, AB: ArrayBufferConstructor, out: ArrayBuffer, guard: GuardControl | undefined, budget: number) {
     this.guard = guard;
     this.budget = budget;
+    // The guard's count, in QuickJS's units (reports only): it counts fewer points than QuickJS polls (`guard.ts`).
+    if (guard) this.peakBudget = () => Math.ceil(this.peak / POLLS_PER_UNIT);
     this.g = g;
     this.entry = entry;
     this.params = params;
@@ -662,9 +667,14 @@ class V8Instance implements ScriptInstance {
       // The extras text this script was sent last call, again: none is sent (the prelude keeps the last).
       const extras = frame.extras === this.sentExtras ? undefined : frame.extras;
       this.sentExtras = undefined;
-      this.guard?.arm(this.budget);
+      const guard = this.guard;
+      guard?.arm(this.budget);
       const code = fn(numbers.buf, extras, contacts);
-      if (this.guard?.tripped()) return { ok: false, error: budgetError(this.doubt) };
+      if (guard) {
+        if (guard.tripped()) return { ok: false, error: budgetError(this.doubt) };
+        const used = guard.used();
+        if (used > this.peak) this.peak = used;
+      }
       this.sentExtras = frame.extras;
       const bin = this.bin;
       bin.code = typeof code === 'number' ? code : Number.NaN;
