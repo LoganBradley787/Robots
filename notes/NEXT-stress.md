@@ -47,8 +47,8 @@ Branch `next/stress`, from main 88405283. Started from the `build/stress` protot
 
 ## What works
 
-- `stress-wing` (8 boosters at each tip of a 1-wide, 31 m wing): lights its tips at 2 s, the roots crack, both wings snap at the root at the same tick, about 8 s later, and fly off burning. `stress-wing-braced` (the same wing with a second row of frames between the tips and the body) holds at 68%. Headless: `pnpm sim run stress-wing --structure --seconds 14 --x -100 --y 3` lists the two snaps.
-- The bench solve answers before you fly: `pnpm sim show stress-wing --stress` says 124% at the root, snaps in about 8.5 s of full throttle; the braced twin 68%. The builder X-ray shows the same (seams over 100% blink).
+- `stress-wing`: a 1-wide, 31 m wing on a stand (a small battery and armor body), eight boosters on top of each tip pushing down, so the push presses the stand into the ground and it stays put. It lights its tips at 2 s; on the ground the roots read 208%, crack, and both wings snap at the root at the same tick, at 3.58 s, and fall off burning. `stress-wing-braced` (the same wing with a second row of frames between the tips and the body) holds. Headless: `pnpm sim run stress-wing --structure --seconds 8 --x -100 --y 3` lists the two snaps; `pnpm sim duel stress-wing stress-wing-braced --structure --seconds 20` shows only the thin one snapping.
+- The bench solve answers before you build it: `pnpm sim show stress-wing --stress` says 155% at the roots (free flight: the bench has no ground, so the robot's own inertia takes some of the push; on the stand it is 208%), the braced twin 71%. The builder X-ray shows the same (seams over 100% blink).
 - Anvil's weak spot is found and it is real: its top booster blocks are six 6-high stalks of side-firing boosters (`p` and `q`, booster backs do not attach) each held by one face on the frame row below. At full side thrust they read 115% (at 500 N/health they snapped the moment they fired).
 - Woodpecker, a 150 m long hull three cells high, cracks in two places in its first two seconds (dense battery to small reactor seams at 113 kN of 45 kN). That is Logan's "crack down the middle", on a stock titan.
 - Ordinary robots never notice it: gun-drone vs enemy-gun-drone, armored-car vs big-drone, hunter-drone vs enemy-walker, enemy-armored-gun-drone vs gun-drone, 60 s each with `--structure`: zero snaps, real fights (94% to 100% of parts left).
@@ -67,7 +67,7 @@ Branch `next/stress`, from main 88405283. Started from the `build/stress` protot
 - The browser: I could only check that the app loads a structure duel with the X-ray on with no console errors, and that the seams list fills in. The headless browser would not advance the app's own frame loop at all (it stays at tick 1 even on a stock gun-drone duel, so it is the headless setup, not this rule), so the X-ray, cracks and snap effects were not watched moving in this build. They are the prototype's code, unchanged except the hover text.
 - The contact spread state and the averaged loads are not hashed (fatigue is). A replay from the start reproduces them; a mid-run snapshot restore would not.
 - A snap cuts the smaller part's faces on that seam; for two multi-cell parts that can cut more than the one seam (from the prototype).
-- The titan table was measured at commit eeab94b5 (solving 20 times a second, contacts from every collider). The later commits change when solves happen and which colliders are read, so exact snap times differ now; Anvil at 30 s was rerun on the final code (88.4% and 90.3%).
+- The 60 s titan table was measured at commit eeab94b5 (solving 20 times a second, contacts from every collider). The later commits change when solves happen and which colliders are read, so exact snap times differ now; Anvil, Bastion and Juggernaut at 30 s were rerun on the final code (cost table).
 
 ## Titans under the rule (60 s, rw vs r, seed 1, at eeab94b5)
 
@@ -96,34 +96,46 @@ Branch `next/stress`, from main 88405283. Started from the `build/stress` protot
 
 ## Cost
 
-- The rule's own time per tick (`ROBOTS_STRESS_TIME=1`, CPU time of `World.runStructure`, see below), and the duel's whole time per tick with and without it. The machine was shared and loaded (load average about 6) the whole session, so wall-clock times swing up to 4x between identical runs; CPU time is the fairer number.
-- See the measured numbers in the next section (filled in at the end of the session).
+- The rule's own time per tick (`ROBOTS_STRESS_TIME=1`, CPU time of `World.runStructure`, see below), and the duel's whole time per tick with and without it. The machine was shared and loaded (load average 6 to 12) the whole session, so wall-clock times swing up to 4x between identical runs; CPU time is the fairer number.
+- Old prototype (from its notes): about 20 ms a tick extra on the Anvil duel (11.6 ms off, about 31 ms on).
+- This build, 30 s duels, rule's share of the world step (thread CPU time, `ROBOTS_STRESS_TIME=1`):
 
-COST_TABLE
+| Duel | Rule's share of the step | Parts left on / off at 30 s |
+| --- | --- | --- |
+| titan-anvil-rw vs titan-anvil-r | 23.7% | 88.4% and 90.3% / 87.9% and 92.2% |
+| titan-bastion-rw vs titan-bastion-r | 21.0% | 99.9% and 100% / same |
+| titan-juggernaut-rw vs titan-juggernaut-r | 16.1% | 99.7% and 100% / same |
+| gun-drone vs enemy-gun-drone (60 s) | 12.0% (0.11 ms a tick; step 0.90 ms on, 0.77 off) | |
+
+- Absolute numbers: on the quietest Anvil run of the session the rule-off duel took 2.35 ms a tick, which would put the rule at about 0.7 ms a tick (its share is about 31% of the rule-off step). The machine's load average was 6 to 12 the whole time and even thread CPU time swung (the same rule-off Bastion duel read 11 ms and 17 ms), so I did not get a clean absolute figure. The target was under 1 ms on a titan duel: probably met on a quiet machine, not proven.
+- Where the time goes now (profile, Bastion): rebuilding the graph after the robot is rebuilt (Bastion keeps making drones), the solve's per-seam bookkeeping, replaying the sweeps, and reading contacts, in about equal parts. The section math itself is not the cost.
+- What brought it down: plans made once per shape (the sweeps cost 1.7 ms a solve on Anvil before, 0.55 after), solving 10 times a second, no rebuild for a destroyed part, rebuilds only on the robot's solve tick, contacts from outer parts only, and per-part strengths in typed arrays.
 
 ## Hashes
 
 - Rule off: nothing changes. `determinism.test.ts`, `golden.test.ts` and `hashes.test.ts` pass unchanged. `pnpm sim duel titan-anvil-rw titan-anvil-r --seconds 30` gives `hash: c74d3164` on main and on this branch (checked again on the final code).
 - Rule on: hashes are new (the rule hashes its seams' fatigue), and differ from the old prototype's.
+- Full suite once at the end (`vitest run --maxWorkers=2`): 218 files, 2160 tests, all pass. Typecheck clean in sim-core, cli and app.
 
 ## How to try it
 
 Start the dev server from this branch's worktree (`/home/logan/.t3/worktrees/Robots/t3-d8e99c9a-c86366f66df52ff1`): `cd packages/app && pnpm dev --port <port> --host`, then open `http://100.91.244.73:<port>/` plus the address below. Duels open paused: Space plays, `.` steps, `/` toggles the X-ray.
 
-1. Thin wing vs braced wing: `/?duel=stress-wing,stress-wing-braced&xa=-30&xb=30&ya=30&yb=30&structure&xray`
-   - 0 to 2 s: both hover on two props (they sink slowly), seams blue.
-   - 2 s: the tip boosters light. On the left robot the wing roots (between the wing and the body, about 2 m in from the body) go white-hot then red; the braced twin goes yellow at its body.
-   - 2 to 10 s: cracks on the left roots (hairline, then wide and glowing), groaning sound.
-   - About 10 s: both left wings snap at the root at once and fly off burning; the body falls. The braced twin keeps climbing whole.
+1. Thin wing vs braced wing: `/?duel=stress-wing,stress-wing-braced&xa=-30&xb=30&structure&xray`
+   - Both stands sit on the ground; the camera follows the left one (the thin wing).
+   - 0 to 2 s: seams blue (only their own weight).
+   - 2 s: the tip boosters on top of the wings light, pushing down. On the left stand the wing roots (where the wing leaves the body, the seams 2 to 3 m out from the middle) go white-hot then red; the braced twin goes yellow at its body.
+   - 2 to 3.5 s: cracks at the left roots (hairline, then wide and glowing), groaning sound.
+   - About 3.6 s: both left wings snap at the root at once and fall off still burning. The braced twin stands.
    - Not watched in a browser this session (see weak points): times are from the headless runs.
 2. Titans ram: `/?duel=titan-anvil-rw,titan-anvil-r&structure&xray`. Around 14 s they meet: the front edges light up red and the outer booster rows tear off. Compare without `&structure`.
 3. Woodpecker cracking down the middle: `/?duel=titan-woodpecker-rw,titan-woodpecker-r&structure&xray`, first 2 s: two cracks in each long hull, then pieces drop for 10 s.
-4. Builder: open `stress-wing` from the library, press `/`: the roots blink red (124%). Open `stress-wing-braced`: no blinking. Delete the bracing frames by hand and watch it start blinking. Open `titan-anvil-r`: the stalks at the top blink.
+4. Builder: open `stress-wing` from the library, press `/`: the roots blink red (155%). Open `stress-wing-braced`: no blinking. Delete the bracing frames by hand and watch it start blinking. Open `titan-anvil-r`: the stalks at the top blink.
 5. Sandbox: toolbar, Sandbox menu: "Structure: seams crack and snap" and "Stress X-ray [/]". Hover a seam for its numbers.
 
 Headless:
 - `pnpm sim show <bp> --stress`: the bench grid and warnings.
-- `pnpm sim run stress-wing --structure --seconds 14 --x -100 --y 3`: the snaps.
+- `pnpm sim run stress-wing --structure --seconds 8 --x -100 --y 3`: the snaps.
 - `pnpm sim duel titan-anvil-rw titan-anvil-r --seconds 30 --structure`: snaps by second at the end of the report.
 - `ROBOTS_STRESS_TIME=1` before any `pnpm sim` command prints the rule's own time per tick.
 
