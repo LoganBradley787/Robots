@@ -5,7 +5,6 @@
   "about": "A stronger, slower hinge for heavy loads.",
   "footprint": [{ "x": 0, "y": 0, "faces": ["N", "E", "S", "W"] }],
   "mass": 6,
-  "bond": 15000,
   "health": 80,
   "build": 2.0,
   "symmetry": 4,

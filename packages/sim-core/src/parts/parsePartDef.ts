@@ -65,7 +65,7 @@ function join(path: string, key: string): string {
 }
 
 const DEF_KEYS = [
-  'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage', 'bond', 'bondFuse', 'strainGauge',
+  'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage', 'bond',
   'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags',
 ] as const;
 
@@ -197,18 +197,8 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
   }
   if (o.bond !== undefined) {
     const f = r.num(o, 'bond', '');
-    if (!(f > 0) || f > 1e7) r.fail('bond', 'must be a positive number of newtons up to 10000000 (what a seam to this part holds under the structure rule; a frame is 3000)');
+    if (!(f > 0) || f > 1e7) r.fail('bond', 'must be a positive number of newtons up to 10000000 (what a face to this part holds under the structure rule; without it, 500 N per point of health: a frame holds 30000)');
     def.bond = f;
-  }
-  if (o.bondFuse !== undefined) {
-    if (typeof o.bondFuse !== 'boolean') r.fail('bondFuse', 'must be true or false (a bond fuse keeps its own bond under the structure rule)');
-    if (o.bondFuse === true) def.bondFuse = true;
-  }
-  if (o.strainGauge !== undefined) {
-    const sg = r.obj(o.strainGauge, 'strainGauge', ['reach']);
-    const reach = r.num(sg, 'reach', 'strainGauge');
-    if (!Number.isInteger(reach) || reach < 0 || reach > 32) r.fail('strainGauge.reach', 'must be a whole number of cells from 0 to 32');
-    def.strainGauge = { reach };
   }
   if (o.shellDamage !== undefined) {
     const f = r.num(o, 'shellDamage', '');

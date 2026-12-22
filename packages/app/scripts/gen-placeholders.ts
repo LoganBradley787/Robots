@@ -1034,70 +1034,6 @@ function drawPiston(): Canvas {
   return cv;
 }
 
-/** Stress: a girder: a light steel lattice, two chords and a zigzag web, open between. */
-function drawGirder(): Canvas {
-  const cv = new Canvas(CELL, CELL);
-  const steel = hex('#c9a227');
-  const edge = hex('#6b5413');
-  // Chords top and bottom, posts at the ends.
-  const frame = union(rect(0, 0, 64, 9), rect(0, 55, 64, 64), rect(0, 0, 8, 64), rect(56, 0, 64, 64));
-  const web = union(seg(8, 9, 32, 55, 6), seg(32, 55, 56, 9, 6), seg(8, 55, 32, 9, 3.5), seg(32, 9, 56, 55, 3.5));
-  const all = union(frame, web);
-  cv.fill((x, y) => all(x - 1.5, y - 1.5), BLACK, 0.35);
-  cv.fill(all, edge);
-  cv.fill(inter(all, (x, y) => all(x + 1.5, y + 1.5) && all(x - 1.5, y - 1.5)), steel);
-  cv.fill(inter(all, (x, y) => !all(x - 1, y - 1)), WHITE, 0.3);
-  for (const [x, y] of [[4, 4], [60, 4], [4, 60], [60, 60], [32, 5], [32, 59]] as const) rivet(cv, x, y, 2.2);
-  return cv;
-}
-
-/** Stress: a shear pin: a frame-like block with a notched, hazard-striped waist where it is meant to break. */
-function drawShearPin(): Canvas {
-  const cv = new Canvas(CELL, CELL);
-  plate(cv, 0, 0, CELL, CELL, hex('#9aa0a8'), hex('#4d525a'), 3);
-  hazard(cv, rect(3, 26, 61, 38), 10);
-  cv.fill(rect(3, 25, 61, 26.5), DARK_METAL);
-  cv.fill(rect(3, 37.5, 61, 39), DARK_METAL);
-  // Notches cut into both sides of the waist.
-  for (const x of [0, 64] as const) cv.fill(poly([[x, 22], [x === 0 ? 10 : 54, 32], [x, 42]]), DARK_METAL);
-  cv.fill(circle(32, 14, 6), OUTLINE);
-  cv.fill(circle(32, 14, 4), hex('#c3c8cf'));
-  cv.fill(circle(32, 50, 6), OUTLINE);
-  cv.fill(circle(32, 50, 4), hex('#c3c8cf'));
-  return cv;
-}
-
-/** Stress: a strain gauge: a small dark pad with a zigzag foil grid and a dial needle. */
-function drawStrainGauge(): Canvas {
-  const cv = new Canvas(CELL, CELL);
-  plate(cv, 0, 0, CELL, CELL, hex('#3a3f47'), hex('#1f2227'), 3);
-  cv.fill(rect(10, 10, 54, 40), hex('#c87533'));
-  const zig: Shape[] = [];
-  for (let i = 0; i < 7; i++) zig.push(seg(14 + i * 6, 14, 14 + i * 6, 36, 2));
-  for (let i = 0; i < 6; i++) zig.push(seg(14 + i * 6, i % 2 === 0 ? 36 : 14, 20 + i * 6, i % 2 === 0 ? 36 : 14, 2));
-  cv.fill(union(...zig), hex('#f3d9a4'));
-  // Dial.
-  cv.fill(circle(32, 50, 9), OUTLINE);
-  cv.fill(circle(32, 50, 7), hex('#e9ecef'));
-  cv.fill(seg(32, 50, 38, 45, 1.6), hex('#d23b2a'));
-  return cv;
-}
-
-/** Stress: a spring leg: the piston head with a coil spring for a rod. */
-function drawSpringLeg(): Canvas {
-  const cv = new Canvas(CELL, CELL);
-  const coil: Shape[] = [];
-  for (let i = 0; i < 5; i++) coil.push(seg(22, 24 + i * 8, 42, 28 + i * 8, 3.2), seg(42, 28 + i * 8, 22, 32 + i * 8, 3.2));
-  const spring = union(...coil);
-  cv.fill((x, y) => spring(x - 1, y - 1), BLACK, 0.35);
-  cv.fill(spring, hex('#d9d2c0'));
-  cv.fill(rect(0, 0, 64, 24), OUTLINE);
-  cv.fill(rect(2.5, 2.5, 61.5, 21.5), hex('#8f5a9b'));
-  bevel(cv, 2.5, 2.5, 61.5, 21.5, 2, 0.3, 0.3);
-  for (const [x, y] of [[9, 12], [55, 12]] as const) rivet(cv, x, y);
-  return cv;
-}
-
 /** Drawn on the parent body at the joint (it does not slide): the sleeve the head slides out of, over the cell's lower half. */
 function drawPistonMount(): Canvas {
   const cv = new Canvas(CELL, CELL);
@@ -1378,10 +1314,6 @@ function main(): void {
     { name: 'part.grapple', canvas: drawGrapple() },
     { name: 'part.piston', canvas: drawPiston() },
     { name: 'part.piston.mount', canvas: drawPistonMount() },
-    { name: 'part.girder', canvas: drawGirder() },
-    { name: 'part.shearpin', canvas: drawShearPin() },
-    { name: 'part.straingauge', canvas: drawStrainGauge() },
-    { name: 'part.springleg', canvas: drawSpringLeg() },
     { name: 'part.fabbay', canvas: drawFabBay() },
     { name: 'part.fabbay.floor', canvas: drawFabTile('floor') },
     { name: 'part.fabbay.corner', canvas: drawFabTile('corner') },

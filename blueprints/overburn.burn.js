@@ -1,6 +1,6 @@
 // Burn: sits for a moment, then every booster at full throttle for good (the overburn demo, hands free).
 // Under the structure rule the one-frame neck carries the heavy tail's share of 6.4 kN, about 165% of what it is
-// rated for: it creaks, glows, and the nose tears off after a few seconds. The girder twin holds.
+// rated for: it creaks, glows, and the nose tears off after a few seconds.
 const wait = param('wait', 1.5, { min: 0, max: 30 }); // seconds before lighting the boosters
 
 function setup() {

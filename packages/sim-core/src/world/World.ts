@@ -49,7 +49,7 @@ import { Grapples, type GrappleHost } from './grapple';
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
 import { busyTicks, jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
-import { applyFloors, buildGraph, carryLoads, CONTACT_LOADS, designFloors, cellKey, fatigueStep, MAX_SNAPS, SETTLE, SNAP_NOW, solveGroup, type Bond, type RobotGraph } from '../structure/structure';
+import { buildGraph, carryLoads, cellKey, fatigueStep, MAX_SNAPS, SETTLE, SNAP_NOW, solveGroup, STRIDE, type Bond, type GroupGraph, type RobotGraph } from '../structure/structure';
 
 export interface SpawnRecord {
   tick: number;
@@ -467,6 +467,8 @@ export class World {
   private pendingStructure: boolean | undefined;
   /** Each robot's bond graph, rebuilt when its bodies are. */
   private graphs = new Map<Robot, RobotGraph>();
+  /** Ticks each robot's forces have been gathered since its last solve. */
+  private structureTicks = new Map<Robot, number>();
   /** Forces recorded this tick while the rule is on: body, force, world point. */
   private recordedForces: number[] = [];
   /** Robots put down by hand since the last step (`moveRobot`), for that step's log entry. */
@@ -3675,12 +3677,6 @@ export class World {
     if (name === 'armed' && part.armed !== undefined) return part.armed ? 1 : 0;
     if (name === 'burning' && part.def.decoy !== undefined) return (part.burn ?? 0) > 0 ? 1 : 0;
     if (name === 'jamming' && part.def.jammer !== undefined) return (part.burn ?? 0) > 0 ? 1 : 0;
-    if (part.def.strainGauge !== undefined && (name === 'load' || name === 'fatigue')) {
-      const holder = part.holder;
-      if (!holder) return 0;
-      const s = this.strainNear(holder, part, part.def.strainGauge.reach);
-      return name === 'load' ? s.load : s.fatigue;
-    }
     if (part.def.reactor !== undefined && (name === 'heat' || name === 'load')) return name === 'heat' ? (part.heat ?? 0) : (part.load ?? 0);
     if (part.def.gun !== undefined || part.def.laser !== undefined || part.def.cannon !== undefined) return gunOutput(part, name);
     if (part.def.grapple !== undefined) return this.grapples.output(part, name);
@@ -3720,15 +3716,7 @@ export class World {
     else if (name === 'armed') tail = (part, pool, reads) => (part.armed !== undefined ? (part.armed ? 1 : 0) : rest(part, pool, reads));
     else if (name === 'burning' && def.decoy !== undefined) tail = (part) => ((part.burn ?? 0) > 0 ? 1 : 0);
     else if (name === 'jamming' && def.jammer !== undefined) tail = (part) => ((part.burn ?? 0) > 0 ? 1 : 0);
-    else if (def.strainGauge !== undefined && (name === 'load' || name === 'fatigue')) {
-      const reach = def.strainGauge.reach;
-      tail = (part) => {
-        const holder = part.holder;
-        if (!holder) return 0;
-        const s = this.strainNear(holder, part, reach);
-        return name === 'load' ? s.load : s.fatigue;
-      };
-    } else if (def.reactor !== undefined && (name === 'heat' || name === 'load')) tail = name === 'heat' ? (part) => part.heat ?? 0 : (part) => part.load ?? 0;
+    else if (def.reactor !== undefined && (name === 'heat' || name === 'load')) tail = name === 'heat' ? (part) => part.heat ?? 0 : (part) => part.load ?? 0;
     else tail = rest;
     const behavior = def.behavior === undefined ? undefined : BEHAVIORS.get(def.behavior);
     if (behavior?.output === undefined) return tail;
@@ -4330,101 +4318,106 @@ export class World {
     return this.pendingStructure ?? this.structureOn;
   }
 
-  /** A robot's bond graph, built anew when its bodies were rebuilt. */
+  /** A robot's graph, built anew when its bodies were rebuilt. */
   private graphOf(robot: Robot): RobotGraph {
     let g = this.graphs.get(robot);
     if (!g || g.version !== robot.version || g.chunks !== robot.chunks) {
       const was = g;
-      designFloors(robot);
       g = buildGraph(robot);
-      applyFloors(g);
       if (was) carryLoads(was, g);
       this.graphs.set(robot, g);
+      this.structureTicks.set(robot, 0);
     }
     return g;
   }
 
   /**
-   * Stress: after the physics step, every robot's seams take their load (`structure/structure.ts`): recorded forces
-   * and contacts go to the part they acted on, the solve spreads them through the bonds, fatigue grows, and the worst
-   * bonds past their limit snap (at most MAX_SNAPS a robot a tick): the smaller part's faces on that seam are cut and
-   * the damage phase splits the robot as a decoupler's would. Parts lose no health.
+   * Stress: after the physics step, every robot's seams take their load (`structure/structure.ts`). Recorded forces
+   * and contacts (the ground, shots, debris and other robots) go to the cell they acted on every tick; each robot
+   * solves every STRIDE ticks (staggered by robot id) with those ticks' forces averaged, fatigue grows, and the worst
+   * seams past their limit snap (at most MAX_SNAPS a robot a solve): the smaller part's faces on that seam are cut
+   * and the damage phase splits the robot as a decoupler's would. Parts lose no health.
    */
   private runStructure(): void {
-    for (const robot of [...this.graphs.keys()]) if (this.byId.get(robot.id) !== robot) this.graphs.delete(robot);
-    // Where each body's forces go: its robot's group graph and a cell lookup.
-    const byBody = new Map<BodyId, { robot: Robot; gi: number }>();
+    for (const robot of [...this.graphs.keys()]) {
+      if (this.byId.get(robot.id) !== robot) {
+        this.graphs.delete(robot);
+        this.structureTicks.delete(robot);
+      }
+    }
+    // Where each body's forces go: its robot's group graph, and its pose this tick (read once).
+    type Owner = { robot: Robot; gg: GroupGraph; c: number; s: number; x: number; y: number };
+    const byBody = new Map<BodyId, Owner>();
     for (const robot of this.robots) {
       const graph = this.graphOf(robot);
-      graph.groups.forEach((gg, gi) => {
+      for (const gg of graph.groups) {
         const body = robot.groups[gg.group]?.bodyId;
-        if (body !== undefined) byBody.set(body, { robot, gi });
-      });
+        if (body === undefined || gg.cx.length === 0) continue;
+        const st = this.physics.state(body);
+        byBody.set(body, { robot, gg, c: cos(st.angle), s: sin(st.angle), x: st.x, y: st.y });
+      }
     }
-    const nodeAt = (body: BodyId, x: number, y: number): { gg: RobotGraph['groups'][number]; i: number } | undefined => {
-      const owner = byBody.get(body);
-      if (!owner) return undefined;
-      const gg = this.graphs.get(owner.robot)?.groups[owner.gi];
-      if (!gg || gg.nodes.length === 0) return undefined;
-      const st = this.physics.state(body);
-      const c = cos(st.angle);
-      const n = sin(st.angle);
-      const dx = x - st.x;
-      const dy = y - st.y;
-      const lx = c * dx + n * dy;
-      const ly = -n * dx + c * dy;
-      const direct = gg.cellNode.get(cellKey(Math.round(lx), Math.round(ly)));
-      if (direct !== undefined) return { gg, i: direct };
-      let best = 0;
+    // The cell under a world point, else the nearest cell (of `node` when given).
+    const cellAt = (o: Owner, x: number, y: number, node = -1): number => {
+      const dx = x - o.x;
+      const dy = y - o.y;
+      const lx = o.c * dx + o.s * dy;
+      const ly = -o.s * dx + o.c * dy;
+      const gg = o.gg;
+      const direct = gg.cellAt.get(cellKey(Math.round(lx), Math.round(ly)));
+      if (direct !== undefined && (node < 0 || gg.cnode[direct] === node)) return direct;
+      const list = node >= 0 ? gg.nodeCells[node] : undefined;
+      let best = list?.[0] ?? 0;
       let bestD = Infinity;
-      for (let i = 0; i < gg.nodes.length; i++) {
-        const ex = (gg.px[i] as number) - lx;
-        const ey = (gg.py[i] as number) - ly;
+      const n = list ? list.length : gg.cx.length;
+      for (let k = 0; k < n; k++) {
+        const i = list ? (list[k] as number) : k;
+        const ex = (gg.cx[i] as number) - lx;
+        const ey = (gg.cy[i] as number) - ly;
         const d = ex * ex + ey * ey;
         if (d < bestD) {
           bestD = d;
           best = i;
         }
       }
-      return { gg, i: best };
+      return best;
     };
     const f = this.recordedForces;
     for (let k = 0; k + 4 < f.length; k += 5) {
-      const hit = nodeAt(f[k] as number, f[k + 3] as number, f[k + 4] as number);
-      if (!hit) continue;
-      hit.gg.fx[hit.i] = (hit.gg.fx[hit.i] as number) + (f[k + 1] as number);
-      hit.gg.fy[hit.i] = (hit.gg.fy[hit.i] as number) + (f[k + 2] as number);
+      const o = byBody.get(f[k] as number);
+      if (!o) continue;
+      const i = cellAt(o, f[k + 3] as number, f[k + 4] as number);
+      o.gg.fx[i] = (o.gg.fx[i] as number) + (f[k + 1] as number);
+      o.gg.fy[i] = (o.gg.fy[i] as number) + (f[k + 2] as number);
     }
     this.recordedForces = [];
     // Contacts: the impulse on body1 is -j, on body2 +j (as `contactCrash` reads them), as a force over the step.
-    // Robot against robot (a ram) only with CONTACT_LOADS (off since the review fix): rams are crash damage's job, and a
-    // titan ram counted here put meganewtons through every seam and shredded both titans. Shots, debris and the ground
-    // still load seams.
-    const bodies = [...byBody.keys()];
-    if (bodies.length > 0) {
+    // Contacts between bodies of one robot are inside it (a joint's parts touching), not outside forces.
+    if (byBody.size > 0) {
       const inv = 1 / this.dt;
-      for (const ct of this.physics.contactImpulses(bodies)) {
-        const own1 = byBody.get(ct.body1);
-        const own2 = byBody.get(ct.body2);
-        // Contacts inside one rigid group are not outside forces.
-        if (own1 && own2 && own1.robot === own2.robot && own1.gi === own2.gi) continue;
-        if (!CONTACT_LOADS && own1 && own2 && own1.robot !== own2.robot) continue;
-        for (const [body, sign, ownerId] of [[ct.body1, -1, ct.owner1], [ct.body2, 1, ct.owner2]] as const) {
-          const owner = byBody.get(body);
-          if (!owner) continue;
-          const gg = this.graphs.get(owner.robot)?.groups[owner.gi];
-          if (!gg) continue;
-          let i = ownerId !== undefined ? (gg.idNode.get(ownerId) ?? -1) : -1;
-          if (i < 0) i = nodeAt(body, ct.px, ct.py)?.i ?? -1;
-          if (i < 0) continue;
-          gg.fx[i] = (gg.fx[i] as number) + sign * ct.jx * inv;
-          gg.fy[i] = (gg.fy[i] as number) + sign * ct.jy * inv;
+      for (const ct of this.physics.contactImpulses(byBody.keys())) {
+        const o1 = byBody.get(ct.body1);
+        const o2 = byBody.get(ct.body2);
+        if (o1 && o2 && o1.robot === o2.robot) continue;
+        for (const [o, sign, ownerId] of [[o1, -1, ct.owner1], [o2, 1, ct.owner2]] as const) {
+          if (!o) continue;
+          const node = ownerId !== undefined ? (o.gg.idNode.get(ownerId) ?? -1) : -1;
+          const i = cellAt(o, ct.px, ct.py, node);
+          o.gg.fx[i] = (o.gg.fx[i] as number) + sign * ct.jx * inv;
+          o.gg.fy[i] = (o.gg.fy[i] as number) + sign * ct.jy * inv;
         }
       }
     }
     for (const robot of this.robots) {
       const graph = this.graphs.get(robot);
       if (!graph) continue;
+      const ticks = (this.structureTicks.get(robot) ?? 0) + 1;
+      if ((this.tickCount + robot.id) % STRIDE !== 0) {
+        this.structureTicks.set(robot, ticks);
+        continue;
+      }
+      this.structureTicks.set(robot, 0);
+      const dt = ticks * this.dt;
       const snaps: Bond[] = [];
       const settling = (this.tickCount - robot.spawnTick) * this.dt < SETTLE;
       for (const gg of graph.groups) {
@@ -4435,22 +4428,21 @@ export class World {
           continue;
         }
         const st = this.physics.state(body);
-        solveGroup(gg, { angle: st.angle, w: st.w, gravity: this.gravityY, cos: cos(st.angle), sin: sin(st.angle), dt: this.dt });
+        solveGroup(gg, { w: st.w, gravity: this.gravityY, cos: cos(st.angle), sin: sin(st.angle), dt, ticks });
         if (settling) continue;
         for (const b of gg.bonds) {
-          const strain = (b.a.strain ??= new Map<string, number>());
-          const was = strain.get(b.b.id) ?? 0;
-          const now = was + fatigueStep(b.ratio, this.dt);
-          if (now > 0) {
+          const was = b.a.strain?.get(b.b.id) ?? 0;
+          const now = was + fatigueStep(b.ratio, dt);
+          if (now > was) {
             // Kept on both parts (the same number), so a heal on either finds its seams without a search.
-            strain.set(b.b.id, now > 1 ? 1 : now);
+            (b.a.strain ??= new Map<string, number>()).set(b.b.id, now > 1 ? 1 : now);
             (b.b.strain ??= new Map<string, number>()).set(b.a.id, now > 1 ? 1 : now);
           }
           if (now >= 1 || b.ratio > SNAP_NOW) snaps.push(b);
         }
       }
       if (snaps.length === 0) continue;
-      // Worst first: instant snaps by load ratio, then the rest; ties in graph order (stable sort).
+      // Worst first; ties in graph order (stable sort).
       snaps.sort((x, y) => y.ratio - x.ratio);
       for (const b of snaps.slice(0, MAX_SNAPS)) {
         b.cutPart.cut = [...(b.cutPart.cut ?? []), ...b.cutFaces.filter((fc) => !(b.cutPart.cut ?? []).includes(fc))];
@@ -4485,29 +4477,10 @@ export class World {
       if (!robot.groups[gg.group]) continue;
       for (const b of gg.bonds) {
         const w = this.seamWorld(robot, b);
-        out.push({ a: b.a.id, b: b.b.id, ...w, body: robot.groups[gg.group]?.bodyId ?? 0, lx: b.mx, ly: b.my, lnx: b.nx, lny: b.ny, faces: b.cutFaces.length, ratio: b.ratio, fatigue: b.a.strain?.get(b.b.id) ?? 0, load: b.load, rating: b.rating });
+        out.push({ a: b.a.id, b: b.b.id, ...w, body: robot.groups[gg.group]?.bodyId ?? 0, lx: b.mx, ly: b.my, lnx: b.nx, lny: b.ny, faces: b.faces, ratio: b.ratio, fatigue: b.a.strain?.get(b.b.id) ?? 0, load: b.load, rating: b.rating });
       }
     }
     return out;
-  }
-
-  /** Stress: the worst load ratio and fatigue among a part's seams within `reach` cells (a strain gauge's reading). */
-  strainNear(robot: Robot, part: PartInstance, reach: number): { load: number; fatigue: number } {
-    if (!this.structureOn) return { load: 0, fatigue: 0 };
-    const graph = this.graphs.get(robot);
-    let load = 0;
-    let fatigue = 0;
-    for (const gg of graph?.groups ?? []) {
-      for (const b of gg.bonds) {
-        const dx = b.a.x - part.x;
-        const dy = b.a.y - part.y;
-        if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
-        if (b.ratio > load) load = b.ratio;
-        const fa = b.a.strain?.get(b.b.id) ?? 0;
-        if (fa > fatigue) fatigue = fa;
-      }
-    }
-    return { load: load > 3 ? 3 : load, fatigue };
   }
 
   /**

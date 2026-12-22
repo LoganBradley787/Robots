@@ -82,4 +82,4 @@ export type { Beam } from './weapons/beams';
 export type { Bolt } from './weapons/bolts';
 export { WIND, WIND_ACT } from './behaviors/cannon';
 export { SMOKE_DRIFT, smokeBlocks, type SmokeCloud } from './sensors/smoke';
-export { staticStress, type StaticSeam, bondOf, buildGraph, carryLoads, fatigueStep, solveGroup, FATIGUE_RATE, SNAP_NOW, LOAD_SMOOTH, SETTLE, type Bond, type GroupGraph, type RobotGraph } from './structure/structure';
+export { staticStress, type StaticSeam, bondOf, strengthOf, buildGraph, carryLoads, fatigueStep, solveGroup, FATIGUE_RATE, SNAP_NOW, LOAD_SMOOTH, SETTLE, STRENGTH_PER_HEALTH, STRIDE, type Bond, type GroupGraph, type RobotGraph } from './structure/structure';

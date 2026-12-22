@@ -1,6 +1,6 @@
 // Rip: hover on the props for a moment, then light the wingtip boosters for good (the wing-ripper demo).
 // Under the structure rule each 1-wide wing is a lever: two boosters 5 m out bend its root past its rating, so the
-// root creaks, glows and snaps, and the wing flies off still burning. The girder twin creaks but holds longer.
+// root creaks, glows and snaps, and the wing flies off still burning. The braced twin (stress-wing-braced) holds.
 // W lights them early.
 const wait = param('wait', 2, { min: 0, max: 30 }); // seconds of hover before the boosters light
 const lift = param('lift', 120, { min: 10, max: 1000 });

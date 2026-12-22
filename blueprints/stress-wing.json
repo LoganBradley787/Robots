@@ -1,11 +1,11 @@
 {
   "format": 1,
-  "name": "wing-ripper-girder",
+  "name": "stress-wing",
   "kind": "yours",
   "grid": [
-    ".  .  .  .  .  p  G  p  .  .  .  .  .",
-    "g  g  g  g  g  g  C  g  g  g  g  g  g",
-    "k  k  k  .  Z  A  A  A  Z  .  k  k  k"
+    ".  .  .  .  .  .  .  .  .  p  G  p  .  .  .  .  .  .  .  .  .",
+    "F  F  F  F  F  F  F  F  F  F  C  F  F  F  F  F  F  F  F  F  F",
+    "k  k  k  k  .  .  .  .  Z  A  A  A  Z  .  .  .  .  k  k  k  k"
   ],
   "legend": {
     "p": {
@@ -19,9 +19,6 @@
       "tags": [
         "tip"
       ]
-    },
-    "g": {
-      "part": "girder"
     }
   },
   "bindings": [
@@ -35,7 +32,7 @@
     {
       "id": "rip",
       "source": {
-        "file": "wing-ripper-girder.rip.js"
+        "file": "wing-ripper.rip.js"
       }
     }
   ]
