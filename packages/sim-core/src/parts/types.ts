@@ -202,6 +202,22 @@ export interface GunSpec {
    * out from the world's seed, the tick, and the gun, not drawn from a random stream). 0 when absent.
    */
   spread: number;
+  /** Joules each shot takes from its chunk's pool; a shot the pool cannot pay is not fired. 0 when absent (shells are free). */
+  energy?: number;
+  /** How much gravity pulls its shells, 0 to 1 (0: they fly straight, a bolt of energy). 1 when absent. */
+  gravity?: number;
+}
+
+/**
+ * An ion shell's burst (`weapons/ion.ts`): where it lands (a part, or the ground), every electric part (`PartDef.electric`)
+ * of any robot whose cells reach within `radius` meters goes dead for `seconds`: it makes, holds, gives and uses no
+ * energy, and a dead core's scripts sit out and its robot's controls go to rest. Nothing is hurt. A new hit sets the
+ * time again (no immunity). With the gun's `surge` input above 0.5 the shot is a surge instead: the same parts are held
+ * at full (every input at its max) for `seconds`.
+ */
+export interface IonSpec {
+  radius: number;
+  seconds: number;
 }
 
 /**
@@ -336,6 +352,26 @@ export interface StretchSpec {
   massPerCell: number;
 }
 
+/**
+ * Limping (world rule `limp`): a part with this block works worse as it is hurt. Its output factor is
+ * `k = floor + (1 - floor) * min(1, health / (start * maxHealth))`, so at full health it is 1 and at 0 health `floor`.
+ * Its behavior multiplies what it does (push, torque, speed, damage, range, power) by `k`; it still asks for the same
+ * energy. Below `sputter` of its max health a thruster cuts out now and then for a few ticks. A gun's shells spread
+ * toward `spreadAt0` degrees as it is hurt. A container with `leak` loses that share of its capacity a second at 0
+ * health, scaled by how hurt it is. Parts without it are unchanged.
+ */
+export interface LimpSpec {
+  floor: number;
+  /** Share of max health where the limp starts (1: from the first point of damage). Default 1. */
+  start?: number;
+  /** Share of max health under which the part sputters (cuts out for 2 to 6 ticks now and then). Absent: never. */
+  sputter?: number;
+  /** A gun: spread in degrees at 0 health. Absent: the gun's own spread. */
+  spreadAt0?: number;
+  /** A container: share of its capacity it leaks per second at 0 health (scaled by damage). Absent: none. */
+  leak?: number;
+}
+
 export interface PartDef {
   id: string;
   name: string;
@@ -377,6 +413,18 @@ export interface PartDef {
    * two laser titans tunnelled to cores and armor stopped mattering). 1 when absent. Armor plates are 0.25.
    */
   beamDamage?: number;
+  /**
+   * Ion (`weapons/ion.ts`): whether an ion burst cuts this part's power. When absent it is worked out from the def:
+   * a part that draws power, holds energy, makes it (a reactor, a solar panel), or fires (a gun) is electric.
+   */
+  electric?: boolean;
+  /**
+   * Ion, Faraday rule (an experiment, off unless the world turns it on): the part shields what is behind it from an ion
+   * burst, as seen from where the burst landed. Armor plates.
+   */
+  ionShield?: boolean;
+  /** An ion gun (needs a `gun` block): its shells do no damage but cut power where they land (`IonSpec`, `weapons/ion.ts`). */
+  ion?: IonSpec;
   /**
    * M10: the part is safe until armed. It needs an `arm` input (above 0.5 arms it for good) and an `armed` output.
    * Unarmed, `onDestroyed.explode` and `impact` do not apply, and its behavior may ignore its triggers (a warhead's
@@ -426,6 +474,8 @@ export interface PartDef {
    * healed at any time.
    */
   busy?: string[];
+  /** Limping (world rule `limp`): how the part works worse as it is hurt. */
+  limp?: LimpSpec;
   sprite: SpriteSpec;
   /** M15: the part's sounds, for the app. */
   sound?: SoundSpec;

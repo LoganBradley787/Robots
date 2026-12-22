@@ -11,7 +11,9 @@ export const gyro: Behavior = {
   config: ['maxTorque', 'dampTorque', 'dampTime'],
   plan(ctx) {
     const body = ctx.group.bodyId;
-    const max = ctx.config('maxTorque');
+    // Limp rule: a hurt gyro has less torque.
+    const k = ctx.limp === undefined ? 1 : ctx.limp();
+    const max = k === 1 ? ctx.config('maxTorque') : ctx.config('maxTorque') * k;
     const spin = ctx.value('spin');
     if (spin !== 0) return { load: Math.abs(spin), run: (grant) => ctx.physics.addTorque(body, -spin * max * grant) };
     const damp = ctx.value('damp');
@@ -30,7 +32,7 @@ export const gyro: Behavior = {
     const cx = mx / mass;
     const cy = my / mass;
     const inertia = props.reduce((sum, p) => sum + p.inertia + p.mass * ((p.comX - cx) * (p.comX - cx) + (p.comY - cy) * (p.comY - cy)), 0);
-    const cap = damp * ctx.config('dampTorque');
+    const cap = k === 1 ? damp * ctx.config('dampTorque') : damp * ctx.config('dampTorque') * k;
     const torque = Math.max(-cap, Math.min(cap, (-inertia * w) / ctx.config('dampTime')));
     return { load: Math.abs(torque) / max, run: (grant) => ctx.physics.addTorque(body, torque * grant) };
   },

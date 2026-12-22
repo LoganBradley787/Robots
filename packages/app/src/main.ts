@@ -390,6 +390,8 @@ async function boot(): Promise<void> {
       });
     },
     toggleNoSmokeOrJam: () => worldScreen.toggleNoSmokeOrJam(),
+    toggleLimp: () => worldScreen.toggleLimp(),
+    toggleFaraday: () => worldScreen.toggleFaraday(),
     toggleDeployTeam: () => worldScreen.toggleDeployTeam(),
     toggleMute: () => worldScreen.sound.set({ muted: !worldScreen.sound.settings.muted }),
     setVolume: (volume) => worldScreen.sound.set({ volume }),
@@ -741,6 +743,11 @@ async function boot(): Promise<void> {
   };
   // The app opens in the builder; a duel goes straight to the world, paused, to load there.
   setMode(duel.length === 2 || replay ? { mode: 'world', paused: true, pausedBeforeBuilder: true } : toggleMode(modes));
+  // The world rule Limping: off unless `?limp=1` (or the Sandbox menu). A replay starts it off: its own log turns it on
+  // if it was made with it.
+  if (!replay && ['1', 'on', 'true'].includes((query.get('limp') ?? '').trim())) worldScreen.setLimp(true);
+  // Ion experiment: armor shields (`?faraday=1`, or the Sandbox menu). Off by default, off in replays unless logged.
+  if (!replay && ['1', 'on', 'true'].includes((query.get('faraday') ?? '').trim())) worldScreen.setFaraday(true);
   if (loading && replay) {
     const card = loading;
     const { file, commit } = replay;

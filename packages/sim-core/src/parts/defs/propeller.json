@@ -16,6 +16,7 @@
   "behaviorConfig": { "maxForce": 120 },
   "acts": "N",
   "autoControl": { "channel": "throttle", "kind": "push" },
+  "limp": { "floor": 0.4, "sputter": 0.5 },
   "sound": { "run": "propeller" },
   "sprite": { "frame": "part.propeller", "animation": "fx.propeller" }
 }

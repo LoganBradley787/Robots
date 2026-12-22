@@ -17,7 +17,9 @@ export const laser: Behavior = {
     return {
       load: 1,
       run: (grant) => {
-        part.beam = grant;
+        // Limp rule: a hurt laser burns weaker for the same draw.
+        const k = ctx.limp === undefined ? 1 : ctx.limp();
+        part.beam = k === 1 ? grant : grant * k;
       },
     };
   },

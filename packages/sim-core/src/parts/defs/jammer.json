@@ -14,5 +14,6 @@
   "busy": ["jamming"],
   "powerDraw": 0,
   "jammer": { "radius": 30, "seconds": 5, "near": 150 },
+  "limp": { "floor": 0.5 },
   "sprite": { "frame": "part.jammer", "litFrame": "part.jammer.lit" }
 }

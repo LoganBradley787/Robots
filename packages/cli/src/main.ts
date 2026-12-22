@@ -137,6 +137,10 @@ flags (for run and determinism unless a command lists its own; a flag a command 
   --unlimited        unlimited energy from the start
   --no-smoke-jam     the Sandbox rule "Smoke and jammers do nothing" from the start: smoke clouds and jammers
                      still go off, but blind, hide and weaken nothing (also for duel)
+  --limp on|off      the world rule Limping (off by default): hurt parts push, turn, aim and see worse, hurt
+                     thrusters sputter, hurt batteries leak (also for duel and flash)
+  --faraday on|off   ion experiment (off by default): armor plates shield what is behind them from an ion burst,
+                     as seen from where it landed (also for duel and flash)
   --team <team>      the robot's team: yours (0, the default), enemy (1), or a number
   --flip             deploy the robot flipped left to right (around its core)
   --rot <deg>        deploy it turned 90, 180, or 270 degrees counterclockwise (after --flip)
@@ -293,7 +297,7 @@ async function main(): Promise<number> {
     if (d.t < 0) throw new Error(`--drop ${d.name}: the time must not be negative`);
     if (d.t >= seconds) console.error(`warning: --drop ${d.name} at ${d.t} s is after the run ends (${seconds} s), so it never lands`);
   }
-  const opts = { seconds, seed, ...(team !== 0 ? { team } : {}), ...(at ? { at } : {}), ...(keys ? { keys } : {}), ...(flags.has('unlimited') ? { unlimited: true } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(drops.length > 0 ? { drops } : {}) };
+  const opts = { seconds, seed, ...(team !== 0 ? { team } : {}), ...(at ? { at } : {}), ...(keys ? { keys } : {}), ...(flags.has('unlimited') ? { unlimited: true } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...limpFlag(flags), ...onFlag(flags, 'faraday'), ...(drops.length > 0 ? { drops } : {}) };
 
   try {
     if (command === 'run') {
@@ -397,7 +401,7 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
   const engine = engineFlag(flags, 'v8');
   if (engine === null) return 2;
   try {
-    const opts = { seed: seedFlag(flags), seconds, ...(flags.has('world') ? { file: loadWorld(flags) } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(add.length > 0 ? { add } : {}) };
+    const opts = { seed: seedFlag(flags), seconds, ...(flags.has('world') ? { file: loadWorld(flags) } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...limpFlag(flags), ...onFlag(flags, 'faraday'), ...(add.length > 0 ? { add } : {}) };
     const a = entry(aArg, 'ya');
     const b = entry(bArg, 'yb');
     const fo: FlashOptions = { share: numberFlag(flags, 'share', FLASH_DEFAULTS.share), every: numberFlag(flags, 'every', FLASH_DEFAULTS.every), window: numberFlag(flags, 'window', FLASH_DEFAULTS.window ?? 300) };
@@ -453,6 +457,24 @@ function engineFlag(flags: Map<string, string>, fallback?: Engine): Engine | und
   if (raw === 'quickjs' || raw === 'v8') return raw;
   console.error(`--engine must be quickjs or v8, got ${raw}`);
   return null;
+}
+
+/** `--limp on|off`: the world rule Limping, off unless given (`damage/limp.ts`). */
+function limpFlag(flags: Map<string, string>): { limp?: true } {
+  const raw = flags.get('limp');
+  if (raw === undefined) return {};
+  const v = raw.trim();
+  if (v !== 'on' && v !== 'off') throw new Error(`--limp must be on or off (--limp on), got ${raw}`);
+  return v === 'on' ? { limp: true } : {};
+}
+
+/** `--<name> on|off` for a world rule that is off unless given. */
+function onFlag<K extends string>(flags: Map<string, string>, name: K): { [k in K]?: true } {
+  const raw = flags.get(name);
+  if (raw === undefined) return {};
+  const v = raw.trim();
+  if (v !== 'on' && v !== 'off') throw new Error(`--${name} must be on or off (--${name} on), got ${raw}`);
+  return (v === 'on' ? { [name]: true } : {}) as { [k in K]?: true };
 }
 
 /** `--bounds 1000,250` (how far to either side, how high), or `--bounds off`. Undefined without the flag, null when it cannot be read. */

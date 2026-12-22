@@ -16,5 +16,6 @@
   "behaviorConfig": { "range": 2.0944, "turnSpeed": 1, "frequency": 12, "servoSpeed": 6, "servoFrequency": 30 },
   "autoControl": { "channel": "turn", "kind": "axis", "keys": ["z", "x"], "labels": ["turn left", "turn right"] },
   "joint": { "kind": "revolute", "mountFace": "S", "motor": "position", "maxTorque": 4000 },
+  "limp": { "floor": 0.5 },
   "sprite": { "frame": "part.heavyrotator", "mountFrame": "part.rotator.mount" }
 }

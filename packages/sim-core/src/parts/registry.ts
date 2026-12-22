@@ -21,6 +21,7 @@ import densebattery from './defs/densebattery.json';
 import flare from './defs/flare.json';
 import fabbay from './defs/fabbay.json';
 import gun from './defs/gun.json';
+import ioncannon from './defs/ioncannon.json';
 import armorplate from './defs/armorplate.json';
 import solar from './defs/solar.json';
 import reactor from './defs/reactor.json';
@@ -104,6 +105,7 @@ const SHIPPED: Array<[string, unknown]> = [
   ['heavyrotator.json', heavyrotator],
   ['reactor.json', reactor],
   ['smallreactor.json', smallreactor],
+  ['ioncannon.json', ioncannon],
 ];
 
 let shipped: PartRegistry | null = null;

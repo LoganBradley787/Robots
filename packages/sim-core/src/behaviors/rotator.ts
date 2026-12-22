@@ -38,7 +38,11 @@ export const rotator: Behavior = {
     const inertia = parent ? motorLoad(own, hingeInertia(mp, ctx.physics.massProperties(parent.bodyId), hinge.x, hinge.y)) : own;
     // A heavy turret turns only as fast as the motor can stop it within about 0.2 rad (half its torque to spare for
     // gravity), and the aim never runs far ahead of it (M7): otherwise it swings far past where you let go.
-    const speed = Math.min(ctx.config('turnSpeed'), Math.sqrt((0.2 * spec.maxTorque) / Math.max(inertia, 1e-6)));
+    // Limp rule: a hurt rotator turns slower and holds less torque, so a wounded arm sags under load.
+    const k = ctx.limp === undefined ? 1 : ctx.limp();
+    const maxTorque = k === 1 ? spec.maxTorque : spec.maxTorque * k;
+    const turnSpeed = k === 1 ? ctx.config('turnSpeed') : ctx.config('turnSpeed') * k;
+    const speed = Math.min(turnSpeed, Math.sqrt((0.2 * maxTorque) / Math.max(inertia, 1e-6)));
     let next = (ctx.part.aim ?? 0) + turn * speed * ctx.dt;
     if (turn !== 0) next = Math.max(actual - AIM_LEAD, Math.min(actual + AIM_LEAD, next));
     next = Math.max(-range, Math.min(range, next));
@@ -50,12 +54,12 @@ export const rotator: Behavior = {
     // Batch: the integral gain, a quarter of the spring's per second at the response frequency, so a steady load's
     // sag closes in a few seconds and the loop stays well inside its stability limit (the limit is twice the spring's).
     const integral = (stiffness * f) / 4;
-    const need = Math.abs(stiffness * wrapAngle(next - actual)) / spec.maxTorque;
+    const need = Math.abs(stiffness * wrapAngle(next - actual)) / maxTorque;
     return {
       load: ctx.sealed ? 0 : Math.min(1, Math.max(Math.abs(turn), need)),
       run(grant) {
         if (grant > 0) ctx.part.aim = next;
-        ctx.physics.setPositionMotor(joint.jointId, ctx.part.aim ?? 0, stiffness, damping, spec.maxTorque * grant, grant > 0 ? rate : 0, integral);
+        ctx.physics.setPositionMotor(joint.jointId, ctx.part.aim ?? 0, stiffness, damping, maxTorque * grant, grant > 0 ? rate : 0, integral);
       },
     };
   },

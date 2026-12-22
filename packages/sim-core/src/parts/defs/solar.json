@@ -13,6 +13,7 @@
   "powerDraw": 0,
   "acts": "N",
   "solar": { "power": 6 },
+  "limp": { "floor": 0.3 },
   "sound": { "hit": "soft" },
   "sprite": { "frame": "part.solar" }
 }

@@ -15,5 +15,6 @@
   "powerDraw": 3,
   "behavior": "sensor",
   "sensor": { "cone": 360, "range": 1000 },
+  "limp": { "floor": 0.5 },
   "sprite": { "frame": "part.radar" }
 }

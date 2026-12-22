@@ -15,5 +15,6 @@
   "behavior": "sensor",
   "acts": "N",
   "sensor": { "cone": 90, "range": 300 },
+  "limp": { "floor": 0.5 },
   "sprite": { "frame": "part.seeker" }
 }

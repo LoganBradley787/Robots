@@ -16,6 +16,7 @@ import { BeamsView } from '../render/BeamsView';
 import { RepairSparks } from '../render/RepairSparks';
 import { BoltsView } from '../render/BoltsView';
 import { SmokeView } from '../render/SmokeView';
+import { SmokeTrails } from '../render/SmokeTrails';
 import { RopesView } from '../render/RopesView';
 import { buildTerrainView } from '../render/TerrainView';
 import { buildGridView } from '../render/GridView';
@@ -110,6 +111,10 @@ export interface WorldView {
   smooth: boolean;
   /** The Sandbox rule: smoke clouds and jammers blind, hide and weaken nothing. */
   noSmokeOrJam: boolean;
+  /** The world rule Limping: hurt parts work worse, smoke and sputter. */
+  limp: boolean;
+  /** Ion experiment: armor plates shield from ion bursts. */
+  faraday: boolean;
   /** M16: whether a click removes the robot under it (the bar's Remove button). */
   removing: boolean;
   /** Whether a click picks a robot up, or puts the one held down (the bar's Move button). */
@@ -161,6 +166,8 @@ export class WorldScreen {
   /** M14: screen pixels the camera shakes by, dying away (a laser blowing up on screen). */
   private shake = 0;
   private readonly smoke = new SmokeView();
+  /** Limping: smoke from hurt parts (behind the robots) and sputter sparks (in front). */
+  private readonly trails = new SmokeTrails();
   private readonly ropes = new RopesView();
   private readonly stepper: FixedStepper;
   private readonly grid: Graphics;
@@ -275,6 +282,8 @@ export class WorldScreen {
     renderer.world.addChildAt(this.beams.root, renderer.world.getChildIndex(this.smoke.root) + 1);
     renderer.world.addChildAt(this.bolts.root, renderer.world.getChildIndex(this.beams.root) + 1);
     renderer.world.addChildAt(this.repairs.root, renderer.world.getChildIndex(this.bolts.root) + 1);
+    renderer.world.addChildAt(this.trails.back, renderer.world.getChildIndex(renderer.bodies));
+    renderer.world.addChildAt(this.trails.front, renderer.world.getChildIndex(this.repairs.root) + 1);
     renderer.world.addChildAt(this.outline, renderer.world.getChildIndex(this.bolts.root) + 1);
     renderer.backdrop.addChild(
       this.grid,
@@ -376,6 +385,7 @@ export class WorldScreen {
     this.effects.clear();
     this.beams.clear();
     this.repairs.clear();
+    this.trails.clear();
     this.juiceTotals.clear();
     this.bolts.clear();
     this.sound.clear();
@@ -389,6 +399,8 @@ export class WorldScreen {
     this.eventCursor = 0;
     next.setUnlimitedEnergy(this.unlimitedWanted);
     next.setNoSmokeOrJam(this.noSmokeJamWanted);
+    next.setLimp(this.limpWanted);
+    next.setFaraday(this.faradayWanted);
     this.home();
     this.lastHash = next.hash();
     this.stepper.reset();
@@ -805,6 +817,33 @@ export class WorldScreen {
 
   /** Survives Clear robots like the energy switch. */
   private noSmokeJamWanted = false;
+
+  /**
+   * The world rule Limping: off by default (`?limp=1` or the Sandbox menu turns it on), off in the CLI and in any
+   * replay that does not name it. Survives Clear robots like the energy switch.
+   */
+  private limpWanted = false;
+
+  /** Ion experiment: armor plates shield from ion bursts. Off by default; survives Clear robots. */
+  private faradayWanted = false;
+
+  toggleFaraday(): void {
+    this.setFaraday(!this.world.faraday);
+  }
+
+  setFaraday(on: boolean): void {
+    this.faradayWanted = on;
+    this.world.setFaraday(on);
+  }
+
+  toggleLimp(): void {
+    this.setLimp(!this.world.limpOn);
+  }
+
+  setLimp(on: boolean): void {
+    this.limpWanted = on;
+    this.world.setLimp(on);
+  }
 
   toggleNoSmokeOrJam(): void {
     this.noSmokeJamWanted = !this.world.noSmokeOrJam;
@@ -1260,6 +1299,7 @@ export class WorldScreen {
     this.beams.draw(this.world, alpha, simDt, this.cam.zoom);
     this.bolts.draw(this.world, alpha, simDt, this.cam.zoom);
     this.repairs.draw(this.world, alpha, simDt);
+    this.trails.draw(this.world, alpha, simDt);
     this.smoke.draw(this.world.smokeClouds());
     this.ropes.draw(this.world.liveRopes(), alpha);
     const focus = this.world.robots.find((r) => r.id === this.focusId);
@@ -1331,6 +1371,8 @@ export class WorldScreen {
       unlimitedEnergy: this.world.unlimitedEnergy,
       smooth,
       noSmokeOrJam: this.world.noSmokeOrJam,
+      limp: this.world.limpOn,
+      faraday: this.world.faraday,
       removing: this.removeArmed,
       moving: this.moveArmed,
       stripping: this.stripArmed,
@@ -1365,6 +1407,7 @@ export class WorldScreen {
       if (ev?.kind === 'explosion') this.effects.explosion(ev.x, ev.y, ev.radius);
       if (ev?.kind === 'decoupled') this.effects.spark(ev.x, ev.y);
       if (ev?.kind === 'shellHit') this.effects.hit(ev.x, ev.y);
+      if (ev?.kind === 'ionBurst') this.effects.ionBurst(ev.x, ev.y, ev.radius, ev.surge);
       // M15: charged guns. A ring of light at the barrel on firing (and a jolt of the camera for the cannon), a
       // blue-white burst where a bolt takes a part, a grey-blue puff on a backfire.
       if (ev?.kind === 'cannonFire' || ev?.kind === 'cannonBackfire') {

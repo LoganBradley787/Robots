@@ -46,6 +46,13 @@ export interface BehaviorContext {
   release(): void;
   /** Batch: checks on the copy the part last let go: one that is still in its hollow after the def's `clearAfter` is given up on. */
   watch(): void;
+  /**
+   * Limp rule: the part's output factor (1 whole or with the rule off, down to its def's `limp.floor` at 0 health).
+   * Behaviors multiply what they do by it; they ask for the same energy. Optional so a test's context may leave it out.
+   */
+  limp?(): number;
+  /** Limp rule: the part is cut out this tick (a sputtering thruster): it still draws, but does nothing. */
+  sputtering?(): boolean;
 }
 
 export interface Behavior {

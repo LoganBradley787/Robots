@@ -33,12 +33,16 @@ import { buildSeconds, hollowAt, recipePlacement, recipeStats, scopeBase } from 
 import { footprintMiddle, partMass } from '../parts/footprint';
 import { rebuildRobot, type BodyMotion } from '../assembly/rebuild';
 import { blastEffects, hotBlast, type BlastCell } from '../damage/explosion';
+import { hashStatus } from '../damage/status';
+import { ionDead, ionExpire, ionize, isElectric, shields } from '../weapons/ion';
+import { leakingParts, leakThisTick, limpFactor, limpSpread, sputtering } from '../damage/limp';
+import { noise } from '../rng/noise';
 import { faceDir, opposite, rotateCell, rotateFace } from '../parts/faces';
 import type { ExplodeSpec, Face, JammerSpec, PartDef } from '../parts/types';
 import type { BodyGroup, PartInstance, Robot } from './Robot';
 import { BAY_CLEAR_EXIT, BAY_CLEAR_SPEED, bayClearAfterTicks, copyLeaveTicks } from './bayclear';
 import { DEBRIS_REST_SECONDS, isUnderground, sweepDebris } from './debris';
-import { SIGHT, type GunSight, type Shell } from '../weapons/shells';
+import { SIGHT, type GunSight, type IonShot, type Shell } from '../weapons/shells';
 import type { Beam } from '../weapons/beams';
 import type { Bolt } from '../weapons/bolts';
 import { compareText } from '../replay/compareText';
@@ -79,6 +83,8 @@ export type WorldEvent =
   | { tick: number; robot: number; kind: 'partDestroyed'; part: string; partType: string; x: number; y: number; exploded: boolean; burntOut?: true; cooked?: true }
   /** A blast went off (`robot` owned the part that exploded). */
   | { tick: number; robot: number; kind: 'explosion'; x: number; y: number; radius: number }
+  /** Ion: a burst landed at (x, y), fired by robot `robot`; `parts` went dead (or surged), on these robots. */
+  | { tick: number; robot: number; kind: 'ionBurst'; x: number; y: number; radius: number; surge: boolean; parts: number; robots: number[] }
   /** A robot broke apart: it keeps one piece, the others are new robots. */
   | { tick: number; robot: number; kind: 'split'; pieces: number[] }
   /** A decoupler fired; `x`, `y` is the middle of its release face. */
@@ -463,6 +469,19 @@ export class World {
    */
   private noSmokeJam = false;
   private pendingNoSmokeJam: boolean | undefined;
+  /** Ion: parts dead or surged now, in the order they were first hit. Derived from their `status`, which is hashed. */
+  private ionized: PartInstance[] = [];
+  /** Ion bursts landed this tick, waiting for the end of the gun pass. Transient. */
+  private ionHits: { x: number; y: number; robot: number; shot: IonShot }[] = [];
+  /** Ion, Faraday rule (experiment): armor plates (`ionShield`) shield what is behind them. Logged, hashed while on. */
+  private faradayRule = false;
+  private pendingFaraday: boolean | undefined;
+  /**
+   * World rule Limping: hurt parts work worse (`damage/limp.ts`). Off unless set, so every replay and world from before
+   * it runs as it did. Simulation state, logged, and hashed only while on.
+   */
+  private limpRule = false;
+  private pendingLimp: boolean | undefined;
   /** Robots put down by hand since the last step (`moveRobot`), for that step's log entry. */
   private movedByHand: RobotMove[] = [];
   /** While a robot is put down by hand: where its bodies go, read by its rebuild in place of where they are (`motion`). */
@@ -802,6 +821,16 @@ export class World {
       this.noSmokeJam = this.pendingNoSmokeJam;
     }
     this.pendingNoSmokeJam = undefined;
+    if (this.pendingFaraday !== undefined) {
+      change.faraday = this.pendingFaraday;
+      this.faradayRule = this.pendingFaraday;
+    }
+    this.pendingFaraday = undefined;
+    if (this.pendingLimp !== undefined) {
+      change.limp = this.pendingLimp;
+      this.limpRule = this.pendingLimp;
+    }
+    this.pendingLimp = undefined;
     if (this.movedByHand.length > 0) {
       change.move = this.movedByHand;
       this.movedByHand = [];
@@ -831,9 +860,11 @@ export class World {
     for (const robot of this.unprimed) this.primeSights(robot);
     this.unprimed.clear();
     if (this.tracedRobot !== undefined) this.controllers.get(this.tracedRobot)?.setTrace(true);
+    if (this.ionized.length > 0) this.expireIon();
     this.runScripts();
     if (this.skipping.size > 0) this.skipping = new Set();
     for (const [id, c] of this.controllers) this.channels.set(id, c.values());
+    if (this.ionized.length > 0) this.ionChannels();
     if (this.tracedRobot !== undefined) {
       const t = this.controllers.get(this.tracedRobot)?.trace();
       this.lastTrace = t ? { robot: this.tracedRobot, tick: this.tickCount, ...t } : undefined;
@@ -841,6 +872,7 @@ export class World {
     this.armParts();
     this.runSolar();
     this.runReactors();
+    if (this.limpRule) this.runLeaks();
     // Structure first (a decoupler firing), so the pieces exist before anything pushes on this tick.
     this.runBehaviors(true);
     if (this.dirty.size > 0) this.rebuildDirty();
@@ -897,12 +929,12 @@ export class World {
       let sums: Map<number, number> | undefined;
       for (const part of partLists(robot).solar) {
         const spec = part.def.solar;
-        if (spec === undefined || part.health <= 0) continue;
+        if (spec === undefined || part.health <= 0 || part.status?.ion !== undefined) continue;
         const up = this.muzzle(robot, part)?.dy ?? 0;
         if (up <= 0) continue;
         sums ??= new Map();
         const chunk = chunkIndex(robot, part.id);
-        sums.set(chunk, (sums.get(chunk) ?? 0) + spec.power * up * this.dt);
+        sums.set(chunk, (sums.get(chunk) ?? 0) + spec.power * (this.limpRule ? limpFactor(part) : 1) * up * this.dt);
       }
       if (!sums) continue;
       for (const [chunk, amount] of sums) {
@@ -931,7 +963,7 @@ export class World {
       const chans = this.channels.get(robot.id);
       for (const part of reactors) {
         const spec = part.def.reactor;
-        if (spec === undefined || part.health <= 0) continue;
+        if (spec === undefined || part.health <= 0 || part.status?.ion !== undefined) continue;
         const chunk = chunkIndex(robot, part.id);
         const made = (power[chunk] ??= { rating: 0, fill: 0, limit: 0, filled: 0, extra: 0 });
         const rated = spec.power * this.dt;
@@ -2402,15 +2434,22 @@ export class World {
         if ((part.cooldown ?? 0) > 0) part.cooldown = (part.cooldown ?? 0) - 1;
         if (part.health <= 0 || !controlled || (part.cooldown ?? 0) > 0) continue;
         if ((chans?.get(part.id)?.get('fire') ?? 0) <= 0.5) continue;
+        // Ion: a dead gun does not fire.
+        if (part.status?.ion !== undefined) continue;
         const m = this.muzzle(robot, part);
         if (!m) continue;
+        // A gun whose shots cost energy fires only what its chunk's pool can pay.
+        if (spec.energy !== undefined && spec.energy > 0 && !this.payShot(robot, part, spec.energy)) continue;
         // Spread: off the barrel's line by up to `spread` degrees, center weighted (two draws averaged).
-        const off = spec.spread > 0 ? ((spec.spread * Math.PI) / 180) * (noise(this.seed, this.tickCount, robot.id, part.id, 0) + noise(this.seed, this.tickCount, robot.id, part.id, 1) - 1) : 0;
+        const spread = this.limpRule ? limpSpread(part, spec.spread) : spec.spread;
+        const off = spread > 0 ? ((spread * Math.PI) / 180) * (noise(this.seed, this.tickCount, robot.id, part.id, 0) + noise(this.seed, this.tickCount, robot.id, part.id, 1) - 1) : 0;
         const sx = m.dx * cos(off) - m.dy * sin(off);
         const sy = m.dx * sin(off) + m.dy * cos(off);
         this.shells.push({
           x: m.x, y: m.y, px: m.x, py: m.y, vx: m.vx + sx * spec.speed, vy: m.vy + sy * spec.speed,
           robot: robot.id, gun: part.id, damage: spec.damage, push: spec.recoil, left: Math.max(1, Math.round(spec.life / this.dt)),
+          ...(spec.gravity !== undefined ? { fall: spec.gravity } : {}),
+          ...(part.def.ion !== undefined ? { ion: { radius: part.def.ion.radius, ticks: Math.max(1, Math.round(part.def.ion.seconds / this.dt)), surge: (chans?.get(part.id)?.get('surge') ?? 0) > 0.5 } } : {}),
         });
         part.cooldown = Math.max(1, Math.round(1 / (spec.rate * this.dt)));
         if (spec.recoil > 0) this.pendingPushes.push({ part, jx: -m.dx * spec.recoil, jy: -m.dy * spec.recoil, quiet: true });
@@ -2418,6 +2457,7 @@ export class World {
       }
     }
     if (this.shells.length > 0) this.flyShells(bodies, old);
+    if (this.ionHits.length > 0) this.ionBursts();
     for (const robot of this.robots) for (const part of partLists(robot).guns) this.look(robot, part, bodies);
   }
 
@@ -2752,7 +2792,7 @@ export class World {
       const sh = shells[index] as Shell;
       sh.px = sh.x;
       sh.py = sh.y;
-      sh.vy += this.gravityY * this.dt;
+      sh.vy += sh.fall === undefined ? this.gravityY * this.dt : this.gravityY * this.dt * sh.fall;
       const mx = sh.vx * this.dt;
       const my = sh.vy * this.dt;
       const len = Math.sqrt(mx * mx + my * my);
@@ -2794,6 +2834,13 @@ export class World {
   }
 
   private shellHit(sh: Shell, robot: Robot | undefined, owner: string | undefined, dx: number, dy: number): void {
+    // Ion: it bursts where it lands, part or ground, once this tick's shells have all flown (`ionBursts`). No damage.
+    if (sh.ion !== undefined) {
+      this.ionHits.push({ x: sh.x, y: sh.y, robot: sh.robot, shot: sh.ion });
+      const hit = owner === undefined ? undefined : robot?.parts.get(owner);
+      if (hit && hit.health > 0 && sh.push > 0) this.pendingPushes.push({ part: hit, jx: dx * sh.push, jy: dy * sh.push, quiet: true });
+      return;
+    }
     const part = owner === undefined ? undefined : robot?.parts.get(owner);
     // Terrain, or a part already destroyed this tick (its collider goes in the damage phase): the shell just stops.
     if (!robot || !part || part.health <= 0) return;
@@ -3062,7 +3109,9 @@ export class World {
     for (const p of robot.parts.values()) {
       if (keep && !keep(p.id, p.def.id, p, p.health, p.def.health)) continue;
       const pose = this.partPose(robot, p);
-      list.push({ id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health });
+      const e: ScannedPart = { id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health };
+      if (this.limpRule && p.def.limp !== undefined) e.output = limpFactor(p);
+      list.push(e);
       parts.push(p);
     }
     const picked = scanAsks(read) ? selectScanned(list, (i) => parts[i], read) : list;
@@ -3232,7 +3281,8 @@ export class World {
       const robot = this.byId.get(robotId);
       if (!controller || !robot) continue;
       for (const id of controller.takeScriptToggles()) runner.toggle(id);
-      if (this.skipping.has(robotId)) {
+      // Ion: a dead core's scripts sit out like skipped ones (their state, inbox and marks wait); its controls rest.
+      if (this.skipping.has(robotId) || (this.ionized.length > 0 && robot.primaryCoreId !== undefined && ionDead(robot.parts.get(robot.primaryCoreId) as PartInstance))) {
         // Smooth: its scripts sit out this tick. Nothing is called and nothing is read; its parts keep what the
         // scripts set when they last ran, messages wait in the inbox, and its marks stay up.
         this.applyScriptOutput(robotId, controller, runner.repeat());
@@ -3996,7 +4046,7 @@ export class World {
       const near = bubbles ? jamNear(bubbles, pose) : undefined;
       if (near !== undefined && !(near > 0)) continue;
       const d = faceDir(rotateFace(p.def.acts ?? 'N', p.rot));
-      out.push({ id, x: pose.x, y: pose.y, facing: pose.angle + atan2(d.y, d.x), cone: spec.cone, range: spec.range, ...(near !== undefined ? { jamNear: near } : {}), turn: undefined });
+      out.push({ id, x: pose.x, y: pose.y, facing: pose.angle + atan2(d.y, d.x), cone: spec.cone, range: this.limpRule ? spec.range * limpFactor(p) : spec.range, ...(near !== undefined ? { jamNear: near } : {}), turn: undefined });
     }
     return out;
   }
@@ -4326,7 +4376,9 @@ export class World {
     for (const p of r.parts.values()) {
       if (decoy && p.id !== decoy.partId) continue;
       const pose = this.partPose(r, p);
-      out.push({ id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health });
+      const e: ScannedPart = { id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health };
+      if (this.limpRule && p.def.limp !== undefined) e.output = limpFactor(p);
+      out.push(e);
       parts.push(p);
     }
     this.scannedParts.set(out, parts);
@@ -4458,6 +4510,164 @@ export class World {
     return this.pendingNoSmokeJam ?? this.noSmokeJam;
   }
 
+  /** Ion, Faraday rule (an experiment): armor plates shield what is behind them from an ion burst. Next tick, logged. */
+  setFaraday(on: boolean): void {
+    this.pendingFaraday = on === this.faradayRule ? undefined : on;
+  }
+
+  get faraday(): boolean {
+    return this.pendingFaraday ?? this.faradayRule;
+  }
+
+  /** Ion: parts dead (`'ion'`) or held at full (`'surge'`) now, for drawing. Read only. */
+  ionState(part: PartInstance): 'ion' | 'surge' | undefined {
+    const st = part.status;
+    return st === undefined ? undefined : st.ion !== undefined ? 'ion' : st.surge !== undefined ? 'surge' : undefined;
+  }
+
+  /** Ion: how many parts are dead or surged now (0: none, the common case, so a drawer can skip looking). */
+  get ionCount(): number {
+    return this.ionized.length;
+  }
+
+  /**
+   * Takes a shot's energy from the gun's chunk's pool, all or nothing. Unlimited energy pays for everything. Whether
+   * the shot is paid.
+   */
+  private payShot(robot: Robot, part: PartInstance, joules: number): boolean {
+    if (this.unlimited) return true;
+    const containers = poolContainers(robot, chunkIndex(robot, part.id));
+    const { stored } = poolTotals(containers);
+    if (stored < joules - 1e-9) return false;
+    const held: PartInstance[] = [];
+    for (const c of containers) {
+      const p = robot.parts.get(c.id);
+      if (p) held.push(p);
+    }
+    const taken = drainHeld(held, stored, joules);
+    this.used.set(robot.id, (this.used.get(robot.id) ?? 0) + taken);
+    return true;
+  }
+
+  /**
+   * Ion: each burst that landed this tick marks every electric part (any robot's, its shooter's too) with a cell within
+   * its radius, dead or surged for its ticks from the next one. Under the Faraday rule a part with a shield part
+   * (`ionShield`) between it and the burst is spared. In the order the shells landed.
+   */
+  private ionBursts(): void {
+    const hits = this.ionHits;
+    this.ionHits = [];
+    for (const b of hits) {
+      const r2 = b.shot.radius * b.shot.radius;
+      const until = this.tickCount + 1 + b.shot.ticks;
+      let count = 0;
+      const robots: number[] = [];
+      for (const robot of this.robots) {
+        let caught: PartInstance[] | undefined;
+        let shieldCells: { x: number; y: number }[] | undefined;
+        if (this.faradayRule) {
+          for (const part of robot.parts.values()) {
+            if (part.def.ionShield !== true || part.health <= 0) continue;
+            for (const c of this.cellsNear(robot, part, b.x, b.y, r2 + 4 * b.shot.radius + 4)) (shieldCells ??= []).push(c);
+          }
+        }
+        for (const part of robot.parts.values()) {
+          if (part.health <= 0 || !isElectric(part.def)) continue;
+          const near = this.cellsNear(robot, part, b.x, b.y, r2);
+          if (near.length === 0) continue;
+          if (shieldCells && near.every((c) => (shieldCells as { x: number; y: number }[]).some((s) => shields(b, c, s)))) continue;
+          (caught ??= []).push(part);
+        }
+        if (!caught) continue;
+        for (const part of caught) if (ionize(part, until, b.shot.surge)) this.ionized.push(part);
+        count += caught.length;
+        robots.push(robot.id);
+        // Its energy parts changed: the behavior list's pools are made again.
+        const list = this.behaviorLists.get(robot);
+        if (list) list.pools = undefined;
+      }
+      this.events.push({ tick: this.tickCount, robot: b.robot, kind: 'ionBurst', x: b.x, y: b.y, radius: b.shot.radius, surge: b.shot.surge, parts: count, robots });
+    }
+  }
+
+  /** The middles of a part's cells within `r2` (squared meters) of (x, y). */
+  private cellsNear(robot: Robot, part: PartInstance, x: number, y: number, r2: number): { x: number; y: number }[] {
+    const pose = this.partPose(robot, part);
+    const cells = (part.footprint ?? part.def.footprint).length === 1 ? [pose] : footprintPoses(pose, part);
+    return cells.filter((c) => (c.x - x) * (c.x - x) + (c.y - y) * (c.y - y) <= r2);
+  }
+
+  /** Ion: ends what ran out by this tick, in the order the parts were hit. Pools are made again where it ended. */
+  private expireIon(): void {
+    const keep: PartInstance[] = [];
+    let ended = false;
+    for (const part of this.ionized) {
+      if (ionExpire(part, this.tickCount)) keep.push(part);
+      else ended = true;
+    }
+    this.ionized = keep;
+    if (ended) for (const robot of this.robots) {
+      const list = this.behaviorLists.get(robot);
+      if (list) list.pools = undefined;
+    }
+  }
+
+  /**
+   * Ion, after the controllers have settled this tick's channels: a robot whose core is dead rests (its channels are
+   * the defaults, as with no one at the controls), and a surged part has every input at its max.
+   */
+  private ionChannels(): void {
+    for (const robot of this.robots) {
+      const chans = this.channels.get(robot.id);
+      if (!this.controllers.has(robot.id)) continue;
+      const core = robot.primaryCoreId === undefined ? undefined : robot.parts.get(robot.primaryCoreId);
+      if (core !== undefined && ionDead(core)) {
+        this.channels.set(robot.id, new Map());
+        continue;
+      }
+      let copy: Map<string, Map<string, number>> | undefined;
+      for (const part of this.ionized) {
+        if (part.status?.surge === undefined || robot.parts.get(part.id) !== part || part.def.inputs.length === 0) continue;
+        copy ??= new Map(chans ?? []);
+        const full = new Map<string, number>();
+        for (const c of part.def.inputs) full.set(c.name, c.max);
+        copy.set(part.id, full);
+      }
+      if (copy) this.channels.set(robot.id, copy);
+    }
+  }
+
+  /** World rule Limping: hurt parts work worse (`damage/limp.ts`). Takes effect on the next step, and is logged. */
+  setLimp(on: boolean): void {
+    this.pendingLimp = on === this.limpRule ? undefined : on;
+  }
+
+  get limpOn(): boolean {
+    return this.pendingLimp ?? this.limpRule;
+  }
+
+  /** A part's output factor under the limp rule (1 when the rule is off or the part has no `limp` block). */
+  limpOf(part: PartInstance): number {
+    return this.limpRule ? limpFactor(part) : 1;
+  }
+
+  /** Whether a part is cut out (sputtering) on the current tick, for drawing. Read only: it never rolls. */
+  sputteringNow(part: PartInstance): boolean {
+    const until = part.status?.sputter;
+    return until !== undefined && until > this.tickCount;
+  }
+
+  /** Limp rule: every damaged container with `limp.leak` loses some of what it holds. */
+  private runLeaks(): void {
+    if (this.unlimited) return;
+    for (const robot of this.robots) {
+      for (const part of leakingParts(robot)) {
+        const take = leakThisTick(part, this.dt);
+        if (take > 0 && part.stored !== undefined) part.stored -= take;
+      }
+    }
+  }
+
   /**
    * Every part with a known behavior plans its action, each chunk's pool grants what it can (`05`: proportional
    * brownout), then every action runs with its grant. Robots in spawn order, parts in blueprint order. `early` runs
@@ -4501,7 +4711,8 @@ export class World {
         // A load that is not a number (a hand-made def dividing by zero) must never reach the pool: NaN would stick.
         const load = Number.isFinite(action?.load) ? Math.max(0, Math.min(1, action?.load ?? 0)) : 0;
         if (action) {
-          const request = entry.part.def.powerDraw * load * this.dt;
+          // Ion: a dead part asks for nothing (and runs with nothing, below).
+          const request = entry.part.status?.ion !== undefined ? 0 : entry.part.def.powerDraw * load * this.dt;
           actions[count] = action;
           acted[count] = entry;
           requests[count] = request;
@@ -4522,7 +4733,8 @@ export class World {
       // chunk's pool to draw on, so what it asks for is never granted.
       for (let i = 0; i < count; i++) {
         const request = requests[i] as number;
-        (actions[i] as PlannedAction).run(request > 0 ? (grants[(acted[i] as BehaviorEntry).chunk] ?? 0) : 1);
+        const entry = acted[i] as BehaviorEntry;
+        (actions[i] as PlannedAction).run(request > 0 ? (grants[entry.chunk] ?? 0) : entry.part.status?.ion !== undefined ? 0 : 1);
       }
       // Nothing of this pass is held past it.
       actions.length = 0;
@@ -4575,6 +4787,8 @@ export class World {
       finish: (robot, part) => this.finishBuild(robot, part),
       release: (robot, part) => this.releaseBuild(robot, part),
       watch: (robot, part) => this.watchLeaving(robot, part),
+      limp: (part) => (this.limpRule ? limpFactor(part) : 1),
+      sputter: (robot, part) => this.limpRule && sputtering(part, robot, this.seed, this.tickCount),
     };
   }
 
@@ -4697,6 +4911,8 @@ export class World {
         if (part.burnt !== undefined) h.addF64(part.burnt);
         // A sensor's power last tick decides what its scripts see next (M8). Other parts add nothing.
         if (part.sensing !== undefined) h.addInt(part.sensing ? 1 : 0);
+        // Conditions (`damage/status.ts`): limp's sputter, an ion hit. A part never in one adds nothing.
+        if (part.status !== undefined) hashStatus(h, part.status);
         // Whether a part that needs arming is armed (M10). Other parts add nothing.
         if (part.armed !== undefined) h.addInt(part.armed ? 2 : 3);
         // A fabricator's grip, build, and count (M12). Other parts add nothing.
@@ -4830,6 +5046,13 @@ export class World {
         h.addInt(sh.robot);
         h.addString(sh.gun);
         h.addInt(sh.left);
+        // An ion shell's burst and a gun's own gravity. Other shells add nothing.
+        if (sh.fall !== undefined) h.addF64(sh.fall);
+        if (sh.ion !== undefined) {
+          h.addString(sh.ion.surge ? 'surge' : 'ion');
+          h.addF64(sh.ion.radius);
+          h.addInt(sh.ion.ticks);
+        }
       }
     }
     // Bolts in flight (M15). None adds nothing, so worlds without charged guns hash as before.
@@ -4856,6 +5079,9 @@ export class World {
     }
     // The sandbox rule turning smoke and jammers off. Off adds nothing, so worlds without it hash as before.
     if (this.noSmokeJam) h.addString('noSmokeOrJam');
+    // Ion's Faraday rule (experiment). Off adds nothing.
+    if (this.faradayRule) h.addString('faraday');
+    if (this.limpRule) h.addString('limp');
     // Grapple ropes. None out adds nothing, so worlds without ropes hash as before.
     this.grapples.hashInto(h, this.gh());
     // Repair tanks and jobs. A robot that never got an order through adds nothing, so worlds without repair hash as before.
@@ -5088,29 +5314,6 @@ function referenceOutput(robot: Robot, part: PartInstance, partId: string, name:
   return undefined;
 }
 
-/**
- * A number in [0, 1) that depends only on its inputs (M13: shell spread). A hash, not a random stream: nothing to
- * keep or hash, and adding a gun changes nothing else's numbers. FNV-1a over the inputs, then a final mix.
- */
-function noise(seed: number, tick: number, robot: number, key: string, n: number): number {
-  let h = 2166136261;
-  const mix = (v: number): void => {
-    h = Math.imul(h ^ (v & 0xffff), 16777619);
-    h = Math.imul(h ^ (v >>> 16), 16777619);
-  };
-  mix(seed | 0);
-  mix(tick | 0);
-  mix(robot | 0);
-  mix(n | 0);
-  for (let i = 0; i < key.length; i++) mix(key.charCodeAt(i));
-  h ^= h >>> 15;
-  h = Math.imul(h, 0x2c1b3c6d);
-  h ^= h >>> 12;
-  h = Math.imul(h, 0x297a2d39);
-  h ^= h >>> 15;
-  return (h >>> 0) / 4294967296;
-}
-
 /** How far a part's sight looks: a gun's (M13), a laser's (M14), or a charged gun's (M15) range; undefined for parts with no sight. */
 function sightRange(part: PartInstance): number | undefined {
   return part.def.gun?.range ?? part.def.laser?.range ?? part.def.cannon?.range;
@@ -5146,6 +5349,8 @@ interface PartHooks {
   finish(robot: Robot, part: PartInstance): void;
   release(robot: Robot, part: PartInstance): void;
   watch(robot: Robot, part: PartInstance): void;
+  limp(part: PartInstance): number;
+  sputter(robot: Robot, part: PartInstance): boolean;
 }
 
 /**
@@ -5210,6 +5415,12 @@ class PartContext implements BehaviorContext {
   }
   watch(): void {
     this.hooks.watch(this.robot, this.part);
+  }
+  limp(): number {
+    return this.hooks.limp(this.part);
+  }
+  sputtering(): boolean {
+    return this.hooks.sputter(this.robot, this.part);
   }
 }
 
@@ -5339,7 +5550,7 @@ function energyParts(held: PartInstance[][], robot: Robot, chunk: number): reado
     const { sealed } = partLists(robot);
     for (const id of robot.chunks[chunk]?.partIds ?? []) {
       const p = robot.parts.get(id);
-      if (p?.def.resource?.kind === 'energy' && !sealed.has(id)) parts.push(p);
+      if (p?.def.resource?.kind === 'energy' && !sealed.has(id) && p.status?.ion === undefined) parts.push(p);
     }
     parts.sort(byPartId);
     held[chunk] = parts;
@@ -5362,7 +5573,7 @@ function poolContainers(robot: Robot, chunk: number): Container[] {
   const { sealed } = partLists(robot);
   for (const id of robot.chunks[chunk]?.partIds ?? []) {
     const p = robot.parts.get(id);
-    if (p?.stored !== undefined && p.def.resource?.kind === 'energy' && !sealed.has(id)) out.push({ id, stored: p.stored, capacity: p.def.resource.capacity });
+    if (p?.stored !== undefined && p.def.resource?.kind === 'energy' && !sealed.has(id) && p.status?.ion === undefined) out.push({ id, stored: p.stored, capacity: p.def.resource.capacity });
   }
   return out;
 }

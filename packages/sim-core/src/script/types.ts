@@ -79,6 +79,8 @@ export interface ScannedPart {
    * fires, or looks in the world, radians counterclockwise.
    */
   acts?: number;
+  /** Limp rule on, parts with a `limp` block: its output factor now (1 whole, down to its floor at 0 health). */
+  output?: number;
 }
 
 /** A message another core sent this one (M8), as its scripts see it in `inbox`. */

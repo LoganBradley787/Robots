@@ -3,6 +3,7 @@ import type { BodyId, JointId } from '../physics/PhysicsWorld';
 import type { Face, FootprintCell, PartDef, Rotation } from '../parts/types';
 import type { RepairState } from '../repair/repair';
 import type { GunSight } from '../weapons/shells';
+import type { PartStatus } from '../damage/status';
 
 /** A placed part in a spawned robot. */
 export interface PartInstance {
@@ -78,6 +79,11 @@ export interface PartInstance {
    * healed until 1 s after (`repair/repair.ts`). Undefined for a part never in use. Hashed with repair while it counts.
    */
   lastBusy?: number;
+  /**
+   * Conditions that last a while (limp's sputter, an ion hit): see `damage/status.ts`. Undefined for a part never in
+   * one, so a world where nothing sets it hashes as before. Hashed once set.
+   */
+  status?: PartStatus;
   /** M13: a gun's ticks until it may fire again (undefined is 0: ready). */
   cooldown?: number;
   /** M14: the share of its energy a laser was granted this tick (0 when it is not firing). Hashed for lasers. */

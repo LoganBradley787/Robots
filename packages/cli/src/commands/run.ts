@@ -15,6 +15,10 @@ export interface RunOptions {
   unlimited?: boolean;
   /** The Sandbox rule that turns off what smoke and jammers do to sensors, from tick 0. */
   noSmokeOrJam?: boolean;
+  /** The world rule Limping, from tick 0 (`--limp on`). */
+  limp?: boolean;
+  /** Ion's Faraday rule (an experiment), from tick 0 (`--faraday on`): armor plates shield what is behind them. */
+  faraday?: boolean;
   /** Other blueprints spawned mid-run (a bomb dropped on the robot). */
   drops?: readonly Drop[];
   /** The robot's team (M8); 0 when absent. */
@@ -98,6 +102,8 @@ export async function runSim(file: WorldFile, blueprint: unknown, opts: RunOptio
     const drops = [...(opts.drops ?? [])].sort((a, b) => a.t - b.t);
     if (opts.unlimited) world.setUnlimitedEnergy(true);
     if (opts.noSmokeOrJam) world.setNoSmokeOrJam(true);
+    if (opts.limp) world.setLimp(true);
+    if (opts.faraday) world.setFaraday(true);
     if (opts.keys && opts.keys.length > 0 && !world.canControl(robot.id)) throw new Error(`${robot.name} has no core, so keys cannot control it`);
     const inputs = timelineInputs(opts.keys ?? [], robot.id, world.dt);
     const known = world.controller(robot.id)?.keys ?? [];

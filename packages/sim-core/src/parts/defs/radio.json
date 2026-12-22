@@ -14,5 +14,6 @@
   "powerDraw": 1,
   "behavior": "sensor",
   "radio": { "range": 1500 },
+  "limp": { "floor": 0.5 },
   "sprite": { "frame": "part.radio" }
 }

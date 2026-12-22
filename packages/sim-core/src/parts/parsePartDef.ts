@@ -60,13 +60,20 @@ class Reader {
   }
 }
 
+/** A number from 0 to 1, with what it means in the error ("limp.floor must be 0 to 1 (...), got 2"). */
+function share(r: Reader, o: Obj, key: string, path: string, means: string): number {
+  const v = r.num(o, key, path);
+  if (v < 0 || v > 1) r.fail(join(path, key), `must be 0 to 1 (${means}), got ${v}`);
+  return v;
+}
+
 function join(path: string, key: string): string {
   return path ? `${path}.${key}` : key;
 }
 
 const DEF_KEYS = [
-  'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage',
-  'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags',
+  'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage', 'electric', 'ionShield', 'ion',
+  'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags', 'limp',
 ] as const;
 
 /** `crash.hardness`: a positive finite number no sum of shares can overflow, with what the scale means in the error. */
@@ -198,6 +205,14 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
       def.onDestroyed = {};
     }
   }
+  if (o.electric !== undefined) {
+    if (typeof o.electric !== 'boolean') r.fail('electric', 'must be true or false (whether an ion burst cuts its power)');
+    def.electric = o.electric as boolean;
+  }
+  if (o.ionShield !== undefined) {
+    if (typeof o.ionShield !== 'boolean') r.fail('ionShield', 'must be true or false (whether it shields what is behind it from an ion burst)');
+    def.ionShield = o.ionShield as boolean;
+  }
   if (o.shellDamage !== undefined) {
     const f = r.num(o, 'shellDamage', '');
     if (f < 0 || f > 10) r.fail('shellDamage', 'must be 0 to 10 (the share of a shell\'s damage the part takes)');
@@ -256,7 +271,7 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
     def.jammer = { radius: r.positive(j, 'radius', 'jammer'), seconds: r.positive(j, 'seconds', 'jammer'), ...(j.near !== undefined ? { near: r.positive(j, 'near', 'jammer') } : {}) };
   }
   if (o.gun !== undefined) {
-    const g = r.obj(o.gun, 'gun', ['speed', 'damage', 'rate', 'life', 'recoil', 'range', 'spread']);
+    const g = r.obj(o.gun, 'gun', ['speed', 'damage', 'rate', 'life', 'recoil', 'range', 'spread', 'energy', 'gravity']);
     if (def.acts === undefined) r.fail('gun', 'a gun needs "acts" (the way it fires)');
     if (!def.inputs.some((c) => c.name === 'fire')) r.fail('gun', 'a gun must have a "fire" input');
     for (const out of GUN_OUTPUTS) if (!def.outputs.some((c) => c.name === out)) r.fail('gun', `a gun must have a "${out}" output`);
@@ -267,8 +282,29 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
     if (spread < 0 || spread > 45) r.fail('gun.spread', 'must be 0 to 45 degrees');
     const sight = def.outputs.find((c) => c.name === 'sight');
     if (sight && sight.max !== range) r.fail('gun', `its "sight" output's max must be its range (${range})`);
-    def.gun = { speed: r.positive(g, 'speed', 'gun'), damage: r.positive(g, 'damage', 'gun'), rate: r.positive(g, 'rate', 'gun'), life: r.positive(g, 'life', 'gun'), recoil, range, spread };
+    let ion: { radius: number; seconds: number } | undefined;
+    if (o.ion !== undefined) {
+      const io = r.obj(o.ion, 'ion', ['radius', 'seconds']);
+      ion = { radius: r.positive(io, 'radius', 'ion'), seconds: r.positive(io, 'seconds', 'ion') };
+    }
+    const damage = ion !== undefined && g.damage === 0 ? 0 : r.positive(g, 'damage', 'gun');
+    def.gun = { speed: r.positive(g, 'speed', 'gun'), damage, rate: r.positive(g, 'rate', 'gun'), life: r.positive(g, 'life', 'gun'), recoil, range, spread };
+    if (g.energy !== undefined) {
+      const e = r.num(g, 'energy', 'gun');
+      if (e < 0) r.fail('gun.energy', `must be 0 or more (joules a shot takes), got ${e}`);
+      def.gun.energy = e;
+    }
+    if (g.gravity !== undefined) {
+      const v = r.num(g, 'gravity', 'gun');
+      if (v < 0 || v > 1) r.fail('gun.gravity', `must be 0 to 1 (how much gravity pulls its shells), got ${v}`);
+      def.gun.gravity = v;
+    }
+    if (ion !== undefined) {
+      def.ion = ion;
+      if (!def.inputs.some((c) => c.name === 'surge')) r.fail('ion', 'an ion gun must have a "surge" input (above 0.5: a surge shot)');
+    }
   }
+  if (o.ion !== undefined && o.gun === undefined) r.fail('ion', 'is for guns: an ion burst rides a gun\'s shells, so give the part a "gun" block or drop it');
   if (o.laser !== undefined) {
     const l = r.obj(o.laser, 'laser', ['dps', 'range']);
     if (def.acts === undefined) r.fail('laser', 'a laser needs "acts" (the way it fires)');
@@ -336,6 +372,27 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
     const sm = r.obj(o.smoke, 'smoke', ['radius', 'seconds']);
     if (!def.inputs.some((c) => c.name === 'on')) r.fail('smoke', 'a smoke pod must have an "on" input');
     def.smoke = { radius: r.positive(sm, 'radius', 'smoke'), seconds: r.positive(sm, 'seconds', 'smoke') };
+  }
+  if (o.limp !== undefined) {
+    const lo = r.obj(o.limp, 'limp', ['floor', 'start', 'sputter', 'spreadAt0', 'leak']);
+    const floor = share(r, lo, 'floor', 'limp', 'the output left at 0 health');
+    def.limp = { floor };
+    if (lo.start !== undefined) {
+      const start = share(r, lo, 'start', 'limp', 'the share of max health where the limp starts');
+      if (start <= 0) r.fail('limp.start', 'must be above 0 (1: from the first point of damage)');
+      def.limp.start = start;
+    }
+    if (lo.sputter !== undefined) def.limp.sputter = share(r, lo, 'sputter', 'limp', 'the share of max health under which it sputters');
+    if (lo.spreadAt0 !== undefined) {
+      if (def.gun === undefined) r.fail('limp.spreadAt0', 'is for guns: give the part a "gun" block or drop it');
+      const v = r.num(lo, 'spreadAt0', 'limp');
+      if (v < 0 || v > 45) r.fail('limp.spreadAt0', `must be 0 to 45 degrees, got ${v}`);
+      def.limp.spreadAt0 = v;
+    }
+    if (lo.leak !== undefined) {
+      if (def.resource === undefined) r.fail('limp.leak', 'is for containers: give the part a "resource" block or drop it');
+      def.limp.leak = share(r, lo, 'leak', 'limp', 'the share of capacity leaked per second at 0 health');
+    }
   }
   if (o.grapple !== undefined) {
     const g = r.obj(o.grapple, 'grapple', ['speed', 'reelSpeed', 'minLength', 'maxLength', 'strength', 'rope', 'snap']);

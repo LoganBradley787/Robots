@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "name": "ion-tower",
+  "kind": "yours",
+  "grid": [
+    "O  B  B  r  i",
+    "F  Y  C  .  .",
+    "F  F  F  .  ."
+  ],
+  "legend": {
+    "Y": { "part": "smallreactor" },
+    "r": { "part": "rotator", "rot": 270, "tags": ["ion1", "ion1.rot"], "auto": false },
+    "i": { "part": "ioncannon", "rot": 270, "tags": ["ion1", "ion1.gun"] }
+  },
+  "scripts": [
+    { "id": "turrets", "params": { "track": 300, "reach": 120 }, "source": { "file": "ion-tower.turrets.js" } }
+  ]
+}

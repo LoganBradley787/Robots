@@ -592,6 +592,26 @@ function drawGun(): Canvas {
 }
 
 /**
+ * Ion cannon: a gun's mount with a squat violet coil housing and a stubby emitter ringed in glowing violet bands (it
+ * fires up at rotation 0).
+ */
+function drawIonCannon(): Canvas {
+  const cv = new Canvas(CELL, CELL);
+  const VIOLET = hex('#b26bff');
+  const PALE = hex('#ead9ff');
+  plate(cv, 6, 44, 58, 62, hex('#6f747d'), OUTLINE, 2);
+  for (const [x, y] of [[12, 53], [52, 53]] as const) rivet(cv, x, y, 2.2);
+  plate(cv, 12, 24, 52, 46, hex('#2f2a3d'), hex('#141019'), 2.5);
+  for (let x = 17; x < 48; x += 7) cv.fill(rect(x, 28, x + 3, 42), VIOLET, 0.85);
+  cv.fill(rect(15, 27, 49, 29), WHITE, 0.12);
+  plate(cv, 24, 4, 40, 26, hex('#3a3350'), hex('#141019'), 2);
+  for (let y = 9; y < 24; y += 5) cv.fill(rect(25, y, 39, y + 2), VIOLET, 0.9);
+  plate(cv, 26, 0, 38, 6, hex('#4a4260'), hex('#141019'), 2);
+  cv.fill(rect(29, 1, 35, 4), PALE);
+  return cv;
+}
+
+/**
  * Laser (M14): one cell wide, two tall. An armored base with a glowing red charge window, a long dark barrel ringed with
  * cooling coils that glow red between them, and a red-hot emitter at the top (the barrel fires up at rotation 0).
  */
@@ -1298,6 +1318,7 @@ function main(): void {
     { name: 'part.jammer', canvas: drawJammer() },
     { name: 'part.jammer.lit', canvas: drawJammer(true) },
     { name: 'part.gun', canvas: drawGun() },
+    { name: 'part.ioncannon', canvas: drawIonCannon() },
     { name: 'part.laser', canvas: drawLaser() },
     { name: 'part.cannon', canvas: drawCannon() },
     { name: 'part.lance', canvas: drawLance() },

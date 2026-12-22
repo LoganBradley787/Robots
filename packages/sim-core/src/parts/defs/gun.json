@@ -19,5 +19,6 @@
   "powerDraw": 0,
   "acts": "N",
   "gun": { "speed": 300, "damage": 5, "rate": 10, "life": 1, "recoil": 2, "range": 100, "spread": 1.5 },
+  "limp": { "floor": 1, "spreadAt0": 4 },
   "sprite": { "frame": "part.gun" }
 }

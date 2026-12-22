@@ -52,6 +52,10 @@ export interface DuelOptions {
   bounds?: Bounds | false;
   /** The Sandbox rule that turns off what smoke and jammers do to sensors, from tick 0. */
   noSmokeOrJam?: boolean;
+  /** The world rule Limping, from tick 0 (`--limp on`). */
+  limp?: boolean;
+  /** Ion's Faraday rule (an experiment), from tick 0 (`--faraday on`): armor plates shield what is behind them. */
+  faraday?: boolean;
   /** Seconds between rows of the report (default 10). */
   sampleEverySeconds?: number;
   /** More robots (`--add`), placed for side a or b; they never decide the match. */
@@ -439,6 +443,8 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
       watches.push(new SideWatch(robot));
     }
     if (opts.noSmokeOrJam) world.setNoSmokeOrJam(true);
+    if (opts.limp) world.setLimp(true);
+    if (opts.faraday) world.setFaraday(true);
     const [wa, wb] = watches as [SideWatch, SideWatch];
     const watchOf = (robot: number): SideWatch | undefined => watches[teamOf.get(robot) ?? -1];
 
