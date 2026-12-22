@@ -166,3 +166,40 @@ describe('rope against terrain', () => {
     w.dispose();
   });
 });
+
+describe('heat with the other features', () => {
+  /** Radiators, a battery and the core on the left, a decoupler, then a battery with a laser on it (pointing up). */
+  const SPLITTER = {
+    format: 1,
+    name: 'splitter',
+    grid: ['Hr^ Hr^ .  z', 'B   C   d  B'],
+    legend: { z: { part: 'laser', tags: ['zap'] }, d: { part: 'decoupler', rot: 270, tags: ['cut'] } },
+    bindings: [
+      { key: 'l', mode: 'hold', target: 'zap', channel: 'fire', value: 1 },
+      { key: 'k', mode: 'pulse', target: 'cut', channel: 'fire', value: 1 },
+    ],
+  };
+
+  it('a hot laser keeps its heat when its robot splits, and cools on in its piece without the radiators it left behind', async () => {
+    const w = await World.create({ seed: 1 }, flat);
+    const r = w.spawnBlueprint(SPLITTER, { x: -100, y: 0.5 });
+    w.setHeat(true);
+    w.step(press(r.id, 'l'));
+    run(w, 150);
+    const laser = partOf(r, 'laser');
+    const hot = laser.temp ?? 0;
+    expect(hot).toBeGreaterThan(0.2);
+    w.step([{ robot: r.id, pressed: ['k'], released: ['l'] }]);
+    run(w, 2);
+    const piece = w.robots.find((q) => q !== r && [...q.parts.values()].includes(laser));
+    expect(piece).toBeDefined();
+    expect(laser.temp ?? 0).toBeGreaterThan(hot * 0.9);
+    // Left alone it cools only by its own shedding: slower than it would with the two radiators.
+    expect(heatLists(piece!).open.length).toBe(0);
+    const at = laser.temp ?? 0;
+    run(w, 120);
+    expect(laser.temp ?? 0).toBeLessThan(at);
+    expect(laser.temp ?? 0).toBeGreaterThan(0);
+    w.dispose();
+  });
+});
