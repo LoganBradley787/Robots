@@ -1,4 +1,4 @@
-import { autoBindings, buildSeconds, createCost, defaultRegistry, footprintOf, jobSeconds, worth, keysScriptsRead, recipeStats, staticStats, formatIssues, rootPartId, toGrid, validateBlueprint, type Binding, type GridForm, type ScriptSpec } from '@robots/sim-core';
+import { AIR_SCALE_HEIGHT, autoBindings, buildSeconds, createCost, defaultRegistry, footprintOf, jobSeconds, worth, keysScriptsRead, recipeStats, staticStats, formatIssues, rootPartId, toGrid, validateBlueprint, type Binding, type GridForm, type ScriptSpec } from '@robots/sim-core';
 
 /** Human and AI readable summary: grid, legend, mass, static center of mass, and body structure. */
 export function showBlueprint(blueprint: unknown): { ok: boolean; text: string } {
@@ -65,6 +65,35 @@ export function showBlueprint(blueprint: unknown): { ok: boolean; text: string }
   const mx = st.comX * mass;
   const my = st.comY * mass;
   lines.push(`mass: ${mass.toFixed(3)} kg, center of mass at cell (${(mx / mass).toFixed(3)}, ${(my / mass).toFixed(3)})`);
+  // Air: balloons and parachutes, as the canopy logic has them (sim-core world/canopy.ts).
+  let volume = 0;
+  let gasMass = 0;
+  let bags = 0;
+  let chutes = 0;
+  let chuteDrag = 0;
+  let spare = 0;
+  for (const p of bp.parts) {
+    const def = registry.has(p.part) ? registry.get(p.part) : undefined;
+    const cp = def?.canopy;
+    if (!def || !cp) continue;
+    if (cp.volume > 0) spare += cp.volume * (1.2 - cp.gas) - cp.mass - def.mass;
+    bags += cp.volume > 0 ? 1 : 0;
+    chutes += cp.volume > 0 ? 0 : 1;
+    volume += cp.volume;
+    gasMass += cp.volume * cp.gas;
+    if (cp.volume === 0) chuteDrag += 0.5 * 1.2 * cp.cd * cp.area;
+    // The canopy's own cloth or bag hangs on the robot too.
+    gasMass += cp.mass;
+  }
+  if (bags > 0) {
+    const weight = mass + gasMass;
+    const lift = volume * 1.2 * 9.81 - gasMass * 9.81;
+    // Floats where (air density * volume) matches the robot, its bags and the gas: air thins to half at AIR_SCALE_HEIGHT.
+    const rho = weight / volume;
+    const h = rho < 1.2 ? AIR_SCALE_HEIGHT * (1.2 / rho - 1) : 0;
+    lines.push(rho < 1.2 ? `balloons: ${bags}, ${lift.toFixed(0)} N of lift at the ground against ${(mass * 9.81).toFixed(0)} N of weight: floats at about ${h.toFixed(0)} m` : `balloons: ${bags}, ${lift.toFixed(0)} N of lift at the ground against ${(mass * 9.81).toFixed(0)} N of weight: too heavy to float (each balloon carries about ${(spare / bags).toFixed(1)} kg at the ground: add ${Math.ceil((weight - 1.2 * volume) / Math.max(0.1, spare / bags))} or more)`);
+  }
+  if (chutes > 0) lines.push(`parachutes: ${chutes}, falls at about ${Math.sqrt(((mass + gasMass) * 9.81) / chuteDrag).toFixed(1)} m/s under them, full`);
   if (st.power > 0) lines.push(`steady power: ${st.power} J/s from its reactors, against ${st.fullDraw} J/s with every part at full`);
   lines.push(`chunks: ${plan.chunks.length}, bodies: ${plan.groups.length}`);
   for (const grp of plan.groups) {
