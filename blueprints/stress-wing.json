@@ -3,18 +3,16 @@
   "name": "stress-wing",
   "kind": "yours",
   "grid": [
-    ".  .  .  .  .  .  .  .  .  .  .  .  .  .  p  G  p  .  .  .  .  .  .  .  .  .  .  .  .  .  .",
-    "F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  C  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F",
-    "k  k  k  k  k  k  k  k  .  .  .  .  .  Z  A  A  A  Z  .  .  .  .  .  k  k  k  k  k  k  k  k"
+    "k  k  k  k  k  k  k  k  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  k  k  k  k  k  k  k  k",
+    "F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F",
+    ".  .  .  .  .  .  .  .  .  .  .  .  .  Z  Z  Z  Z  Z  .  .  .  .  .  .  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  .  .  .  .  .  .  Z  Z  C  Z  Z  .  .  .  .  .  .  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  .  .  .  .  .  A  A  A  A  A  A  A  .  .  .  .  .  .  .  .  .  .  .  ."
   ],
   "legend": {
-    "p": {
-      "part": "propeller",
-      "auto": false
-    },
     "k": {
       "part": "booster",
-      "rot": 0,
+      "rot": 180,
       "auto": false,
       "tags": [
         "tip"

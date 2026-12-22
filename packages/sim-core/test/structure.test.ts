@@ -32,7 +32,7 @@ function hangBy(r: Robot, partId: string): Map<string, number> {
   return new Map(g.bonds.map((b) => [`${b.a.id}|${b.b.id}`, b.ratio]));
 }
 
-/** A demo blueprint on auto controls (no script host in these tests: W lights the boosters). */
+/** A demo blueprint on auto controls (no script host in these tests: S lights stress-wing's down-pushing boosters). */
 function onAuto(name: string): unknown {
   const raw = bp(name) as { legend: Record<string, { auto?: boolean }>; scripts?: unknown; bindings?: unknown };
   for (const k of Object.keys(raw.legend)) raw.legend[k] = { ...raw.legend[k], auto: true };
@@ -74,16 +74,16 @@ describe('structure (stress)', () => {
     const r = w.spawnBlueprint(onAuto('stress-wing'), { x: -100, y: 30 });
     const solve = (): number => {
       const g = buildGraph(r).groups[0]!;
-      // The tip boosters at half throttle (200 N each, up), free flight.
+      // The tip boosters at half throttle (200 N each, down), free flight.
       g.nodes.forEach((p, i) => {
-        if (p.def.id === 'booster') g.fy[g.nodeCells[i]![0]!] = 200;
+        if (p.def.id === 'booster') g.fy[g.nodeCells[i]![0]!] = -200;
       });
       solveGroup(g, { w: 0, gravity: -9.81, cos: 1, sin: 0, dt: 1, ticks: 1 });
-      return g.bonds.find((b) => b.a.id === 'frame@12,1' && b.b.id === 'frame@13,1')!.ratio;
+      return g.bonds.find((b) => b.a.id === 'frame@12,3' && b.b.id === 'frame@13,3')!.ratio;
     };
     const whole = solve();
     expect(whole).toBeLessThan(1);
-    r.parts.get('frame@12,1')!.health = 15; // a quarter of its 60
+    r.parts.get('frame@12,3')!.health = 15; // a quarter of its 60
     expect(solve()).toBeCloseTo(whole * 4, 6);
     expect(solve()).toBeGreaterThan(1);
     w.dispose();
@@ -96,17 +96,17 @@ describe('structure (stress)', () => {
     expect(fatigueStep(1.1, 1)).toBeGreaterThan(0);
   });
 
-  it('stress-wing snaps both wings at the root, the braced twin holds, and the same seed snaps the same way twice', async () => {
+  it('stress-wing (on its stand) snaps both wings at the root, the braced twin holds, and the same seed snaps the same way twice', async () => {
     const run = async (name: string): Promise<{ snaps: string[]; hash: string; robots: number }> => {
       const w = await World.create({ seed: 1 }, flat);
       w.setStructure(true);
-      const r = w.spawnBlueprint(onAuto(name), { x: -100, y: 30 });
-      w.step([{ robot: r.id, pressed: ['w'], released: [] }]);
-      for (let t = 0; t < 900; t++) w.step();
+      const r = w.spawnBlueprint(onAuto(name), { x: -100, y: 2 });
+      w.step([{ robot: r.id, pressed: ['s'], released: [] }]);
+      for (let t = 0; t < 360; t++) w.step();
       return { snaps: w.events.flatMap((e) => (e.kind === 'snap' ? [`${e.tick} ${e.a}|${e.b}`] : [])), hash: w.hash(), robots: w.robots.length };
     };
     const a = await run('stress-wing');
-    expect(a.snaps.map((s) => s.split(' ')[1]).sort()).toEqual(['frame@12,1|frame@13,1', 'frame@17,1|frame@18,1']);
+    expect(a.snaps.map((s) => s.split(' ')[1]).sort()).toEqual(['frame@12,3|frame@13,3', 'frame@17,3|frame@18,3']);
     expect(a.robots).toBeGreaterThan(1);
     expect(await run('stress-wing')).toEqual(a);
     expect((await run('stress-wing-braced')).snaps).toEqual([]);
@@ -114,9 +114,9 @@ describe('structure (stress)', () => {
 
   it('with the rule off nothing snaps and the hash has no structure in it', async () => {
     const w = await World.create({ seed: 1 }, flat);
-    const r = w.spawnBlueprint(onAuto('stress-wing'), { x: -100, y: 30 });
-    w.step([{ robot: r.id, pressed: ['w'], released: [] }]);
-    for (let t = 0; t < 420; t++) w.step();
+    const r = w.spawnBlueprint(onAuto('stress-wing'), { x: -100, y: 2 });
+    w.step([{ robot: r.id, pressed: ['s'], released: [] }]);
+    for (let t = 0; t < 360; t++) w.step();
     expect(w.events.some((e) => e.kind === 'snap')).toBe(false);
     expect(w.bondView(r.id)).toEqual([]);
   });
@@ -159,10 +159,10 @@ describe('structure (stress)', () => {
 
   it('turning the rule on is logged, so a replay through JSON plays the same way, snaps included', async () => {
     const w = await World.create({ seed: 1 }, flat);
-    const r = w.spawnBlueprint(onAuto('stress-wing'), { x: -100, y: 30 });
-    for (let i = 0; i < 900; i++) {
+    const r = w.spawnBlueprint(onAuto('stress-wing'), { x: -100, y: 2 });
+    for (let i = 0; i < 400; i++) {
       if (i === 20) w.setStructure(true);
-      w.step(i === 10 ? [{ robot: r.id, pressed: ['w'], released: [] }] : []);
+      w.step(i === 10 ? [{ robot: r.id, pressed: ['s'], released: [] }] : []);
     }
     expect(w.inputLog.toJSON().filter((e) => e.world).map((e) => [e.tick, e.world])).toEqual([[20, { structure: true }]]);
     expect(w.events.some((e) => e.kind === 'snap')).toBe(true);

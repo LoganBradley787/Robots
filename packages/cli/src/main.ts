@@ -203,23 +203,40 @@ function loadWorld(flags: Map<string, string>): WorldFile {
 }
 
 /**
- * ROBOTS_STRESS_TIME=1: times the structure rule's own pass (`World.runStructure`) and prints its ms per tick at the
- * end, to stderr. For measuring the rule's cost apart from the noise of a shared machine.
+ * ROBOTS_STRESS_TIME=1: times the structure rule's own pass (`World.runStructure`) and the whole world step in CPU
+ * time (`process.threadCpuUsage`, so other work on a shared machine does not count) and prints both per tick at the end, to
+ * stderr. With the rule off only the step is timed.
  */
 async function timeStructure(): Promise<void> {
   if (!process.env.ROBOTS_STRESS_TIME) return;
   const { World: W } = await import('@robots/sim-core');
-  const proto = W.prototype as unknown as { runStructure: () => void; step?: unknown };
+  const proto = W.prototype as unknown as { runStructure: () => void; step: (...a: unknown[]) => unknown };
   const run = proto.runStructure;
+  const step = proto.step;
+  // This thread's CPU time (V8's compiler and GC threads left out), where Node has it.
+  const thread = (process as unknown as { threadCpuUsage?: () => NodeJS.CpuUsage }).threadCpuUsage;
+  const cpu = (): number => {
+    const u = thread ? thread.call(process) : process.cpuUsage();
+    return (u.user + u.system) / 1000;
+  };
   let ms = 0;
   let calls = 0;
+  let stepMs = 0;
+  let steps = 0;
   proto.runStructure = function (this: unknown): void {
-    const t0 = performance.now();
+    const t0 = cpu();
     run.call(this);
-    ms += performance.now() - t0;
+    ms += cpu() - t0;
     calls += 1;
   };
-  process.on('exit', () => process.stderr.write(`structure pass: ${calls} ticks, ${(ms / Math.max(1, calls)).toFixed(3)} ms per tick (${ms.toFixed(0)} ms in all)\n`));
+  proto.step = function (this: unknown, ...a: unknown[]): unknown {
+    const t0 = cpu();
+    const out = step.apply(this, a);
+    stepMs += cpu() - t0;
+    steps += 1;
+    return out;
+  };
+  process.on('exit', () => process.stderr.write(`cpu per tick: step ${(stepMs / Math.max(1, steps)).toFixed(3)} ms over ${steps} ticks; structure pass ${(ms / Math.max(1, calls)).toFixed(3)} ms (${calls} ticks, ${stepMs > 0 ? ((100 * ms) / stepMs).toFixed(1) : '0'}% of the step)\n`));
 }
 
 async function main(): Promise<number> {
