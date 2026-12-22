@@ -104,7 +104,7 @@ describe('You can use', () => {
     const set = SCRIPT_API.find((e) => e.name === 'set');
     if (!contacts || !send || !set) throw new Error('the table lost an entry');
     expect(apiDim(contacts, blind, registry)).toBe('nothing on this robot sees: add a part that does, such as a radar');
-    expect(apiDim(send, blind, registry)).toBe('this robot has one core and builds nothing, so there is nobody to send to');
+    expect(apiDim(send, blind, registry)).toBe('this robot has one core, builds nothing and has no radio, so there is nobody to send to');
     expect(apiDim(set, blind, registry)).toBeUndefined();
     expect(apiSections(blind, registry).filter((s) => s.dim !== undefined).map((s) => s.section)).toEqual(['Seeing', 'Messages']);
     const seeing = robotReference(armed, registry);

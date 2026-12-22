@@ -108,7 +108,8 @@ export function robotReference(bp: Blueprint, registry: PartRegistry, core?: str
   const kinds = some(types.map((t) => target('kind', t, registry.has(t) ? registry.get(t).name : t)));
   const parts = some(members.map((p) => target('part', p.id, p.id, `${registry.has(p.part) ? registry.get(p.part).name : p.part} at ${p.x}, ${p.y}`)));
   const root = rootPartId(bp, registry);
-  const others = bp.parts.some((p) => p.id !== root && isCore(p, registry)) || bp.parts.some((p) => p.makes !== undefined);
+  // Remote (2026-12-21): a radio reaches teammates, so a robot with one is never alone.
+  const others = bp.parts.some((p) => p.id !== root && isCore(p, registry)) || bp.parts.some((p) => p.makes !== undefined) || bp.parts.some((p) => registry.has(p.part) && registry.get(p.part).radio !== undefined);
   return { groups, kinds, parts, ...(scope !== undefined ? { scope } : {}), sees: robotSees(bp, registry, scope), others };
 }
 
@@ -174,10 +175,10 @@ export const SCRIPT_API: readonly ApiEntry[] = [
   { name: 'keys.pressed', sig: 'keys.pressed("w")', about: 'did it go down this tick', insert: 'keys.pressed("")', caret: 2, section: 'Keys' },
   { name: 'keys.released', sig: 'keys.released("w")', about: 'did it come up this tick', insert: 'keys.released("")', caret: 2, section: 'Keys' },
 
-  { name: 'send', sig: 'send(to, data)', about: 'a message to another core on this robot', insert: 'send("", {})', caret: 6, section: 'Messages', needs: 'others' },
+  { name: 'send', sig: 'send(to, data)', about: 'a message to another core here, or a teammate by radio', insert: 'send("", {})', caret: 6, section: 'Messages', needs: 'others' },
   { name: 'inbox', sig: 'inbox', about: 'messages sent to this core, oldest first', insert: 'inbox', section: 'Messages', needs: 'others' },
-  { name: 'remotes', sig: 'remotes()', about: 'the remote teammates in radio reach, to drive', insert: 'remotes()', section: 'Messages', more: 'Each is { id, name, pos, vel, angle, angVel, mass, energy, parts, age } of a teammate whose core is "remote": true and that has a working radio linked to one of yours. One host call for all of them.' },
-  { name: 'drive', sig: 'drive(id, target, channel, value)', about: 'set an input on a remote teammate, over radio', insert: 'drive(, "", "", 0)', caret: 6, section: 'Messages', more: 'Like set() on that robot, for this tick. A remote robot that hears nothing new keeps doing what it was last told. At most 64 writes a robot a tick.' },
+  { name: 'remotes', sig: 'remotes()', about: 'the remote teammates in radio reach, to drive', insert: 'remotes()', section: 'Messages', needs: 'others', more: 'Each is { id, name, pos, vel, angle, angVel, mass, energy, parts, age } of a teammate whose core is "remote": true and that has a working radio linked to one of yours. One host call for all of them.' },
+  { name: 'drive', sig: 'drive(id, target, channel, value)', about: 'set an input on a remote teammate, over radio', insert: 'drive(, "", "", 0)', caret: 6, section: 'Messages', needs: 'others', more: 'Like set() on that robot, for this tick. A remote robot that hears nothing new keeps doing what it was last told. At most 64 writes a robot a tick.' },
 
   { name: 'param', sig: 'param(name, value, { min, max })', about: 'a number you set with a slider in the builder', insert: 'const x = param("x", 1, { min: 0, max: 10 }); // what it means', section: 'Settings and memory', more: 'Written once at the top. The comment after it on the same line is shown under the slider.' },
   { name: 'state', sig: 'state', about: 'remembers things between ticks', insert: 'state.', section: 'Settings and memory', more: 'Emptied when the script is switched on; setup() fills it.' },
@@ -236,7 +237,7 @@ export function apiDim(entry: ApiEntry, ref: RobotRef, registry: PartRegistry): 
     const seer = seerName(registry);
     return `nothing on this robot sees${seer !== undefined ? `: add a part that does, such as a ${seer}` : ''}`;
   }
-  if (entry.needs === 'others' && !ref.others) return 'this robot has one core and builds nothing, so there is nobody to send to';
+  if (entry.needs === 'others' && !ref.others) return 'this robot has one core, builds nothing and has no radio, so there is nobody to send to';
   return undefined;
 }
 
