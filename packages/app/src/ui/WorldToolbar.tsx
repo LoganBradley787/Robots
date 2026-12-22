@@ -35,6 +35,9 @@ export interface WorldActions {
   toggleUnlimitedEnergy(): void;
   /** Smooth: slow scripts may skip ticks so the frame rate holds (`app/scriptScheduler.ts`). */
   toggleSmooth(): void;
+  /** Whether robot scripts run on the browser's own engine (`app/scriptEngine.ts`), and switching (reloads the page). */
+  fastScripts: boolean;
+  toggleFastScripts(): void;
   /** The Sandbox rule that turns off what smoke clouds and jammers do to sensors. */
   toggleNoSmokeOrJam(): void;
   toggleDeployTeam(): void;
@@ -121,6 +124,13 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
               on={v.smooth}
               onPick={actions.toggleSmooth}
               title="For big fights. When scripts would make the game lag, the slowest sit out a tick and keep what they set; each still runs at least every 4th tick. A fresh run may then not repeat exactly, but its saved replay does."
+            />
+            <Row
+              label="Fast scripts: the browser's own engine"
+              state={onOff(actions.fastScripts)}
+              on={actions.fastScripts}
+              onPick={actions.toggleFastScripts}
+              title="Robot scripts run on the browser's JavaScript engine instead of QuickJS: several times faster, the same results. Scripts it cannot vouch for (ones that catch errors, use eval or risky regular expressions) still run on QuickJS. Switching reloads the page."
             />
             <Row label="Smoke and jammers do nothing" state={onOff(v.noSmokeOrJam)} on={v.noSmokeOrJam} onPick={actions.toggleNoSmokeOrJam} title="Smoke pods and jammers still go off and show, but blind and hide nothing, and smoke no longer weakens lasers. Flares still fool sensors." />
             <div class="mi-sep" />

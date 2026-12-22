@@ -1,4 +1,4 @@
-import { orientRaw, parseWorldFile, World, type WorldFile } from '@robots/sim-core';
+import { orientRaw, parseWorldFile, World, type ScriptHost, type WorldFile } from '@robots/sim-core';
 import { DEFAULT_WORLD, readBlueprint, readJson, resolveBlueprint } from '../blueprintFiles';
 import { scriptHost } from '../scriptHost';
 import { timedHost } from '../timedHost';
@@ -12,6 +12,8 @@ export interface BenchOptions {
   n?: number;
   /** Seconds measured after a one-second warm-up. */
   seconds?: number;
+  /** The script host (QuickJS when left out); `--engine v8 [--guard]`. */
+  host?: () => Promise<ScriptHost>;
 }
 
 export interface BenchRow {
@@ -36,7 +38,7 @@ const WARMUP_TICKS = 60;
 export async function bench(opts: BenchOptions): Promise<BenchRow[]> {
   const counts = opts.n !== undefined ? [opts.n] : DEFAULT_N[opts.scene];
   const rows: BenchRow[] = [];
-  for (const n of counts) rows.push(await benchOne(opts.scene, n, opts.seconds ?? DEFAULT_SECONDS[opts.scene]));
+  for (const n of counts) rows.push(await benchOne(opts.scene, n, opts.seconds ?? DEFAULT_SECONDS[opts.scene], opts.host ?? scriptHost));
   return rows;
 }
 
@@ -73,8 +75,8 @@ export function spawnBattle(world: World, n: number): void {
   spawnRow(world, flipped, n, 25, 22, 150, 2);
 }
 
-async function benchOne(scene: BenchScene, n: number, seconds: number): Promise<BenchRow> {
-  const { host, clock } = timedHost(await scriptHost());
+async function benchOne(scene: BenchScene, n: number, seconds: number, makeHost: () => Promise<ScriptHost>): Promise<BenchRow> {
+  const { host, clock } = timedHost(await makeHost());
   const gap = scene === 'debris' ? 2 : 30;
   const world = await World.create({ seed: 1, scripts: host }, worldFor(n * gap));
   try {

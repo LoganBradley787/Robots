@@ -45,7 +45,7 @@ commands
   replay <file>      rerun a replay saved from the app (a path, or a name in replays/) and check it; says
                      which commit made it, and warns when this checkout is not that build
                      ends in the same state (exit 1 on mismatch)
-  hashes <arena|battle|replay> [--seconds <n>] [--save <file>] [--against <file>] [--engine quickjs|v8]
+  hashes <arena|battle|replay> [--seconds <n>] [--save <file>] [--against <file>] [--engine quickjs|v8 [--guard]]
                      the state hash after every tick (M16), to prove another engine reaches the same bits:
                      arena (a laser tower and a truck against a many-gun drone and a drone, 21 s), battle
                      (the Sandbox menu's 6 against 6, 20 s), or a replay file. Prints the tick count, the
@@ -60,7 +60,7 @@ commands
                      writes blueprints/<name>.json and its scripts as files; --save <path>.json writes them
                      there instead (a drafts folder). --force replaces an existing file. A result that does not
                      validate is not saved (exit 1)
-  bench [scene] [--n <count>] [--seconds <n>] [--json]
+  bench [scene] [--n <count>] [--seconds <n>] [--engine quickjs|v8 [--guard]] [--json]
                      time ticks on this machine (M9): hover (missile-drone-10prop hovering, 1 to 100 of
                      them, the default), big (one flying-silo), battle (enemy drones, team 1 against team 2,
                      --n per side), debris (500 loose parts, no scripts). Prints ms per tick split into
@@ -69,7 +69,7 @@ commands
                      print the blueprint flipped left to right (x becomes axis - x; the default axis keeps it
                      in place). --save works as for place
   duel <a> <b> [--ya <m>] [--yb <m>] [--seed <n>] [--seconds <n>] [--world <path>] [--bounds <x>,<y>] [--no-smoke-jam]
-                     [--add <bp>@<x>[,<y>][,team=<a|b|0|1>][,at=<s>][,flip=<0|1>]] [--engine quickjs|v8] [--json]
+                     [--add <bp>@<x>[,<y>][,team=<a|b|0|1>][,at=<s>][,flip=<0|1>]] [--engine quickjs|v8 [--guard]] [--json]
                      a match between two robots that run themselves (the rules: tournaments/README.md), in
                      worlds/arena.json: <a> with its main core at x -400 on team 0, <b> at x 400 on team 1 and
                      flipped, every script on, no keys. --ya and --yb are the main cores' heights (default: on
@@ -95,7 +95,8 @@ commands
                      run again on QuickJS. --engine quickjs runs them as the browser does. Not proven to match
                      QuickJS: a script near its budget, memory or stack limit can end differently
                      (packages/cli/src/v8Host.ts). V8 counts no budget; a QuickJS duel prints each script's
-                     busiest call and warns past half its budget
+                     busiest call and warns past half its budget. --guard (with --engine v8) runs the browser's
+                     Fast scripts host: a loop counter stops runaway scripts (its units are about a third of QuickJS's)
   flash <a> <b> [the duel's flags] [--share <0..1>] [--every <s>] [--window <s>] [--logs]
                      the flash counter (titan-morph): runs the duel exactly as duel does and prints it, then for
                      each main robot how much it changed shape: big rebuilds (busy stretches of making and selling,
@@ -334,7 +335,7 @@ async function hashesCommand(positional: string[], flags: Map<string, string>): 
   } else replay = parseReplay(readJson(resolveReplay(arg)));
   const engine = engineFlag(flags);
   if (engine === null) return 2;
-  const v8 = engine === 'v8' ? await createV8Host() : undefined;
+  const v8 = engine === 'v8' ? await createV8Host({ guard: flags.has('guard') }) : undefined;
   const here: TickHashes = await tickHashes(replay, v8, v8 ? 'V8 scripts' : undefined);
   console.log(formatTickHashes(here));
   if (v8?.unsure !== undefined) console.log(`V8 is unsure of this run: ${v8.unsure}`);
@@ -360,7 +361,9 @@ async function benchCommand(positional: string[], flags: Map<string, string>): P
     console.error(`--n must be a whole number of at least 1, got ${n}`);
     return 2;
   }
-  const rows = await bench({ scene: scene as BenchScene, ...(n !== undefined ? { n } : {}), ...(flags.has('seconds') ? { seconds: numberFlag(flags, 'seconds', 5) } : {}) });
+  const engine = engineFlag(flags, 'quickjs');
+  if (engine === null) return 2;
+  const rows = await bench({ scene: scene as BenchScene, ...(n !== undefined ? { n } : {}), ...(flags.has('seconds') ? { seconds: numberFlag(flags, 'seconds', 5) } : {}), ...(engine === 'v8' ? { host: () => createV8Host({ guard: flags.has('guard') }) } : {}) });
   console.log(flags.has('json') ? rows.map((r) => JSON.stringify(r)).join('\n') : formatBench(rows));
   return 0;
 }
@@ -410,7 +413,7 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
     };
     let r: DuelReport | undefined;
     if (engine === 'v8') {
-      const v8 = await createV8Host();
+      const v8 = await createV8Host({ guard: flags.has('guard') });
       try {
         r = await duel(a, b, { ...opts, stop: (w) => (look(w), v8.unsure), world: { scripts: v8 } });
       } catch (e) {

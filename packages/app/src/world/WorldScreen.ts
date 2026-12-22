@@ -1434,6 +1434,7 @@ export class WorldScreen {
           robotLine,
           ...placingLines,
           ...this.perf.lines(this.world.robots.length),
+          ...(this.clock?.engine ? [this.clock.engine()] : []),
           this.slowestLine(),
           this.sound.debugLine(),
           `hash ${this.lastHash}`,

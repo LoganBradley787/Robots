@@ -4,6 +4,8 @@ import type { ScriptHost, ScriptInstance } from '@robots/sim-core';
 export interface ScriptClock {
   ms: number;
   calls: number;
+  /** The perf readout's line about the engine the scripts run on (`scriptEngine.ts`), when the app sets one. */
+  engine?: () => string;
   take(): { ms: number; calls: number };
 }
 

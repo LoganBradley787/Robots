@@ -18,9 +18,9 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   tune: [],
   place: ['at', 'rot', 'mirror', 'save', 'force'],
   mirror: ['axis', 'save', 'force'],
-  bench: ['n', 'seconds', 'json'],
-  hashes: ['seconds', 'save', 'against', 'engine'],
-  duel: ['ya', 'yb', 'seed', 'seconds', 'world', 'bounds', 'no-smoke-jam', 'add', 'engine', 'json'],
+  bench: ['n', 'seconds', 'json', 'engine', 'guard'],
+  hashes: ['seconds', 'save', 'against', 'engine', 'guard'],
+  duel: ['ya', 'yb', 'seed', 'seconds', 'world', 'bounds', 'no-smoke-jam', 'add', 'engine', 'json', 'guard'],
   flash: ['ya', 'yb', 'seed', 'seconds', 'world', 'bounds', 'no-smoke-jam', 'add', 'engine', 'json', 'share', 'every', 'logs', 'window'],
   tournament: ['seeds', 'seconds', 'workers', 'jobs', 'out', 'only', 'world', 'bounds', 'speed-seconds', 'add', 'engine', 'check-every', 'fresh'],
 };

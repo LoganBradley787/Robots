@@ -23,6 +23,8 @@ import { BATTLE_GRID, HOVER_GRID } from './world/stress';
 import { robotsText } from './world/removal';
 import { teamName } from './world/deploySettings';
 import { timedHost } from './app/timedHost';
+import { engineLine, loadScriptEngine, saveScriptEngine } from './app/scriptEngine';
+import { createBrowserV8Host } from './app/v8Realm';
 import { createStore } from './ui/store';
 import type { AppState } from './ui/appState';
 import { App } from './ui/App';
@@ -81,9 +83,22 @@ async function boot(): Promise<void> {
   await renderer.init(root);
   const textures = await loadTextures();
   const hud = new Hud(hudEl);
-  // The script sandbox (QuickJS in WASM, the browser build of the same engine the CLI uses).
+  // The script sandbox: QuickJS in WASM (the browser build of the same engine the CLI uses), or with Fast scripts on,
+  // the browser's own engine (`app/v8Realm.ts`; same results, several times faster).
   // Wrapped in a timer (M9) for the debug overlay's perf readout; the sim never sees the clock.
-  const { host: scriptHost, clock: scriptClock } = timedHost(await createQuickJsHost(quickjsBrowser));
+  // Storage that may be switched off (reading localStorage itself can throw then).
+  const settingsStore = (): Storage | undefined => {
+    try {
+      return localStorage;
+    } catch {
+      return undefined;
+    }
+  };
+  const engine = loadScriptEngine(query, settingsStore());
+  // Undefined when this browser cannot have them (v8Realm.ts, realmsWork): QuickJS then, and the readout says so.
+  const v8 = engine === 'v8' ? await createBrowserV8Host() : undefined;
+  const { host: scriptHost, clock: scriptClock } = timedHost(v8 ?? (await createQuickJsHost(quickjsBrowser)));
+  scriptClock.engine = () => engineLine(engine, v8);
   // A duel's scripts read the same edge as `pnpm sim duel` gives them (the global `arena`); a plain sandbox has none.
   const worldScreen = replay
     ? await WorldScreen.create(renderer, textures, replay.file.world, hud, scriptHost, scriptClock, replay.file.arena ?? null, replay.file.seed)
@@ -353,6 +368,27 @@ async function boot(): Promise<void> {
     },
     toggleUnlimitedEnergy: () => worldScreen.toggleUnlimitedEnergy(),
     toggleSmooth: () => worldScreen.toggleSmooth(),
+    fastScripts: engine === 'v8',
+    toggleFastScripts: () => {
+      void ask(store, {
+        title: engine === 'v8' ? 'Scripts back on QuickJS?' : 'Fast scripts?',
+        message:
+          engine === 'v8'
+            ? 'Robot scripts run on QuickJS again. The page reloads: robots in the world are cleared.'
+            : "Robot scripts run on the browser's own engine: several times faster, same results. A script it cannot vouch for still runs on QuickJS. The page reloads: robots in the world are cleared.",
+        buttons: [
+          { label: 'Cancel', value: 'no' },
+          { label: 'Reload', value: 'yes' },
+        ],
+        cancelValue: 'no',
+      }).then((a) => {
+        if (a.value !== 'yes') return;
+        saveScriptEngine(settingsStore(), engine === 'v8' ? 'quickjs' : 'v8');
+        const url = new URL(window.location.href);
+        url.searchParams.delete('scripts');
+        window.location.href = url.toString();
+      });
+    },
     toggleNoSmokeOrJam: () => worldScreen.toggleNoSmokeOrJam(),
     toggleDeployTeam: () => worldScreen.toggleDeployTeam(),
     toggleMute: () => worldScreen.sound.set({ muted: !worldScreen.sound.settings.muted }),
@@ -651,6 +687,19 @@ async function boot(): Promise<void> {
       if (cell) scene.cam = { ...scene.cam, x: cell.x, y: cell.y };
     },
   };
+  // Dev server only: the app's actions too, for measuring from a test browser (Stress, Fast scripts).
+  if (import.meta.env.DEV) {
+    // And one more robot from blueprints/ with its scripts on, on the ground at x (`pnpm sim duel --add name@x,team=`).
+    const addRobot = async (name: string, x: number, team: number): Promise<number> => {
+      const bp = await doc.loadForPlacing(`${name}.json`);
+      if (!bp) throw new Error(`${name}.json could not be loaded`);
+      const raw = toFileJson({ ...bp, scripts: (bp.scripts ?? []).map((sc) => ({ ...sc, enabled: true })) }, registry, { inlineScripts: true });
+      const r = worldScreen.world.lowestPlace(raw, x);
+      if (!r.ok) throw new Error(r.reason);
+      return worldScreen.world.spawnBlueprint(raw, { x, y: r.y }, { team }).id;
+    };
+    Object.assign((window as unknown as Record<string, Record<string, unknown>>)['__robots'] ?? {}, { actions, addRobot });
+  }
   void syncDoc(true);
   // Closing or reloading the tab with unsaved changes gets the browser's own "leave page?" prompt.
   window.addEventListener('beforeunload', (e) => {
