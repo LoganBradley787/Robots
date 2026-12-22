@@ -145,3 +145,13 @@ Goal (Logan): long casual fights without Unlimited energy. A reactor is the part
 - Scripts: `heat` and `load` outputs, `p.in.push`, `p.spec.reactor.power`, `cap`, `tau`, `burn`. `self.energy` still means what is stored, but no longer "time left": a reactor pilot adds steady power to its budget. A burnt-out battery reads `charge` 0 and is out of `self.energy.capacity`. How far along a burn is does not show: charge stays 1 of what it holds until it is all brown. `p.spec.resource` is the part's def, so it still says what a new one holds.
 - `World.reactors(id)` for readouts; `World.powered(id)` is "something stored or a reactor making something", because a robot on overdrive ends every tick with an empty pool and must keep its flames and sound.
 - Event `overload`, once per pool, not hashed.
+
+## Heat (world rule, as built 2026-12-22)
+Goal (Logan): heat that just works. No pipes, no routing, no housekeeping parts. One part, the radiator, at the edge.
+
+- Off by default (World menu, `?heat=1`, `--heat`), logged in the input log, hashed only while on.
+- Parts are data: a part with a `heat` block (`hold` J, `make` W at full output or `shot` J a shot, `shed` W of its own when full) warms; a part with a `radiator` block (`shed` W) cools. `world/heat.ts` names no part type.
+- Heat is per part (`temp`, 0 to 1 of `hold`), so it travels with the part through splits. Scale `1` up to 0.5, then `(1 - temp) / 0.5` down to 0 at full. A laser asks for `scale` of its draw and burns with `grant * scale`; a gun's cooldown is divided by `scale` (floored at 0.1).
+- Each tick after the weapons: lasers add `make * beam * dt`, guns added `shot` when they fired. Then per chunk: `C` = sum of working radiators' `shed`; each warm part loses `(shed * t + C * t * t / sum t) * dt / hold`. Radiators run at `sum t^2 / sum t` (drawn).
+- A radiator works while the cell its `acts` face looks into holds none of its robot's parts (worked out once per robot change).
+- Why no distance: distance would bring placement puzzles back, the same thing pipes were. The only rule is the open edge. Why no damage: Logan asked for "slow down or stop, seen coming, no hard surprise cutoffs"; damage stays paid in parts by weapons.
