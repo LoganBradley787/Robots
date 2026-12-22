@@ -1405,6 +1405,7 @@ export class World {
     this.decoyCache = undefined;
     this.jamCache = undefined;
     this.scriptMarks.delete(robot.id);
+    this.drives.delete(robot.id);
     for (const key of [...this.emptied]) if (key.startsWith(`${robot.id}:`)) this.emptied.delete(key);
     for (const key of [...this.lastSentEvent.keys()]) if (key.startsWith(`${robot.id}>`)) this.lastSentEvent.delete(key);
     this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'removed' });
