@@ -105,6 +105,19 @@ export class Effects {
     });
   }
 
+  /** A drill grinding a part: a few hot chips thrown off where the bit meets it, `seed` picks their way. */
+  grind(x: number, y: number, seed: number): void {
+    const p = toScreen({ x, y });
+    for (let n = 0; n < 2; n++) {
+      const a = ((seed * 7 + n * 3) % 16) * (Math.PI / 8);
+      const v = (0.6 + ((seed + n) % 5) * 0.25) * PIXELS_PER_METER;
+      this.add(p, 0.22, (g, t) => {
+        const k = t / 0.22;
+        g.circle(Math.cos(a) * v * k, -Math.sin(a) * v * k + 0.8 * PIXELS_PER_METER * k * k, 0.07 * PIXELS_PER_METER).fill({ color: n === 0 ? 0xffd27a : 0xff9a3c, alpha: 1 - k });
+      }, true);
+    }
+  }
+
   /** A shell hit something (M13): a tiny spark. */
   hit(x: number, y: number): void {
     const p = toScreen({ x, y });

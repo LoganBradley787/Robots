@@ -1334,6 +1334,8 @@ export class WorldScreen {
     this.effects.update(simDt);
     this.shells.draw([...this.world.liveShells(), ...this.world.spentShells()], alpha);
     this.beams.draw(this.world, alpha, simDt, this.cam.zoom);
+    // Terrain: chips fly where a drill grinds a part, a few a frame while the sim runs.
+    if (simDt > 0) for (const [k, g] of this.world.liveGrinds().entries()) this.effects.grind(g.x, g.y, this.world.tick + k * 5);
     this.bolts.draw(this.world, alpha, simDt, this.cam.zoom);
     this.repairs.draw(this.world, alpha, simDt);
     this.smoke.draw(this.world.smokeClouds());

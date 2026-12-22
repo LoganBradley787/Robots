@@ -15,7 +15,7 @@ Branch `next/terrain`, from `main` at 88405283. Started from `build/terrain` and
 - **What dirt does:** it blocks sight (sensors cannot see through it) and covers from blasts, as the old terrain boxes did. Wheels drive on it; a hole is a hole, a car drives into it.
 - **Dirt bombs fill.** The mud bomber's bombs fill a 3.5 m ball of air with dirt where they burst, never over a robot. The dirt stays there as tiles, in the air too.
 - **The look:** dirt tiles, lit on edges that face air, cracked when worn. Behind every cell that was ever dirt (dug, blown out, or a dirt bomb's lump shot away) you see the dark dirt it was cut from. Air that never held dirt shows the sky.
-- **Drill damage is time, not damage.** A drill grinds through any part of another robot in 0.25 s at full power, armor included: it takes the part's full health over that time (`partSeconds` in `drill.json`). It grinds one part at a time, the nearest on three lines across its tip (2 m reach). Staying on is what counts.
+- **Drill damage is time, not damage.** A drill grinds through any part of another robot in 0.25 s at full power, armor included: it takes the part's full health over that time (`partSeconds` in `drill.json`). It grinds one part at a time: the nearest part on its lines out of the tip, one line per meter of its width (4 for the drill), 2 m reach. Staying on is what counts.
 - **Sandbox brush:** on a dirt world the world bar gets Dig, Fill (dirt) and Brush (size). Logged in replays. The Sandbox menu has a Ground block (plain or dirt) and Save ground.
 
 ## Design choices and what I rejected
@@ -29,7 +29,7 @@ Branch `next/terrain`, from `main` at 88405283. Started from `build/terrain` and
   - on bare frames the laser is faster (10 a second against 4), but costs 12 times the energy;
   - brushing past for 0.1 s takes 40% of one part.
   So the drill is the best damage in the game on anything armored, and nothing on a robot it cannot stay on.
-- **One part at a time.** Three rays across the tip, the nearest part wins. Otherwise a drill touching two parts would grind twice as fast, and "a part every 0.25 s" would not be true.
+- **One part at a time.** One ray per meter of the bit's width, the nearest part wins. Otherwise a drill touching two parts would grind twice as fast, and "a part every 0.25 s" would not be true. (The prototype's two rays, and my first three, left a 1 m column under the bit's middle that was never ground; the leech sat on it.)
 - **Dark dirt behind every cell that was ever dirt.** Logan said "dark dirt background behind anything dug with earth above or beside it; open sky where nothing is above." In a flat world every dug cell has earth above or beside it, so "was ever dirt" gives that, with one rule and nothing to compute about columns. A crater open to the sky shows dark dirt behind it (the far side of the bowl, in 3D), not sky. The one odd case: a dirt bomb's lump in the air, shot away, leaves a dark patch in the sky where it was. I think that is right for "implicitly 3D", but say if you want sky there.
 - **Lasers barely dig (beam factor 0.1).** At 0.3 a laser dug a cell in 0.33 s, faster than the drill. Now a laser takes a second a cell: a burrow can be dug out, slowly.
 - **Mole kept its script**, with one new param (`bore`, the push underground, now 5 m/s; it was a fixed 2). No engine change for the mole.
@@ -38,9 +38,9 @@ Branch `next/terrain`, from `main` at 88405283. Started from `build/terrain` and
 ## What works
 
 - **Hashes:** plain worlds give the same hashes as main (golden, hashes, determinism tests pass; a titan duel gives de9e4f14 on both). Terrain worlds are deterministic (`determinism` on the mole, the leech, and a replay test that carves and paints).
-- **Mole against burrow, flat dirt:** the mole wins at every distance from x 60 to x 400 (cores 120 to 800 m apart), 13 of 13 distances tried (60, 70, 85, 95, 100, 110, 125, 150, 175, 200, 250, 300, 400). It dives under smoke, tunnels at 7 m, and kills the burrow from below (its drill grinds up into it; at some distances its charge finishes it). Times: x 100 in 42 s, x 250 in 98 s.
+- **Mole against burrow, flat dirt:** the mole wins at every distance from x 60 to x 400 (cores 120 to 800 m apart): 13 of 13 distances tried (60, 70, 85, 95, 100, 110, 125, 150, 175, 200, 250, 300, 400), and 9 of 9 again after the drill fix below. Seeds change nothing (neither robot uses randomness), so the distance is the only thing varied. It dives under smoke, tunnels at 7 m, and kills the burrow from below (its drill grinds up into it; at some distances its charge finishes it). Times: x 100 in 42 s, x 250 in 98 s.
 - **Burrow** digs its foxhole in about 3 s, as before.
-- **Leech** (new, `blueprints/leech.json`): a 27 kg drill drone. It flies over the nearest enemy its radar sees, comes down drill first, and once the drill bites it holds on with part of its weight. Against an armored car (`pnpm sim run leech --x -80 --y 8 --seconds 30 --drop armored-car@0:-60,2:enemy`): it lands at 10.5 s, grinds straight down through the car's armored roof (a part every 0.25 s) and kills its core at 17.7 s.
+- **Leech** (new, `blueprints/leech.json`): a 27 kg drill drone. It flies over the nearest enemy its radar sees, waits until it is nearly still over it, comes down drill first, and once the drill bites it holds on with part of its weight. It grinds straight down through an armored car's roof, a part every 0.25 s, to the core. Duels against the armored car: it kills the core at every distance tried, x 10, 20, 40, 60, 100, in 22 to 41 s (most of that is flying there).
 - **Mud bomber** fills 144 cells in 60 s against a car; the dirt stays where it lands.
 - **Wheels** cross chunk seams at 17 m/s without catching; a car driven into a 6 m wide, 4 m deep pit drops in nose first and stays there.
 - **Titans on dirt** (Anvil RW against Mirage RW, 60 s): 126 cells blown away, no errors.
@@ -49,7 +49,7 @@ Branch `next/terrain`, from `main` at 88405283. Started from `build/terrain` and
 
 ## What is weak or broken
 
-- **The leech dies to anything that shoots.** It is a 27 kg drone with no armor: the truck, the gun drone and the laser tower kill it in 1 to 8 s. It shows the mechanic; it is not a fighter. Against the armored car in a duel at x 60 it took 32 of 72 parts but missed the core (a draw at 90 s): it lines up on the car's core x, but once in its own hole it cannot slide sideways, and it is shaken off when it bites nothing for 1.5 s.
+- **The leech dies to anything that shoots.** It is a 27 kg drone with no armor: the truck, the gun drone and the laser tower kill it in 1 to 8 s. It shows the mechanic; it is not a fighter. It has only been tried on a target that sits still (the armored car); a target that drives off will shake it off, and it climbs and tries again.
 - **Mole under x 60 is a coin toss:** at x 30 and 50 it won, at x 40 and 55 it lost. Close up it is still diving when it arrives, and its tunnel breaks into the burrow's foxhole from the side, so the burrow sees down it and lasers it. Deeper tunnels (12, 16 m) were worse: it blew its own charge under itself.
 - **A drill grinds a big part as fast as a small one** (see design choices).
 - **Grapple hooks in the dirt let go when their chunk is remeshed** (any cell in that 32 by 32 chunk dug). The prototype rebound them; I dropped that, since the grapple is being replaced by the rope.
@@ -73,7 +73,8 @@ Branch `next/terrain`, from `main` at 88405283. Started from `build/terrain` and
 ## Hashes
 
 - **No existing hash changed.** `determinism.test.ts`, `golden.test.ts` and `hashes.test.ts` pass untouched. A plain titan duel gives de9e4f14 on main and on this branch.
-- Test files I changed: part lists in `partDefs.test.ts`, `parts.test.ts` and `validate.test.ts` now include drill and dirt bomb. These are part lists, not hashes. Full suite: see the end of this file.
+- Test files I changed: part lists in `partDefs.test.ts`, `parts.test.ts` and `validate.test.ts` now include drill and dirt bomb. These are part lists, not hashes.
+- Full suite (`vitest run --maxWorkers=2`, at c6b1026d): 218 files, 2163 tests, all pass. After the last drill change (f3be3222) I reran the terrain, determinism, golden and hashes tests (54 pass), not the whole suite.
 
 ## How to try it
 
@@ -115,7 +116,7 @@ CLI:
 
 - **Your call on drill time per part** against per cell of the part, and on 0.25 s.
 - **An armored leech**, or a leech carried by something that can take fire: today it only works on targets that cannot shoot it.
-- **The leech in a duel:** slide along the hole floor toward the core when it bites nothing, rather than climbing out.
+- **The leech against a moving target**, and against a target that fights back.
 - **Mole up close (x 30 to 55):** dive steeper when the enemy is near, so it is at depth before it arrives.
 - **Titans with drills:** only after the small robots feel right (your rule).
 - Put the drill, the dirt bomb and the terrain option in `docs/design/02-parts-and-blueprints.md` once you keep it.

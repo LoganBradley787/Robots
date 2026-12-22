@@ -560,6 +560,8 @@ export class World {
   private readonly burns = new Map<number, { ticks: number; damage: number }>();
   /** Terrain: per robot, drill ticks on another robot's part and damage done (`drillStats`). Reporting only. */
   private readonly drillHits = new Map<number, { ticks: number; damage: number }>();
+  /** Terrain: where drills ground parts this tick (`liveGrinds`). Drawing only, not hashed. */
+  private grinds: { x: number; y: number }[] = [];
   /** M13: shells each robot's guns have fired. Reporting only. */
   private readonly shots = new Map<number, number>();
   /** M15: bolts in flight, oldest first. Simulation state, hashed. */
@@ -2383,6 +2385,11 @@ export class World {
     return this.beams;
   }
 
+  /** Terrain: where each drill ground a part of another robot this tick (for drawing sparks). Not hashed. */
+  liveGrinds(): readonly { x: number; y: number }[] {
+    return this.grinds;
+  }
+
   /** M14: how many ticks a robot's lasers have burned, and the damage they did. Reporting only. */
   /** Terrain: ticks a robot's drills ground a part of another robot, and the damage they did (report only, not hashed). */
   drillStats(robot: number): { ticks: number; damage: number } {
@@ -2572,6 +2579,7 @@ export class World {
    */
   private runDrills(): void {
     let bodies: Map<BodyId, Robot> | undefined;
+    if (this.grinds.length > 0) this.grinds = [];
     for (const robot of this.robots) {
       for (const part of partLists(robot).drills) {
         const spec = part.def.drill;
@@ -2620,6 +2628,7 @@ export class World {
         const own = bodies;
         let target: PartInstance | undefined;
         let near = Infinity;
+        let at = { x: 0, y: 0 };
         const lines = Math.max(1, Math.round(spec.width));
         for (let n = 0; n < lines; n++) {
           const off = -spec.width / 2 + ((n + 0.5) * spec.width) / lines;
@@ -2629,6 +2638,7 @@ export class World {
           if (!h || !t || t.health <= 0 || !(h.distance < near)) continue;
           near = h.distance;
           target = t;
+          at = { x: m.x - m.dy * off + m.dx * (h.distance - 0.1), y: m.y + m.dx * off + m.dy * (h.distance - 0.1) };
         }
         if (target) {
           const dmg = Math.min(target.health, (target.def.health / spec.partSeconds) * this.dt * p);
@@ -2637,6 +2647,7 @@ export class World {
           stats.ticks++;
           stats.damage += dmg;
           this.drillHits.set(robot.id, stats);
+          this.grinds.push(at);
           bit = true;
         }
         part.biting = bit ? 1 : 0;
