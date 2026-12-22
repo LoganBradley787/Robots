@@ -1383,6 +1383,7 @@ export class WorldScreen {
       if (ev?.kind === 'explosion') this.effects.explosion(ev.x, ev.y, ev.radius);
       if (ev?.kind === 'decoupled') this.effects.spark(ev.x, ev.y);
       if (ev?.kind === 'shellHit') this.effects.hit(ev.x, ev.y);
+      if (ev?.kind === 'ionBurst') this.effects.ionBurst(ev.x, ev.y, ev.radius, ev.surge);
       // M15: charged guns. A ring of light at the barrel on firing (and a jolt of the camera for the cannon), a
       // blue-white burst where a bolt takes a part, a grey-blue puff on a backfire.
       if (ev?.kind === 'cannonFire' || ev?.kind === 'cannonBackfire') {

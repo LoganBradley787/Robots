@@ -8,6 +8,10 @@ import { multiplyTint, teamTint } from './teamTint';
 import { PIXELS_PER_METER, toScreen, toScreenAngle } from './units';
 import { partSprites } from './partSprites';
 
+/** Ion (`weapons/ion.ts`): a part with no power is dark violet; one held at full by a surge glows gold. */
+const ION_DEAD_TINT = 0x4a3a78;
+const ION_SURGE_TINT = 0xffd890;
+
 /** Looks up an fx animation's frames by name. */
 export type Animations = (name: string) => Texture[];
 
@@ -56,6 +60,8 @@ interface PartView {
   health: number;
   /** The heat it was last tinted for, in steps. Undefined until it first is. */
   heat?: number;
+  /** Ion look it was last tinted for: 0 none, 1 dead, 2 surged. */
+  ion?: number;
   /** The brown over it, from the first burn on, and the step that shows (`burnStep`). */
   burn?: Sprite;
   burnt?: number;
@@ -434,10 +440,14 @@ export class RobotView {
       const heat = Math.round((part.heat ?? 0) * 16) / 16;
       const burnt = burnStep(part.burnt ?? 0);
       if (burnt !== (p.burnt ?? 0)) this.showBurn(p, part, burnt);
-      if (part.health !== p.health || heat !== p.heat) {
+      // Ion: a dead part is drawn dark violet, a surged one hot gold, while it lasts (`status`, `weapons/ion.ts`).
+      const ion = part.status?.ion !== undefined ? 1 : part.status?.surge !== undefined ? 2 : 0;
+      if (part.health !== p.health || heat !== p.heat || ion !== (p.ion ?? 0)) {
         p.health = part.health;
         p.heat = heat;
-        const tint = multiplyTint(multiplyTint(damageTint(part.health / part.def.health), heatTint(heat)), teamTint(this.robot.team));
+        p.ion = ion;
+        const base = multiplyTint(multiplyTint(damageTint(part.health / part.def.health), heatTint(heat)), teamTint(this.robot.team));
+        const tint = ion === 1 ? multiplyTint(base, ION_DEAD_TINT) : ion === 2 ? multiplyTint(base, ION_SURGE_TINT) : base;
         for (const sprite of p.sprites) sprite.tint = tint;
         if (p.burn) p.burn.tint = tint;
       }

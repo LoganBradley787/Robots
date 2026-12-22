@@ -57,6 +57,42 @@ export class Effects {
     }
   }
 
+  /**
+   * Ion burst: a violet flash and a ring that grows to the burst's radius and hangs there a moment, so the reach of
+   * the cut is seen; gold for a surge. Crackles of arcs inside it.
+   */
+  ionBurst(x: number, y: number, radius: number, surge: boolean): void {
+    const p = toScreen({ x, y });
+    const r = radius * PIXELS_PER_METER;
+    const color = surge ? 0xffc94a : 0xb26bff;
+    const core = surge ? 0xfff3c4 : 0xe9d6ff;
+    this.add(p, 0.15, (g, t) => {
+      const k = t / 0.15;
+      g.circle(0, 0, r * (0.15 + 0.25 * k)).fill({ color: core, alpha: 0.9 * (1 - k) });
+    });
+    this.add(p, 0.9, (g, t) => {
+      const k = t / 0.9;
+      const grow = Math.min(1, k / 0.25);
+      g.circle(0, 0, r * grow).fill({ color, alpha: 0.12 * (1 - k) }).stroke({ color, width: 3, alpha: 0.85 * (1 - k * k) });
+    });
+    for (let i = 0; i < 7; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const len = (0.4 + Math.random() * 0.6) * r;
+      const life = 0.2 + Math.random() * 0.25;
+      this.add(p, life, (g, t) => {
+        const k = t / life;
+        g.moveTo(0, 0);
+        const steps = 4;
+        for (let j = 1; j <= steps; j++) {
+          const d = (len * j) / steps;
+          const off = (Math.random() - 0.5) * 0.25 * r;
+          g.lineTo(Math.cos(a) * d - Math.sin(a) * off, Math.sin(a) * d + Math.cos(a) * off);
+        }
+        g.stroke({ color: core, width: 2, alpha: 0.9 * (1 - k) });
+      });
+    }
+  }
+
   /** A part broke: a small burst of dust and a few chips. */
   breakPuff(x: number, y: number): void {
     const p = toScreen({ x, y });
