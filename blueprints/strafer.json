@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "name": "strafer",
+  "kind": "piece",
+  "grid": [
+    "t  .  .   .  .  .  .  .  .",
+    "t  F  F   w  w  w  w  C  M>",
+    "t  .  T>  .  O  B  .  .  ."
+  ],
+  "legend": {
+    "t": {
+      "part": "fin",
+      "rot": 90,
+      "tags": [
+        "tail"
+      ],
+      "auto": false
+    },
+    "w": {
+      "part": "fin",
+      "rot": 90,
+      "tags": [
+        "wing"
+      ],
+      "auto": false
+    },
+    "T>": {
+      "part": "thruster",
+      "rot": 270,
+      "tags": [
+        "engine"
+      ],
+      "auto": false
+    },
+    "M>": {
+      "part": "gun",
+      "rot": 270,
+      "tags": [
+        "guns"
+      ]
+    }
+  },
+  "scripts": [
+    {
+      "id": "pilot",
+      "params": {},
+      "source": {
+        "file": "strafer.pilot.js"
+      }
+    }
+  ]
+}

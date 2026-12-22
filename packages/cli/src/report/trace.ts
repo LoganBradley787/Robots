@@ -182,6 +182,18 @@ export class Tracer {
         case 'hooked':
           push(e.robot, 'hooked', `${e.part} hooked ${e.to !== 0 ? this.letter(e.to) : 'the ground or a loose body'}, rope ${f2(e.length)} m`);
           break;
+        case 'canopyOpen':
+          push(e.robot, 'canopyOpen', `${e.part} canopy out`);
+          break;
+        case 'canopyLoose':
+          push(e.robot, 'canopyLoose', `${e.part} canopy let go`);
+          break;
+        case 'canopyTorn':
+          push(e.robot, 'canopyTorn', `${e.part} canopy panel torn by ${this.letter(e.by)}`);
+          break;
+        case 'canopyPopped':
+          push(e.robot, 'canopyPopped', `${e.part} balloon popped by ${this.letter(e.by)}`);
+          break;
         case 'unhooked':
           push(e.robot, 'unhooked', `${e.part} ${e.why === 'released' ? 'let go of its rope' : 'lost its rope'}`);
           break;
