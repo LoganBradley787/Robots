@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "name": "jam-post",
+  "kind": "enemy",
+  "grid": [
+    ". J .",
+    "F C B"
+  ],
+  "legend": { "J": { "part": "jammer", "auto": false } },
+  "scripts": [{ "id": "light", "source": { "file": "jam-post.light.js" } }]
+}
