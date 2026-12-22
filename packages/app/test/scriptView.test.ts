@@ -143,7 +143,7 @@ describe('completion', () => {
     expect(at('set("turret", "t|')?.options.map((o) => o.label)).toEqual(['turn', 'fire']);
     const read = at(`get('gun', '|`);
     expect(read?.where).toBe('channel');
-    expect(read?.options.map((o) => `${o.kind} ${o.label}`)).toEqual(['input fire', 'output sight', 'output sightSide', 'output sightId', 'output aim']);
+    expect(read?.options.map((o) => `${o.kind} ${o.label}`)).toEqual(['input fire', 'output sight', 'output sightSide', 'output sightId', 'output aim', 'output heat']);
     // A name that is not on the robot (yet): every input a part here has.
     expect(at('set("nope", "|')?.options.map((o) => o.label)).toEqual(['throttle', 'turn', 'fire', 'on']);
   });
