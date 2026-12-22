@@ -1,4 +1,4 @@
-// Dock car: a car with a dock socket on its roof. It drives, stops and opens the roof socket; when a jet docks onto it
+// Dock car: a car with a dock port on its roof. It drives, stops and opens the roof port; when a jet docks onto it
 // (CLANK) it is a flying car: it flies on the jet's propellers, up and along, then lands, lets the jet go and drives
 // on. No transform code: two blueprints and a seam.
 
@@ -44,7 +44,7 @@ function tick() {
     set('wheels', 'speed', 0.12);
     if (time - state.since > drive) {
       state.mode = 'wait';
-      log('stopped: roof socket open');
+      log('stopped: roof port open');
     }
   } else if (state.mode === 'wait') {
     set('wheels', 'speed', 0);

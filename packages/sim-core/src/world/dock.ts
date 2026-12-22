@@ -151,7 +151,8 @@ export function runDocks(host: DockHost, dt: number): Snap[] {
     for (const part of dockParts(robot)) {
       const latch = controlled ? host.input(robot, part, 'latch') : 0;
       const mate = partner(robot, part);
-      if (!part.dock && !mate && latch <= 0.5) continue;
+      // A port on a wreck that never docked has nothing to report; any other port senses, pulls or holds.
+      if (!part.dock && !mate && !controlled) continue;
       const st = (part.dock ??= { docked: 0, pulling: 0, grant: 1, open: 0, range: 0, bearing: 0, facing: 0, rest: 0 });
       // Just came undocked (released, or the other side shot off): pulls nothing for a while, so the two get clear.
       if (st.docked === 1 && !mate) st.rest = cfg(part, 'rest', 2);

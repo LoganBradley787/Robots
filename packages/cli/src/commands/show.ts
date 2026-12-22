@@ -1,7 +1,7 @@
 import { dockAll, autoBindings, buildSeconds, createCost, defaultRegistry, footprintOf, jobSeconds, worth, keysScriptsRead, recipeStats, staticStats, formatIssues, rootPartId, toGrid, validateBlueprint, type Binding, type GridForm, type ScriptSpec } from '@robots/sim-core';
 
 /**
- * Combine: the blueprint with its `docked` guests placed at their sockets, as it spawns, shown as `show` shows any
+ * Combine: the blueprint with its `docked` guests placed at their ports, as it spawns, shown as `show` shows any
  * blueprint (the grid is made from the parts). Guests' parts carry their socket's scope in their tags.
  */
 export function showDocked(blueprint: unknown): { ok: boolean; text: string } {
@@ -13,7 +13,7 @@ export function showDocked(blueprint: unknown): { ok: boolean; text: string } {
   if (!d.ok) return { ok: false, text: d.error };
   const bp = d.blueprint;
   const own = new Set(v.blueprint.parts.map((p) => p.id));
-  const letter: Record<string, string> = { core: 'C', frame: 'F', battery: 'B', propeller: 'P', gyro: 'G', radar: 'O', docksocket: 'S', heavydocksocket: 'S', dockplug: 'K', gun: 'M', laser: 'L', thruster: 'T', armorplate: 'A', warhead: 'X' };
+  const letter: Record<string, string> = { core: 'C', frame: 'F', battery: 'B', propeller: 'P', gyro: 'G', radar: 'O', dockport: 'D', gun: 'M', laser: 'L', thruster: 'T', armorplate: 'A', warhead: 'X' };
   const cells = new Map<string, string>();
   let minX = Infinity;
   let maxX = -Infinity;
@@ -45,7 +45,7 @@ export function showDocked(blueprint: unknown): { ok: boolean; text: string } {
   const mass = bp.parts.reduce((m, p) => m + registry.get(p.part).mass, 0);
   const lines = [
     `${bp.name} with its guests docked: ${bp.parts.length} parts, ${mass.toFixed(1)} kg, ${d.guests.length + 1} cores (1 awake)`,
-    'grid (UPPER: the host, lower: docked guests; C core, F frame, B battery, P propeller, G gyro, O radar, S dock socket, K dock plug, M gun):',
+    'grid (UPPER: the host, lower: docked guests; C core, F frame, B battery, P propeller, G gyro, O radar, D dock port, M gun):',
     ...rows,
     'docked guests (each core asleep until its seam comes apart):',
     ...d.guests.map((g) => `  ${g.scope}: ${g.name}, core ${g.core ?? 'none'}; the host drives its parts as ${g.scope}.<tag>`),

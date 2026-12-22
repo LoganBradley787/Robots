@@ -18,9 +18,9 @@
       ]
     },
     "k": {
-      "part": "dockplug",
+      "part": "dockport",
       "tags": [
-        "plug"
+        "port"
       ],
       "auto": false
     },

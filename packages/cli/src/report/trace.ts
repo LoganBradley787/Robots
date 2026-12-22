@@ -167,7 +167,7 @@ export class Tracer {
           const robot = w.robots.find((r) => r.id === e.robot);
           const waiting = robot?.parts.get(robot.primaryCoreId ?? '')?.inbox?.length ?? 0;
           const inbox = waiting > 0 ? `; ${waiting} message${waiting === 1 ? '' : 's'} waiting in its inbox` : '';
-          push(e.robot, 'woke', `woke: ${robot ? coreLabel(robot) : 'its core'} runs its own controls; keys ${keys.join(', ') || 'none'}; scripts ${scripts.join(', ') || 'none'}${inbox}`);
+          push(e.robot, 'woke', `${e.undocked ? `undocked as ${robot?.name ?? 'itself'}, ` : ''}woke: ${robot ? coreLabel(robot) : 'its core'} runs its own controls; keys ${keys.join(', ') || 'none'}; scripts ${scripts.join(', ') || 'none'}${inbox}`);
           break;
         }
         case 'armed':

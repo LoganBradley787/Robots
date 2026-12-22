@@ -9,7 +9,7 @@
   ],
   "legend": {
     "W": { "part": "wheel", "tags": ["wheels"], "auto": false },
-    "s": { "part": "docksocket", "tags": ["roof"], "auto": false }
+    "s": { "part": "dockport", "tags": ["roof"], "auto": false }
   },
   "autoControls": false,
   "bindings": [{ "key": "h", "mode": "script", "script": "drive" }],

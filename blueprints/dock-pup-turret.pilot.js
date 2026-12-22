@@ -1,15 +1,16 @@
 // Dock pup with a turret: the same pilot as dock-pup; its gun hangs on a rotator under it (a guest with a joint).
-// Dock pup: a small drone with a plug on its back. When it wakes (deployed, or let go by a mother) it first flies off
-// on its own for a few seconds, then, whenever its plug sees an open socket, it flies up under it and latches. The
-// socket's magnets pull it the last few meters and it docks with a CLANK (its core sleeps until it is let go again).
+// Dock pup: a small drone with a port on its back. When it wakes (deployed, or let go by a mother) it first flies off
+// on its own for a few seconds, then, whenever its port sees an open port, it flies up under it and latches. The
+// port's magnets pull it the last few meters and it docks with a CLANK (its core sleeps until it is let go again).
 
-const roam = param('roam', 4, { min: 0, max: 60 }); // s it flies on its own after waking before it looks for a socket
+const roam = param('roam', 4, { min: 0, max: 60 }); // s it flies on its own after waking before it looks for a port
 const lean = param('lean', 0.35, { min: 0, max: 1 }); // radians of lean when it flies sideways
 
 function setup() {
   state.woke = time;
   state.base = 0.5;
-  state.away = { x: self.pos.x - 6, y: Math.max(self.pos.y + 2, 6) };
+  // Away from the port it left: out to the side and down, clear of whoever let it go.
+  state.away = { x: self.pos.x - 9, y: Math.max(self.pos.y - 3, 5) };
 }
 
 function fly(tx, ty, fast) {
@@ -23,22 +24,22 @@ function fly(tx, ty, fast) {
 }
 
 function tick() {
-  const open = get('plug', 'open') > 0.5;
-  const range = get('plug', 'range');
-  const bearing = get('plug', 'bearing');
+  const open = get('port', 'open') > 0.5;
+  const range = get('port', 'range');
+  const bearing = get('port', 'bearing');
   if (time - state.woke < roam || !open) {
     // On its own: a lazy figure around where it woke.
     const t = time - state.woke;
     fly(state.away.x + 3 * Math.sin(t * 0.7), state.away.y + 1.5 * Math.sin(t * 1.3), 0.1);
-    set('plug', 'latch', 0);
+    set('port', 'latch', 0);
     set('gun', 'fire', 0);
     return;
   }
-  // The socket's clamp face, from the plug's own face; the plug sits a meter above the core.
+  // The port's clamp face, from the port's own face; the port sits a meter above the core.
   const sx = self.pos.x + range * Math.cos(bearing);
   const sy = self.pos.y + 1.5 + range * Math.sin(bearing);
   // Come up from under it: aim 2 m below until roughly underneath.
   const under = Math.abs(sx - self.pos.x) > 1.2 && range > 3;
   fly(sx, sy - (under ? 3.5 : 1.2), 0.12);
-  set('plug', 'latch', range < 7 ? 1 : 0);
+  set('port', 'latch', range < 7 ? 1 : 0);
 }

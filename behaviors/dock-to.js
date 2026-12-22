@@ -1,20 +1,20 @@
 // @behavior Dock to
-// @about Flies a small drone home to an open dock socket by its dock plug and docks, CLANK. K turns docking on and off; with it off it just hovers. W and S move the height, A and D the hover point.
+// @about Flies a small drone home to an open dock port by its dock port and docks, CLANK. K turns docking on and off; with it off it just hovers. W and S move the height, A and D the hover point.
 // @version 1
 // @slot lift throttle "what lifts" required many owns guess up
 // @slot level spin "what levels" optional many owns
-// @slot plug latch "the dock plug" required one owns guess has:bearing
-// @note It reads the plug's range and bearing to the nearest open socket and the way the plug faces, and comes in along that face from 3 m out, then straight in. The socket's magnets do the last meters.
+// @slot port latch "the dock port" required one owns guess has:bearing
+// @note It reads the port's range and bearing to the nearest open port and the way the port faces, and comes in along that face from 3 m out, then straight in. The port's magnets do the last meters.
 // @note Docked, this robot's core sleeps and the robot it docked into flies it. Let go (released, or the seam shot), the script starts again from setup.
 // @note It levels by running the lifters on one side harder, with "what levels" helping.
 //
-// The plug's `range` and `bearing` say where the nearest latching socket of its key is (a sensor: a jammer or smoke
-// blinds it). The plug's face points along `angle + (rot + spec.acts)`, so the core must end where the plug's face
-// sits on the socket: the socket point less the plug's offset from the core.
+// The port's `range` and `bearing` say where the nearest open port of another robot is (a sensor: a jammer or smoke
+// blinds it). The port's face points along `angle + (rot + spec.acts)`, so the core must end where the port's face
+// sits on the port: the port point less the port's offset from the core.
 
 const climb = param('climb', 3, { min: 0.5, max: 10 }); // m/s the hover height moves while W or S is held
 const lean = param('lean', 0.35, { min: 0, max: 1 }); // radians it leans at most to fly sideways
-const latchAt = param('latchAt', 7, { min: 1, max: 50 }); // m from the socket it latches its plug
+const latchAt = param('latchAt', 7, { min: 1, max: 50 }); // m from the port it latches its port
 
 function setup() {
   state.want = true;
@@ -51,24 +51,24 @@ function tick() {
   if (keys.down('s')) state.hold.y -= climb * dt;
   if (keys.down('a')) state.hold.x -= 4 * dt;
   if (keys.down('d')) state.hold.x += 4 * dt;
-  const plug = parts.find((p) => p.tags.includes('plug'));
-  const open = plug !== undefined && get('plug', 'open') > 0.5;
-  if (!state.want || !open || !plug) {
+  const port = parts.find((p) => p.tags.includes('port'));
+  const open = port !== undefined && get('port', 'open') > 0.5;
+  if (!state.want || !open || !port) {
     fly(state.hold.x, state.hold.y, 0.1);
-    set('plug', 'latch', 0);
+    set('port', 'latch', 0);
     return;
   }
-  const face = plug.angle + ((plug.rot + plug.spec.acts) * Math.PI) / 180;
+  const face = port.angle + ((port.rot + port.spec.acts) * Math.PI) / 180;
   const fx = Math.cos(face);
   const fy = Math.sin(face);
-  const range = get('plug', 'range');
-  const bearing = get('plug', 'bearing');
-  const m = plug.mid;
+  const range = get('port', 'range');
+  const bearing = get('port', 'bearing');
+  const m = port.mid;
   const sx = m.x + 0.5 * fx + range * Math.cos(bearing);
   const sy = m.y + 0.5 * fy + range * Math.sin(bearing);
   const back = range > 3.5 ? 3 : 0.3;
   fly(sx - (m.x + 0.5 * fx - self.pos.x) - back * fx, sy - (m.y + 0.5 * fy - self.pos.y) - back * fy, 0.14);
-  set('plug', 'latch', range < latchAt ? 1 : 0);
-  // Remember where it was, so it hovers there if the socket closes.
+  set('port', 'latch', range < latchAt ? 1 : 0);
+  // Remember where it was, so it hovers there if the port closes.
   state.hold = { x: self.pos.x, y: self.pos.y };
 }

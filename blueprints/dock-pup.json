@@ -9,7 +9,7 @@
   ],
   "legend": {
     "p": { "part": "propeller", "auto": false, "tags": ["lift"] },
-    "k": { "part": "dockplug", "tags": ["plug"], "auto": false }
+    "k": { "part": "dockport", "tags": ["port"], "auto": false }
   },
   "autoControls": false,
   "bindings": [

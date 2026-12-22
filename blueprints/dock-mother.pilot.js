@@ -1,10 +1,10 @@
-// Dock mother: hovers with its dock socket open (latched) until a pup plugs in, CLANK. Then it carries the pup up and
-// over for a while, lets it go (release), waits, and opens the socket again, so the pup comes back. A loop forever.
-// Keys: L toggles the socket open or shut by hand, R releases now.
+// Dock mother: hovers with its dock port open (latched) until a pup docks, CLANK. Then it carries the pup up and
+// over for a while, lets it go (release), waits, and opens the port again, so the pup comes back. A loop forever.
+// Keys: L toggles the port open or shut by hand, R releases now.
 
 const height = param('height', 10, { min: 3, max: 40 }); // m it waits at
 const carry = param('carry', 8, { min: 2, max: 60 }); // s it carries the pup before letting go
-const apart = param('apart', 6, { min: 1, max: 60 }); // s it waits with the socket shut after a release
+const apart = param('apart', 6, { min: 1, max: 60 }); // s it waits with the port shut after a release
 const lean = param('lean', 0.25, { min: 0, max: 1 }); // radians of lean when it flies sideways
 
 function setup() {
@@ -63,7 +63,7 @@ function tick() {
     if (time - state.since > apart) {
       state.mode = 'wait';
       state.since = time;
-      log('socket open again');
+      log('port open again');
     }
   }
   if (!docked && state.mode === 'carry') state.mode = 'apart';

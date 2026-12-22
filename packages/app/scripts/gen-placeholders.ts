@@ -493,46 +493,23 @@ function drawDecoupler(): Canvas {
   return cv;
 }
 
-/** Combine: a dock socket: a steel block with a clamp mouth on its N edge, blue magnet coils either side. `cells` wide (the heavy socket is 2). */
-function drawDockSocket(cells = 1): Canvas {
-  const W = CELL * cells;
-  const sx = (x: number): number => x * cells;
-  const cv = new Canvas(W, CELL);
-  plate(cv, 0, 0, W, CELL, hex('#5d6470'), hex('#2f343c'), 3);
-  // The clamp mouth: a notch in the N edge, dark inside, a bright lip.
-  cv.fill(rect(sx(20), 3, sx(44), 24), OUTLINE);
-  cv.fill(rect(sx(20) + 3, 3, sx(44) - 3, 21), hex('#14171c'));
-  cv.fill(rect(sx(20), 24, sx(44), 26), hex('#9aa3b0'));
-  // Magnet coils.
-  for (const x0 of [6, W - 18] as const) {
-    cv.fill(rect(x0, 6, x0 + 12, 30), hex('#1b3f6e'));
-    for (let y = 8; y < 30; y += 4) cv.fill(rect(x0 + 1, y, x0 + 11, y + 2), hex('#4fa8ff'));
-    cv.fill(rect(x0, 6, x0 + 12, 8), WHITE, 0.25);
-  }
-  // Hazard band along the bottom and bolts.
-  hazard(cv, rect(3, 46, W - 3, 58));
-  for (const [x, y] of [[10, 38], [W - 10, 38]] as const) rivet(cv, x, y, 2.4);
-  cv.fill(circle(W / 2, 36, 4), hex('#4fa8ff'));
-  cv.fill(circle(W / 2 - 1, 35, 1.6), WHITE, 0.7);
-  return cv;
-}
-
-/** Combine: a dock plug: a peg sticking out of its N edge with a blue magnet tip, on a small steel foot. `cells` wide (the heavy plug is 2). */
-function drawDockPlug(cells = 1): Canvas {
-  const W = CELL * cells;
-  const sx = (x: number): number => x * cells;
-  const cv = new Canvas(W, CELL);
-  plate(cv, 4, 30, W - 4, 61, hex('#6b7380'), hex('#383d46'), 3);
-  // The peg.
-  cv.fill(rect(sx(22), 8, sx(42), 32), OUTLINE);
-  cv.fill(rect(sx(22) + 2, 10, sx(42) - 2, 32), hex('#a2a8b1'));
-  bevel(cv, sx(22) + 2, 10, sx(42) - 2, 32, 1.5, 0.3, 0.3);
-  // Magnet tip.
-  cv.fill(rect(sx(22), 2, sx(42), 10), hex('#1b3f6e'));
-  cv.fill(rect(sx(22) + 2, 3, sx(42) - 2, 8), hex('#4fa8ff'));
-  cv.fill(rect(sx(22) + 2, 3, sx(42) - 2, 4.5), WHITE, 0.5);
-  for (const [x, y] of [[12, 46], [W - 12, 46]] as const) rivet(cv, x, y, 2.2);
-  hazard(cv, rect(sx(20), 40, sx(44), 52));
+/**
+ * Combine: a dock port, the one universal port. A steel block with a flat magnetic face on its N edge (the clamp face:
+ * blue, with a bright lip), the same on every port, so any two fit face to face. Alignment marks point at the face.
+ */
+function drawDockPort(): Canvas {
+  const cv = new Canvas(CELL, CELL);
+  plate(cv, 0, 0, CELL, CELL, hex('#5d6470'), hex('#2f343c'), 3);
+  // The flat magnetic face along the N edge, full width.
+  cv.fill(rect(3, 2, CELL - 3, 18), OUTLINE);
+  cv.fill(rect(5, 4, CELL - 5, 16), hex('#1b3f6e'));
+  for (let x = 8; x < CELL - 8; x += 6) cv.fill(rect(x, 6, x + 3, 14), hex('#4fa8ff'));
+  cv.fill(rect(5, 4, CELL - 5, 6), WHITE, 0.45);
+  // Alignment chevron pointing at the face, and a hazard band under it.
+  cv.fill(rect(CELL / 2 - 3, 24, CELL / 2 + 3, 40), hex('#9aa3b0'));
+  cv.fill(circle(CELL / 2, 24, 5), hex('#9aa3b0'));
+  hazard(cv, rect(3, 46, CELL - 3, 58));
+  for (const [x, y] of [[10, 32], [CELL - 10, 32]] as const) rivet(cv, x, y, 2.4);
   return cv;
 }
 
@@ -1320,10 +1297,7 @@ function main(): void {
     { name: 'part.thruster', canvas: drawThruster() },
     { name: 'part.propeller', canvas: drawPropeller(1) },
     { name: 'part.decoupler', canvas: drawDecoupler() },
-    { name: 'part.docksocket', canvas: drawDockSocket() },
-    { name: 'part.dockplug', canvas: drawDockPlug() },
-    { name: 'part.heavydocksocket', canvas: drawDockSocket(2) },
-    { name: 'part.heavydockplug', canvas: drawDockPlug(2) },
+    { name: 'part.dockport', canvas: drawDockPort() },
     { name: 'part.warhead', canvas: drawWarhead() },
     { name: 'part.warhead.armed', canvas: drawWarhead(undefined, undefined, undefined, true) },
     { name: 'part.gyro', canvas: drawGyro() },

@@ -39,6 +39,8 @@ export function eventNotice(ev: WorldEvent, who: Robot | undefined, following: n
       // Combine: only your own robots' docks.
       return who.team === 0 && name ? `CLANK: ${ev.name} docked into ${name} (asleep as ${ev.scope} until it comes apart)` : undefined;
     case 'coreWoke':
+      // Combine: a robot that left a dock is not a piece blown off; told for your own, by its own name.
+      if (ev.undocked) return who.team === 0 ? `${who.name} undocked` : undefined;
       // Only your own: an enemy's missiles wake too, and you cannot take them over.
       return who.team === 0 ? `A core woke up in a piece that broke off ${who.name}: click it to control it` : undefined;
     default:

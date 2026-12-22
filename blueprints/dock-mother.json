@@ -9,7 +9,7 @@
   ],
   "legend": {
     "p": { "part": "propeller", "auto": false, "tags": ["lift"] },
-    "s": { "part": "docksocket", "rot": 180, "tags": ["pup"], "auto": false }
+    "s": { "part": "dockport", "rot": 180, "tags": ["pup"], "auto": false }
   },
   "autoControls": false,
   "bindings": [

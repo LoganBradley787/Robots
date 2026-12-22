@@ -1,17 +1,17 @@
-// Dock jet: a flyer with a dock plug under it. Woken (deployed, or let go by a car) it flies away from its plug side
-// for a few seconds, then whenever its plug sees an open socket it comes in along its plug face and docks (the
-// socket's magnets do the last meters). Docked, its core sleeps and the car flies it.
+// Dock jet: a flyer with a dock port under it. Woken (deployed, or let go by a car) it flies away from its port side
+// for a few seconds, then whenever its port sees an open port it comes in along its port face and docks (the
+// port's magnets do the last meters). Docked, its core sleeps and the car flies it.
 
 const roam = param('roam', 6, { min: 0, max: 60 }); // s it fights on its own after waking before it looks for home
 const lean = param('lean', 0.35, { min: 0, max: 1 }); // radians of lean when it flies sideways
-const out = param('out', 7, { min: 0, max: 40 }); // m it flies away from its plug's side when it wakes
+const out = param('out', 7, { min: 0, max: 40 }); // m it flies away from its port's side when it wakes
 
 function setup() {
   state.woke = time;
   state.base = 0.5;
-  // Away from whatever it was docked to: out the other way from its plug, 7 m, and a little up.
-  const plug = parts.find((p) => p.type === 'dockplug');
-  const face = plug ? plug.angle + ((plug.rot + plug.spec.acts) * Math.PI) / 180 : Math.PI / 2;
+  // Away from whatever it was docked to: out the other way from its port, 7 m, and a little up.
+  const port = parts.find((p) => p.type === 'dockport');
+  const face = port ? port.angle + ((port.rot + port.spec.acts) * Math.PI) / 180 : Math.PI / 2;
   state.hold = { x: self.pos.x - out * Math.cos(face), y: Math.max(self.pos.y - out * Math.sin(face) + 1, 5) };
 }
 
@@ -49,30 +49,30 @@ function guns() {
 
 function tick() {
   guns();
-  const open = get('plug', 'open') > 0.5;
+  const open = get('port', 'open') > 0.5;
   const t = time - state.woke;
   if (t < roam || !open) {
     // Steady, then drift in a slow figure where it woke.
     fly(state.hold.x + 2 * Math.sin(t * 0.6), state.hold.y + 1 * Math.sin(t * 1.1), 0.1);
-    set('plug', 'latch', 0);
+    set('port', 'latch', 0);
     return;
   }
-  // Home: the socket's clamp is `range` along `bearing` from the plug's face. Come in along the way the plug faces,
+  // Home: the port's clamp is `range` along `bearing` from the port's face. Come in along the way the port faces,
   // from 3 m out, then straight in.
-  const plug = parts.find((p) => p.type === 'dockplug');
-  if (!plug) return;
-  const face = plug.angle + ((plug.rot + plug.spec.acts) * Math.PI) / 180;
+  const port = parts.find((p) => p.type === 'dockport');
+  if (!port) return;
+  const face = port.angle + ((port.rot + port.spec.acts) * Math.PI) / 180;
   const fx = Math.cos(face);
   const fy = Math.sin(face);
-  const range = get('plug', 'range');
-  const bearing = get('plug', 'bearing');
-  const m = plug.mid;
+  const range = get('port', 'range');
+  const bearing = get('port', 'bearing');
+  const m = port.mid;
   const sx = m.x + 0.5 * fx + range * Math.cos(bearing);
   const sy = m.y + 0.5 * fy + range * Math.sin(bearing);
-  // Where the core must be for the plug's face to sit on the socket, backed off along the face while far.
+  // Where the core must be for the port's face to sit on the port, backed off along the face while far.
   const back = range > 3.5 ? 3 : 0.3;
   const cx = sx - (m.x + 0.5 * fx - self.pos.x) - back * fx;
   const cy = sy - (m.y + 0.5 * fy - self.pos.y) - back * fy;
   fly(cx, cy, 0.14);
-  set('plug', 'latch', range < 7 ? 1 : 0);
+  set('port', 'latch', range < 7 ? 1 : 0);
 }

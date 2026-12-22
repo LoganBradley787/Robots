@@ -56,6 +56,8 @@ interface PartView {
   health: number;
   /** The heat it was last tinted for, in steps. Undefined until it first is. */
   heat?: number;
+  /** The team it was last tinted for: a part that moves to a robot of another team (a dock, an undock) tints again. */
+  team?: number;
   /** The brown over it, from the first burn on, and the step that shows (`burnStep`). */
   burn?: Sprite;
   burnt?: number;
@@ -434,9 +436,10 @@ export class RobotView {
       const heat = Math.round((part.heat ?? 0) * 16) / 16;
       const burnt = burnStep(part.burnt ?? 0);
       if (burnt !== (p.burnt ?? 0)) this.showBurn(p, part, burnt);
-      if (part.health !== p.health || heat !== p.heat) {
+      if (part.health !== p.health || heat !== p.heat || this.robot.team !== p.team) {
         p.health = part.health;
         p.heat = heat;
+        p.team = this.robot.team;
         const tint = multiplyTint(multiplyTint(damageTint(part.health / part.def.health), heatTint(heat)), teamTint(this.robot.team));
         for (const sprite of p.sprites) sprite.tint = tint;
         if (p.burn) p.burn.tint = tint;
