@@ -20,7 +20,7 @@ describe('parts', () => {
   });
 
   it('has a row per part in builder order, with its key and legend tokens', () => {
-    expect(rows.map((r) => r.key)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']);
+    expect(rows.map((r) => r.key)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']);
     const thruster = rows.find((r) => r.id === 'thruster');
     expect(thruster).toMatchObject({ key: '5', legend: ['T^', 'T<', 'Tv', 'T>'], mass: 1, health: 25, faces: ['N', 'E', 'W'], power: 20 });
     expect(thruster?.details.join('\n')).toContain('maxForce 160 N');
@@ -87,8 +87,10 @@ describe('parts', () => {
     expect(text('solar')).toMatch(/solar: adds 6 J\/s \(times the cosine of the angle between its N face and straight up.*\) to its chunk's energy pool while its N face points up/);
     expect(text('swivelthruster')).toMatch(/tilts its push up to 15 degrees counterclockwise \(positive\) or clockwise \(negative\) from its N face/);
     expect(text('swivelthruster')).toContain('swivel 15 deg');
-    expect(text('fin')).toMatch(/plate along its N axis/);
+    expect(text('fin')).toMatch(/symmetric airfoil lying along its N axis/);
     expect(text('fin')).toMatch(/up to 20 degrees/);
+    expect(text('parachute')).toMatch(/parachute: a canopy of 5 points 5 m across on 7 m of line, packed/);
+    expect(text('balloon')).toMatch(/balloon: a round bag .*\(61 N of lift at the ground/);
     expect(text('charge')).toMatch(/goes off .* when any part of a robot of another team comes within 1.5 m/);
     expect(text('charge')).toMatch(/destroyed any other way .* it breaks as a dud/);
     expect(text('radio')).toMatch(/shares what its robot's own sensors see with every robot of its team that has a working radio within 1500 m/);
