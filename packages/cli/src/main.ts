@@ -60,7 +60,7 @@ commands
                      writes blueprints/<name>.json and its scripts as files; --save <path>.json writes them
                      there instead (a drafts folder). --force replaces an existing file. A result that does not
                      validate is not saved (exit 1)
-  bench [scene] [--n <count>] [--seconds <n>] [--json]
+  bench [scene] [--n <count>] [--seconds <n>] [--engine quickjs|v8 [--guard]] [--json]
                      time ticks on this machine (M9): hover (missile-drone-10prop hovering, 1 to 100 of
                      them, the default), big (one flying-silo), battle (enemy drones, team 1 against team 2,
                      --n per side), debris (500 loose parts, no scripts). Prints ms per tick split into
@@ -334,7 +334,7 @@ async function hashesCommand(positional: string[], flags: Map<string, string>): 
   } else replay = parseReplay(readJson(resolveReplay(arg)));
   const engine = engineFlag(flags);
   if (engine === null) return 2;
-  const v8 = engine === 'v8' ? await createV8Host() : undefined;
+  const v8 = engine === 'v8' ? await createV8Host({ guard: flags.has('guard') }) : undefined;
   const here: TickHashes = await tickHashes(replay, v8, v8 ? 'V8 scripts' : undefined);
   console.log(formatTickHashes(here));
   if (v8?.unsure !== undefined) console.log(`V8 is unsure of this run: ${v8.unsure}`);
@@ -360,7 +360,9 @@ async function benchCommand(positional: string[], flags: Map<string, string>): P
     console.error(`--n must be a whole number of at least 1, got ${n}`);
     return 2;
   }
-  const rows = await bench({ scene: scene as BenchScene, ...(n !== undefined ? { n } : {}), ...(flags.has('seconds') ? { seconds: numberFlag(flags, 'seconds', 5) } : {}) });
+  const engine = engineFlag(flags, 'quickjs');
+  if (engine === null) return 2;
+  const rows = await bench({ scene: scene as BenchScene, ...(n !== undefined ? { n } : {}), ...(flags.has('seconds') ? { seconds: numberFlag(flags, 'seconds', 5) } : {}), ...(engine === 'v8' ? { host: () => createV8Host({ guard: flags.has('guard') }) } : {}) });
   console.log(flags.has('json') ? rows.map((r) => JSON.stringify(r)).join('\n') : formatBench(rows));
   return 0;
 }
@@ -410,7 +412,7 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
     };
     let r: DuelReport | undefined;
     if (engine === 'v8') {
-      const v8 = await createV8Host();
+      const v8 = await createV8Host({ guard: flags.has('guard') });
       try {
         r = await duel(a, b, { ...opts, stop: (w) => (look(w), v8.unsure), world: { scripts: v8 } });
       } catch (e) {
