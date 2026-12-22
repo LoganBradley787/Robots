@@ -203,3 +203,70 @@ describe('heat with the other features', () => {
     w.dispose();
   });
 });
+
+describe('air with the other features', () => {
+  /** A box with a parachute on top, O opens it. */
+  const DROP = {
+    format: 1,
+    name: 'drop',
+    grid: ['.  Pc^ .', 'F  C   F'],
+    legend: { 'Pc^': { part: 'parachute', tags: ['chute'] } },
+    bindings: [{ key: 'o', mode: 'hold', target: 'chute', channel: 'open', value: 1 }],
+  };
+
+  it('on a terrain grid a canopy lands on the dirt and falls into a hole dug in it', async () => {
+    const w = await World.create({ seed: 1 }, withTerrain(flat, 'flat:w400:d20'));
+    const g = w.terra!.grid;
+    w.editTerrain(0.5, -4, 4, ' ');
+    w.step();
+    const r = w.spawnBlueprint(DROP, { x: 0.5, y: 40 });
+    w.step(press(r.id, 'o'));
+    run(w, 2400);
+    const views = w.liveCanopies();
+    expect(views.length).toBe(1);
+    const nodes = views[0]!.nodes;
+    // Down in the hole (its floor is about 8 m down), and never inside a dirt cell.
+    expect(Math.min(...nodes.map((p) => p.y))).toBeLessThan(-2);
+    for (const p of nodes) expect(g.solidAt(p.x, p.y)).toBe(false);
+    w.dispose();
+  });
+
+  it('a packed parachute on a docked guest is still packed when it wakes, and opens', async () => {
+    const w = await World.create({ seed: 1 }, flat);
+    const HOST = {
+      format: 1,
+      name: 'host',
+      grid: ['F s F', 'F C F', 'A A A'],
+      legend: { s: { part: 'dockport', tags: ['sock'] } },
+      bindings: [
+        { key: 'l', mode: 'toggle', target: 'sock', channel: 'latch', value: 1 },
+        { key: 'r', mode: 'hold', target: 'sock', channel: 'release', value: 1 },
+      ],
+    };
+    const GUEST = {
+      format: 1,
+      name: 'guest',
+      grid: ['Pc^ .', 'F   C', '.   k'],
+      legend: { k: { part: 'dockport', rot: 180, tags: ['plug'] }, 'Pc^': { part: 'parachute', tags: ['chute'] } },
+      bindings: [
+        { key: 'l', mode: 'toggle', target: 'plug', channel: 'latch', value: 1 },
+        { key: 'o', mode: 'hold', target: 'chute', channel: 'open', value: 1 },
+      ],
+    };
+    const h = w.spawnBlueprint(HOST, { x: -100, y: 0.5 });
+    const g = w.spawnBlueprint(GUEST, { x: -100, y: 5.5 });
+    w.step([...press(h.id, 'l'), ...press(g.id, 'l')]);
+    for (let i = 0; i < 300 && !w.events.some((e) => e.kind === 'docked'); i++) w.step();
+    expect(w.events.some((e) => e.kind === 'docked')).toBe(true);
+    run(w, 30);
+    expect(w.liveCanopies().length).toBe(0);
+    w.step(press(h.id, 'r'));
+    w.step();
+    const woke = w.events.find((e) => e.kind === 'coreWoke') as { robot: number } | undefined;
+    expect(w.robotById(woke?.robot ?? -1)?.name).toBe('guest');
+    w.step(press(woke!.robot, 'o'));
+    run(w, 5);
+    expect(w.liveCanopies().length).toBe(1);
+    w.dispose();
+  });
+});
