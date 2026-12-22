@@ -74,6 +74,7 @@ describe('heat (world rule)', () => {
     expect(w.heat).toBe(false);
     expect(laserOf(r).temp).toBeUndefined();
     expect(laserOf(r).beam).toBe(1);
+    expect(w.partOutput(r.id, laserOf(r).id, 'heat')).toBe(0);
     w.dispose();
   });
 
@@ -83,6 +84,8 @@ describe('heat (world rule)', () => {
     expect(laser.temp).toBeGreaterThan(0.35);
     expect(laser.temp).toBeLessThan(HEAT_KNEE);
     expect(laser.beam).toBe(1);
+    // Scripts read it as the laser's `heat` output.
+    expect(w.partOutput(r.id, laser.id, 'heat')).toBe(laser.temp);
     for (let i = 0; i < 60 * 10; i++) w.step();
     expect(laser.temp).toBeGreaterThan(0.85);
     expect(laser.beam).toBeGreaterThan(0.15);

@@ -4923,6 +4923,7 @@ function referenceOutput(robot: Robot, part: PartInstance, partId: string, name:
     if (name === 'sightSide') return part.sight?.side ?? 0;
     if (name === 'sightId') return part.sight?.id ?? 0;
     if (name === 'aim') return part.sight?.aim ?? 0;
+    if (name === 'heat' && part.def.heat !== undefined) return part.temp ?? 0;
   }
   // Batch: the reference has no ropes; a grapple with none reads 0 and 0.
   if (part.def.grapple !== undefined && (name === 'hooked' || name === 'length')) return 0;
@@ -4964,6 +4965,8 @@ function gunOutput(part: PartInstance, name: string): number | undefined {
   if (name === 'sightSide') return part.sight?.side ?? SIGHT.nothing;
   if (name === 'sightId') return part.sight?.id ?? 0;
   if (name === 'aim') return part.sight?.aim ?? 0;
+  // Heat (world rule): how hot it is, 0 to 1 (it slows past 0.5); 0 while the rule is off.
+  if (name === 'heat' && part.def.heat !== undefined) return part.temp ?? 0;
   return undefined;
 }
 

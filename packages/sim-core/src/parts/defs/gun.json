@@ -13,7 +13,8 @@
     { "name": "sight", "min": 0, "max": 100, "default": 100 },
     { "name": "sightSide", "min": 0, "max": 5, "default": 0 },
     { "name": "sightId", "min": 0, "max": 1000000000, "default": 0 },
-    { "name": "aim", "min": -3.141592653589793, "max": 3.141592653589793, "default": 0 }
+    { "name": "aim", "min": -3.141592653589793, "max": 3.141592653589793, "default": 0 },
+    { "name": "heat", "min": 0, "max": 1, "default": 0 }
   ],
   "busy": ["fire"],
   "powerDraw": 0,
