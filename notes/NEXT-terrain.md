@@ -49,13 +49,13 @@ Branch `next/terrain`, from `main` at 88405283. Started from `build/terrain` and
 
 ## What is weak or broken
 
-- **The leech dies to anything that shoots.** It is a 27 kg drone with no armor: the truck, the gun drone and the laser tower kill it in 1 to 8 s. It shows the mechanic; it is not a fighter. It has only been tried on a target that sits still (the armored car); a target that drives off will shake it off, and it climbs and tries again.
+- **The leech dies to anything that shoots.** It is a 27 kg drone with no armor: the truck, the gun drone and the laser tower kill it in 1 to 8 s. It shows the mechanic; it is not a fighter. Against a moving target it has only met the tumbler (which spins end over end on thrusters, no guns): it took 20 of 39 parts in 60 s, got shaken off once at 23.7 s, came back at 51.7 s, but did not kill it.
 - **Mole under x 60 is unreliable:** 4 of 6 (x 30, 40, 45, 50 win; 35 and 55 lose). Close up it is still diving when it arrives, and its tunnel breaks into the burrow's foxhole from the side, so the burrow sees down it and lasers it. Deeper tunnels (12, 16 m) and a deeper aim under the target (5, 6 m) were worse.
 - **A drill grinds a big part as fast as a small one** (see design choices).
 - **Grapple hooks in the dirt let go when their chunk is remeshed** (any cell in that 32 by 32 chunk dug). The prototype rebound them; I dropped that, since the grapple is being replaced by the rope.
 - **Not checked:** a terrain hash across hopper machines; a long titan tournament on dirt; how titan pilots cope (they assume flat ground at y 0, which this is, so it should be fine); the Save ground button (kept from the prototype, not tried).
 - **One headless run hung once** while I drove the brush over the DevTools protocol, the first time after loading the builder page. I could not make it happen again in three tries (Dig, Fill, Dig then Fill). Worth a look if you see the page freeze when painting.
-- The parts sprite sheet comes from the prototype as it was, so it still has frames for the removed parts (rangefinder, mason, sand bomb). Harmless.
+- The parts sprite sheet comes from the prototype as it was: every frame main has, unmoved, plus drill, dirt bomb and the removed parts' frames (rangefinder, mason, sand bomb). The prototype edited the sheet by hand, so `packages/app/scripts/gen-placeholders.ts` has no drill or dirt bomb: regenerating the sheet drops them.
 - No design doc changed (`docs/design/`): the drill, dirt bomb and terrain are not in `02-parts-and-blueprints.md` yet.
 
 ## Cost (tick time)
