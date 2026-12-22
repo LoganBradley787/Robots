@@ -54,6 +54,15 @@ const NAMES: Record<string, string> = {
   Promise: 'it uses promises (they run after the tick on V8)',
 };
 
+/** Properties whose values V8 and QuickJS make differently (and the counter calls would show in a stack's text). */
+const PROPS: Record<string, string> = {
+  stack: 'it reads an error stack (V8 writes them differently)',
+  localeCompare: 'it compares text by locale (V8 and QuickJS order it differently)',
+  toLocaleString: 'it prints by locale (V8 and QuickJS print differently)',
+  toLocaleUpperCase: 'it changes case by locale (V8 and QuickJS may differ)',
+  toLocaleLowerCase: 'it changes case by locale (V8 and QuickJS may differ)',
+};
+
 /** The script with a counter call at the top of every loop body and function body, or why it cannot have one. */
 export function guardScript(source: string): Guarded {
   const tree = parser.parse(source);
@@ -78,6 +87,7 @@ export function guardScript(source: string): Guarded {
     } else if (type === 'MemberExpression') {
       const prop = node.lastChild;
       const p = prop ? source.slice(prop.from, prop.to) : '';
+      if (Object.hasOwn(PROPS, p)) why ??= PROPS[p];
       if ((p === 'match' || p === 'matchAll' || p === 'search') && node.parent?.type.name === 'CallExpression') {
         const first = node.parent.getChild('ArgList')?.firstChild?.nextSibling;
         if (!first || first.type.name !== 'RegExp') why ??= `it calls ${p}() with text (made into a regular expression while running)`;

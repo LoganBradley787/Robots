@@ -37,6 +37,8 @@ describe('the loop and call guard (fast scripts)', () => {
     expect(guardScript('const r = new RegExp(t)')).toMatch(/regular expressions from text/);
     expect(guardScript('function (')).toMatch(/could not read/);
     expect(guardScript('import("/x.js")')).toMatch(/imports/);
+    expect(guardScript('names.sort((a, b) => a.localeCompare(b))')).toMatch(/locale/);
+    expect(guardScript('log(new Error().stack)')).toMatch(/stack/);
   });
 
   it('lets plain regular expressions run on V8', () => {
