@@ -32,7 +32,7 @@
     {
       "id": "rip",
       "source": {
-        "file": "wing-ripper.rip.js"
+        "file": "stress-wing.rip.js"
       }
     }
   ]

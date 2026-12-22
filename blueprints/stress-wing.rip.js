@@ -1,7 +1,8 @@
-// Rip: hover on the props for a moment, then light the wingtip boosters for good (the wing-ripper demo).
-// Under the structure rule each 1-wide wing is a lever: two boosters 5 m out bend its root past its rating, so the
-// root creaks, glows and snaps, and the wing flies off still burning. The braced twin (stress-wing-braced) holds.
-// W lights them early.
+// Rip (stress-wing, stress-wing-braced): hover on the props for a moment, then light the wingtip boosters for good.
+// Under the structure rule each 1-wide wing is a lever: eight boosters 11 m out bend its root past what it holds
+// (124% at full throttle, `pnpm sim show stress-wing --stress`), so the root creaks, cracks and snaps after about
+// 8 s and the wing flies off still burning. The braced twin, the same wing with a second row of frames between the
+// tips and the body, holds (68%). W lights them early.
 const wait = param('wait', 2, { min: 0, max: 30 }); // seconds of hover before the boosters light
 const lift = param('lift', 120, { min: 10, max: 1000 });
 
