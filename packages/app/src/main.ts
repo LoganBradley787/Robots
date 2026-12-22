@@ -686,6 +686,19 @@ async function boot(): Promise<void> {
       if (cell) scene.cam = { ...scene.cam, x: cell.x, y: cell.y };
     },
   };
+  // Dev server only: the app's actions too, for measuring from a test browser (Stress, Fast scripts).
+  if (import.meta.env.DEV) {
+    // And one more robot from blueprints/ with its scripts on, on the ground at x (`pnpm sim duel --add name@x,team=`).
+    const addRobot = async (name: string, x: number, team: number): Promise<number> => {
+      const bp = await doc.loadForPlacing(`${name}.json`);
+      if (!bp) throw new Error(`${name}.json could not be loaded`);
+      const raw = toFileJson({ ...bp, scripts: (bp.scripts ?? []).map((sc) => ({ ...sc, enabled: true })) }, registry, { inlineScripts: true });
+      const r = worldScreen.world.lowestPlace(raw, x);
+      if (!r.ok) throw new Error(r.reason);
+      return worldScreen.world.spawnBlueprint(raw, { x, y: r.y }, { team }).id;
+    };
+    Object.assign((window as unknown as Record<string, Record<string, unknown>>)['__robots'] ?? {}, { actions, addRobot });
+  }
   void syncDoc(true);
   // Closing or reloading the tab with unsaved changes gets the browser's own "leave page?" prompt.
   window.addEventListener('beforeunload', (e) => {
