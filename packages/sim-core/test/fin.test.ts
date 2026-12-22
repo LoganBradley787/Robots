@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseWorldFile } from '../src/world/WorldFile';
 import { World } from '../src/world/World';
-import { fin } from '../src/behaviors/fin';
+import { fin, wingCoefficients } from '../src/behaviors/fin';
 import { defaultRegistry } from '../src/parts/registry';
 import type { BehaviorContext } from '../src/behaviors/registry';
 import type { BodyState } from '../src/physics/PhysicsWorld';
@@ -40,73 +40,85 @@ function forceOn(state: Partial<BodyState>, opts: { deflect?: number; rot?: 0 | 
   return force;
 }
 
-describe('fins (Batch)', () => {
-  it('is a 0.3 kg, 10 health plate with a deflect input and no power draw', () => {
+describe('wings (fins)', () => {
+  const k = 0.5 * 1.2 * 0.3;
+  const shape = { lift: 5, stall: 14, soft: 8, cd0: 0.03, induced: 0.06 };
+
+  it('is a 0.3 kg, 10 health wing cell with a deflect input and no power draw', () => {
     const d = defaultRegistry().get('fin');
-    expect(d).toMatchObject({ mass: 0.3, health: 10, powerDraw: 0, acts: 'N', behavior: 'fin' });
+    expect(d).toMatchObject({ name: 'Wing', mass: 0.3, health: 10, powerDraw: 0, acts: 'N', behavior: 'fin' });
     expect(d.inputs).toEqual([{ name: 'deflect', min: -1, max: 1, default: 0 }]);
   });
 
-  it('a still fin does nothing, and neither does one moving along its plate', () => {
+  it('the lift is a straight line to the stall, then falls to a flat plate', () => {
+    const deg = Math.PI / 180;
+    expect(wingCoefficients(0, shape)).toEqual({ cl: 0, cd: 0.03, stalled: 0 });
+    expect(wingCoefficients(10 * deg, shape).cl).toBeCloseTo(5 * 10 * deg, 12);
+    expect(wingCoefficients(-10 * deg, shape).cl).toBeCloseTo(-5 * 10 * deg, 12);
+    // The most lift is at the stall; past it the lift falls, and broadside there is none, only drag.
+    const atStall = wingCoefficients(14 * deg, shape).cl;
+    expect(wingCoefficients(18 * deg, shape).cl).toBeLessThan(atStall);
+    expect(wingCoefficients(30 * deg, shape).cl).toBeCloseTo(Math.sin(60 * deg), 12);
+    expect(wingCoefficients(90 * deg, shape).cl).toBeCloseTo(0, 12);
+    expect(wingCoefficients(90 * deg, shape).cd).toBeCloseTo(2.03, 12);
+  });
+
+  it('a still wing does nothing; one moving along its plate only drags', () => {
     expect(forceOn({})).toBeUndefined();
-    expect(forceOn({ vy: 50 })).toBeUndefined();
+    const along = forceOn({ vy: 50 });
+    expect(along?.fx).toBeCloseTo(0, 9);
+    expect(along?.fy).toBeCloseTo(-k * 0.03 * 2500, 9);
   });
 
-  it('a fin at speed pushes back across its plate, in proportion to speed squared', () => {
-    const at = (v: number) => forceOn({ vx: v });
-    // k = 0.5 * 1.2 * 0.6 = 0.36, so 0.36 * 10 * 10 = 36 N at 10 m/s, against the motion, at the fin's cell.
-    expect(at(10)).toMatchObject({ fx: -36, px: 0, py: -2 });
-    expect(at(10)?.fy).toBeCloseTo(0, 9);
-    expect(at(20)?.fx).toBeCloseTo(-144, 6);
-    expect(at(40)?.fx).toBeCloseTo(-576, 6);
-    expect(forceOn({ vx: -10 })?.fx).toBeCloseTo(36, 9);
+  it('lifts across the air, the same either way along the plate and either side of it (symmetric)', () => {
+    // A horizontal plate (rotation 90) moving right and a little down: the air comes from below, lift is up.
+    const right = forceOn({ vx: 30, vy: -2 }, { rot: 90 });
+    const left = forceOn({ vx: -30, vy: -2 }, { rot: 90 });
+    const rising = forceOn({ vx: 30, vy: 2 }, { rot: 90 });
+    expect(right?.fy).toBeGreaterThan(0);
+    expect(left?.fy).toBeCloseTo(right?.fy ?? 0, 9);
+    expect(left?.fx).toBeCloseTo(-(right?.fx ?? 0), 9);
+    expect(rising?.fy).toBeCloseTo(-(right?.fy ?? 0), 9);
   });
 
-  it('a slanted flow gets the sine of the angle in the cross term and the full speed in the other', () => {
-    const f = forceOn({ vx: 3, vy: 4 });
-    // v . n = -3, |v| = 5, F = -k * (-3) * 5 along n = (-1, 0): 5.4 N toward -x.
-    expect(f?.fx).toBeCloseTo(-0.36 * 3 * 5, 9);
-    expect(f?.fy).toBeCloseTo(0, 9);
-  });
-
-  it('follows the part turned on the body: a fin at rotation 90 lies across the body', () => {
-    // Acts W (rotated from N), so the plate is horizontal and only vertical motion crosses it.
-    expect(forceOn({ vx: 30 }, { rot: 90 })).toBeUndefined();
-    expect(forceOn({ vy: 10 }, { rot: 90 })?.fy).toBeCloseTo(-36, 9);
-    // A body turned a quarter turn counterclockwise lays the plate along x: only vertical motion crosses it.
-    expect(forceOn({ vy: 10, angle: Math.PI / 2 }, { localY: 0 })?.fy).toBeCloseTo(-36, 9);
-    expect(forceOn({ vx: 10, angle: Math.PI / 2 }, { localY: 0 })?.fx).toBeCloseTo(0, 9);
+  it('the force is 0.5 * 1.2 * area * v^2 times the coefficients, at the cell', () => {
+    const v = { vx: 40, vy: -3 };
+    const speed2 = 40 * 40 + 9;
+    const alpha = Math.atan2(3, 40);
+    const co = wingCoefficients(alpha, shape);
+    const f = forceOn(v, { rot: 90 });
+    const sp = Math.sqrt(speed2);
+    // Lift across the motion (up and a little forward), drag against it.
+    expect(f?.fx).toBeCloseTo(k * speed2 * (co.cl * (3 / sp) - co.cd * (40 / sp)), 9);
+    expect(f?.fy).toBeCloseTo(k * speed2 * (co.cl * (40 / sp) - co.cd * (-3 / sp)), 9);
+    expect(f).toMatchObject({ px: 0, py: -2 });
   });
 
   it('the air velocity is the body velocity at the cell: spin adds to it', () => {
-    // Spinning counterclockwise at 5 rad/s, the cell 2 m below the center moves at +10 m/s in x.
-    expect(forceOn({ w: 5 })?.fx).toBeCloseTo(-36, 9);
+    // Spinning counterclockwise at 5 rad/s, the cell 2 m below the center moves at +10 m/s in x: across a vertical plate.
+    expect(forceOn({ w: 5 })?.fx).toBeCloseTo(forceOn({ vx: 10 })?.fx ?? 0, 9);
   });
 
   it('deflecting turns the plate up to 20 degrees, counterclockwise positive', () => {
-    const a = (20 * Math.PI) / 180;
-    const along = forceOn({ vy: 10 }, { deflect: 1 });
-    // Moving along the plate, a plate turned by a: v . n = -10 sin a, force -k (v . n) |v| along n.
-    const mag = 0.36 * 10 * 10 * Math.sin(a);
-    expect(along?.fx).toBeCloseTo(-mag * Math.cos(a), 9);
-    expect(along?.fy).toBeCloseTo(-mag * Math.sin(a), 9);
-    expect(forceOn({ vy: 10 }, { deflect: -1 })?.fx).toBeCloseTo(mag * Math.cos(a), 9);
-    // Beyond the range it stops at 20 degrees; half a deflection is 10.
-    expect(forceOn({ vy: 10 }, { deflect: 5 })?.fx).toBeCloseTo(-mag * Math.cos(a), 9);
-    expect(forceOn({ vy: 10 }, { deflect: 0.5 })?.fx).toBeLessThan(along?.fx !== undefined ? -1 : 0);
+    // A vertical plate moving straight up, turned counterclockwise: its leading edge leans left, so it lifts toward -x.
+    const up = forceOn({ vy: 30 }, { deflect: 1 });
+    const down = forceOn({ vy: 30 }, { deflect: -1 });
+    expect(up?.fx).toBeLessThan(0);
+    expect(down?.fx).toBeCloseTo(-(up?.fx ?? 0), 9);
+    // Beyond the range it stops at 20 degrees.
+    expect(forceOn({ vy: 30 }, { deflect: 5 })?.fx).toBeCloseTo(up?.fx ?? 0, 9);
+    // A quarter is 5 degrees, on the straight part of the curve; 20 degrees is past the stall (14), mushing.
+    expect(Math.abs(forceOn({ vy: 30 }, { deflect: 0.25 })?.fx ?? 0)).toBeLessThan(Math.abs(up?.fx ?? 0));
   });
 
-  it('a fin that would more than stop the motion across it in one tick is scaled to just stop it', () => {
-    // 3 kg, the fin 2 m below the center of mass, I = 12: at 40 m/s across it takes away
-    // dt * 0.36 * 40 * (1/3 + 4/12) = 0.16 of that motion a tick, well under 1, so the force is the formula.
-    expect(forceOn({ vx: 40 })?.fx).toBe(-576);
-    // With I = 1 the arm makes it 1.04: over 1, so the force is divided by it.
-    const rate = (1 / 60) * 0.36 * 40 * (1 / 3 + 4 / 1);
+  it('a wing that would more than stop the motion across it in one tick is scaled to just stop it', () => {
+    const plain = forceOn({ vx: 40, vy: 1 });
+    const rate = (1 / 60) * k * (5 + 1 + (wingCoefficients(Math.atan2(40, 1), shape).cd)) * Math.hypot(40, 1) * (1 / 3 + 4 / 1);
     expect(rate).toBeGreaterThan(1);
-    expect(forceOn({ vx: 40 }, { inertia: 1 })?.fx).toBeCloseTo(-576 / rate, 9);
-    // Other fins on the same body count too: together they share the limit.
-    expect(forceOn({ vx: 40 }, { others: 0.84 })?.fx).toBe(-576);
-    expect(forceOn({ vx: 40 }, { others: 1.84 })?.fx).toBeCloseTo(-576 / 2, 9);
+    expect(forceOn({ vx: 40, vy: 1 }, { inertia: 1 })?.fx).toBeCloseTo((plain?.fx ?? 0) / rate, 9);
+    // Other wings on the same body count too: together they share the limit.
+    expect(forceOn({ vx: 40, vy: 1 }, { others: 5 })?.fx).toBeLessThan(0);
+    expect(Math.abs(forceOn({ vx: 40, vy: 1 }, { others: 5 })?.fx ?? 0)).toBeLessThan(Math.abs(plain?.fx ?? 0));
   });
 
   describe('in a world', () => {
