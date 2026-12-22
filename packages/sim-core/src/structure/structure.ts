@@ -47,6 +47,8 @@ export const SETTLE = 1;
  * armor plate (250) 125 kN, a booster (25) 12.5 kN. A single face resists bending of a sixth of that, N m.
  */
 export const STRENGTH_PER_HEALTH = 500;
+/** Solves at least between remaking a group's sweep plans after parts are gone (0.5 s at STRIDE 3). */
+export const REPLAN = 10;
 /** Solve every this many ticks, with the forces of those ticks averaged (a titan's cells are many). */
 export const STRIDE = 3;
 
@@ -112,8 +114,19 @@ export interface GroupGraph {
   fv: Int32Array;
   fh: Uint8Array;
   fbond: Int32Array;
+  /** Whether a face still holds (both its parts alive), and whether each node's part is gone (`pruneGone`). */
+  falive: Uint8Array;
+  gone: Uint8Array;
   /** The two sweep layouts (horizontal lines, vertical lines). */
   sweeps: [SweepLayout, SweepLayout];
+  /**
+   * The four sweeps' plans for the current shape, made on the first solve. When parts are gone (`pruneGone`) they are
+   * remade, but at most every REPLAN solves: until then a dead part's cells weigh nothing and its faces hold nothing,
+   * only the pieces' outlines are a little out of date.
+   */
+  plans?: SweepPlan[];
+  stale: boolean;
+  planAge: number;
   /** Outside forces since the last solve, per cell (world frame, N; filled by the World, reset after each solve). */
   fx: Float64Array;
   fy: Float64Array;
@@ -139,12 +152,14 @@ interface SweepLayout {
 export interface RobotGraph {
   version: number;
   chunks: unknown;
+  /** The robot's part count when last pruned (`pruneGone`). */
+  size: number;
   groups: GroupGraph[];
 }
 
-/** A body-frame cell's number (whole meters from the body's origin cell). */
+/** A body-frame cell's number (whole meters from the body's origin cell, -16384 to 16383: a small integer, fast in a Map). */
 export function cellKey(x: number, y: number): number {
-  return (x + 32768) * 65536 + (y + 32768);
+  return (x + 16384) * 32768 + (y + 16384);
 }
 
 const FACES: readonly Face[] = ['N', 'E', 'S', 'W'];
@@ -173,7 +188,37 @@ export function buildGraph(robot: Robot): RobotGraph {
     }
     groups.push(buildGroup(g.index, nodes));
   }
-  return { version: robot.version, chunks: robot.chunks, groups };
+  return { version: robot.version, chunks: robot.chunks, size: robot.parts.size, groups };
+}
+
+/**
+ * Parts destroyed since the graph was built (gone from the robot without a rebuild) stop holding anything: their cells
+ * weigh nothing and their faces are gone. Cheap (a pass over nodes and faces), run when the part count changed.
+ */
+export function pruneGone(graph: RobotGraph, robot: Robot): void {
+  if (graph.size === robot.parts.size) return;
+  graph.size = robot.parts.size;
+  for (const g of graph.groups) {
+    let changed = false;
+    g.nodes.forEach((p, i) => {
+      if (g.gone[i] === 1 || robot.parts.get(p.id) === p) return;
+      g.gone[i] = 1;
+      changed = true;
+      for (const c of g.nodeCells[i] ?? []) g.cmass[c] = 0;
+    });
+    if (!changed) continue;
+    g.stale = true;
+    for (let f = 0; f < g.fu.length; f++) {
+      if (g.gone[g.cnode[g.fu[f] as number] as number] === 1 || g.gone[g.cnode[g.fv[f] as number] as number] === 1) g.falive[f] = 0;
+    }
+    for (const b of g.bonds) {
+      if (g.gone[b.ia] === 1 || g.gone[b.ib] === 1) {
+        b.raw = 0;
+        b.ratio = 0;
+        b.load = 0;
+      }
+    }
+  }
 }
 
 function buildGroup(group: number, nodes: PartInstance[]): GroupGraph {
@@ -239,7 +284,7 @@ function buildGroup(group: number, nodes: PartInstance[]): GroupGraph {
       if (j !== i) {
         const lo = i < j ? i : j;
         const hi = i < j ? j : i;
-        const pk = lo * 1048576 + hi;
+        const pk = lo * n + hi;
         const known = byPair.get(pk);
         const pa = nodes[lo] as PartInstance;
         const pb = nodes[hi] as PartInstance;
@@ -275,7 +320,7 @@ function buildGroup(group: number, nodes: PartInstance[]): GroupGraph {
   const ffv = Int32Array.from(fv);
   const ffh = Uint8Array.from(fh);
   const sweeps: [SweepLayout, SweepLayout] = [layout(true, cx, cy, ffu, ffh), layout(false, cx, cy, ffu, ffh)];
-  return { group, nodes, px, py, mass, bonds, cx, cy, cnode: Int32Array.from(cnodes), cmass: Float64Array.from(cmass), nodeCells, cellAt, idNode, fu: ffu, fv: ffv, fh: ffh, fbond: Int32Array.from(fbond), sweeps, fx: new Float64Array(nc), fy: new Float64Array(nc) };
+  return { group, nodes, px, py, mass, bonds, cx, cy, cnode: Int32Array.from(cnodes), cmass: Float64Array.from(cmass), nodeCells, cellAt, idNode, fu: ffu, fv: ffv, fh: ffh, fbond: Int32Array.from(fbond), falive: new Uint8Array(fbond.length).fill(1), gone: new Uint8Array(n), stale: false, planAge: 0, sweeps, fx: new Float64Array(nc), fy: new Float64Array(nc) };
 }
 
 /** Lays out cells by row (horizontal lines) or by column (vertical lines). */
@@ -459,11 +504,14 @@ export function solveGroup(g: GroupGraph, m: GroupMotion): void {
     faceT[f] = bi < 0 ? 0 : (g.bonds[bi] as Bond).rating;
     faceU[f] = 0;
   }
-  let stampBase = 1;
-  for (const lay of g.sweeps) {
-    stampBase = sweep(g, lay, true, stampBase);
-    stampBase = sweep(g, lay, false, stampBase);
+  g.planAge += 1;
+  if (g.stale && g.planAge >= REPLAN) {
+    delete g.plans;
+    g.stale = false;
   }
+  if (!g.plans) g.planAge = 0;
+  g.plans ??= [planSweep(g, g.sweeps[0], true), planSweep(g, g.sweeps[0], false), planSweep(g, g.sweeps[1], true), planSweep(g, g.sweeps[1], false)];
+  for (const plan of g.plans) runPlan(g, plan);
   const k = m.dt >= LOAD_SMOOTH ? 1 : m.dt / LOAD_SMOOTH;
   for (const b of g.bonds) b.raw = 0;
   for (let f = 0; f < nf; f++) {
@@ -479,22 +527,43 @@ export function solveGroup(g: GroupGraph, m: GroupMotion): void {
 }
 
 /**
- * One sweep: layers added one at a time in order (`up`: lowest first, so the free bodies are the pieces below each
- * line; else highest first, the pieces above), each piece's load summed in a union-find, and after each layer the
- * faces on the next line get their share of the piece they hold. Returns the next free stamp.
+ * A sweep's plan: what one sweep does that depends only on the shape, recorded once per shape (`planSweep`) and
+ * replayed on every solve (`runPlan`). Layers are added one at a time in order (`up`: lowest first, so the free bodies
+ * are the pieces below each line; else highest first, the pieces above); `merges` are the union-find's joins in order
+ * (root `a` takes root `b`'s sums), and after each layer `evals` are the faces on the next line with their piece's
+ * root and section (faces, middle, second moment).
  */
-function sweep(g: GroupGraph, lay: SweepLayout, up: boolean, stamp0: number): number {
-  const { lx, ly, parent, size, sfx, sfy, smo, secN, secS1, secS2, stamp, faceU, faceT } = scratch;
-  const { cx, cy, fu, fv } = g;
-  const nc = cx.length;
+interface SweepPlan {
+  horizontal: boolean;
+  /** The normal from the line into the free body (+1 or -1 along the axis) and t x n. */
+  nrm: number;
+  kappa: number;
+  mergeA: Int32Array;
+  mergeB: Int32Array;
+  /** Per step, where its merges and its evals start (length steps + 1). */
+  stepMerge: Int32Array;
+  stepEval: Int32Array;
+  evFace: Int32Array;
+  evRoot: Int32Array;
+  evN: Float64Array;
+  evMid: Float64Array;
+  evInertia: Float64Array;
+  evPos: Float64Array;
+  evLine: Float64Array;
+}
+
+function planSweep(g: GroupGraph, lay: SweepLayout, up: boolean): SweepPlan {
+  const nc = g.cx.length;
+  ensure(nc, g.fu.length);
+  const { parent, size, secN, secS1, secS2, stamp } = scratch;
+  const { cx, cy, fu, fv, falive } = g;
   for (let i = 0; i < nc; i++) {
     parent[i] = i;
     size[i] = 1;
-    sfx[i] = lx[i] as number;
-    sfy[i] = ly[i] as number;
-    smo[i] = (cx[i] as number) * (ly[i] as number) - (cy[i] as number) * (lx[i] as number);
     stamp[i] = 0;
   }
+  const mergeA: number[] = [];
+  const mergeB: number[] = [];
   const union = (a: number, b: number): void => {
     let ra = find(parent, a);
     let rb = find(parent, b);
@@ -506,43 +575,47 @@ function sweep(g: GroupGraph, lay: SweepLayout, up: boolean, stamp0: number): nu
     }
     parent[rb] = ra;
     size[ra] = (size[ra] as number) + (size[rb] as number);
-    sfx[ra] = (sfx[ra] as number) + (sfx[rb] as number);
-    sfy[ra] = (sfy[ra] as number) + (sfy[rb] as number);
-    smo[ra] = (smo[ra] as number) + (smo[rb] as number);
+    mergeA.push(ra);
+    mergeB.push(rb);
   };
   const L = lay.value.length;
   const h = lay.horizontal;
-  // The normal from the line into the free body: below (up) is -axis, above is +axis.
   const nrm = up ? -1 : 1;
-  // t x n: for horizontal lines t = +x, n = (0, nrm): nrm. For vertical lines t = +y, n = (nrm, 0): -nrm.
-  const kappa = h ? nrm : -nrm;
-  let st = stamp0;
+  const stepMerge: number[] = [];
+  const stepEval: number[] = [];
+  const evFace: number[] = [];
+  const evRoot: number[] = [];
+  const evN: number[] = [];
+  const evMid: number[] = [];
+  const evInertia: number[] = [];
+  const evPos: number[] = [];
+  const evLine: number[] = [];
+  let st = 0;
   for (let step = 0; step < L; step++) {
+    stepMerge.push(mergeA.length);
+    stepEval.push(evFace.length);
     const k = up ? step : L - 1 - step;
-    // Add layer k: join its cells, then to the layer already added next to it.
     for (let q = lay.joinStart[k] as number; q < (lay.joinStart[k + 1] as number); q++) {
       const f = lay.joins[q] as number;
-      union(fu[f] as number, fv[f] as number);
+      if (falive[f] === 1) union(fu[f] as number, fv[f] as number);
     }
-    const prev = up ? k - 1 : k; // the line between `prev` and `prev + 1` is behind us
+    const prev = up ? k - 1 : k;
     if (step > 0 && prev >= 0 && prev < L - 1) {
       for (let q = lay.crossStart[prev] as number; q < (lay.crossStart[prev + 1] as number); q++) {
         const f = lay.cross[q] as number;
-        union(fu[f] as number, fv[f] as number);
+        if (falive[f] === 1) union(fu[f] as number, fv[f] as number);
       }
     }
-    // The line ahead: between layer k and the next one in sweep order.
     const ahead = up ? k : k - 1;
     if (ahead < 0 || ahead >= L - 1) continue;
     if ((lay.value[ahead + 1] as number) - (lay.value[ahead] as number) !== 1) continue;
     const q0 = lay.crossStart[ahead] as number;
     const q1 = lay.crossStart[ahead + 1] as number;
-    if (q1 <= q0) continue;
     const line = (lay.value[ahead] as number) + 0.5;
     st += 1;
-    // Section of each piece: its faces on this line.
     for (let q = q0; q < q1; q++) {
       const f = lay.cross[q] as number;
+      if (falive[f] !== 1) continue;
       const cell = up ? (fu[f] as number) : (fv[f] as number);
       const r = find(parent, cell);
       const pos = h ? (cx[cell] as number) : (cy[cell] as number);
@@ -558,35 +631,92 @@ function sweep(g: GroupGraph, lay: SweepLayout, up: boolean, stamp0: number): nu
     }
     for (let q = q0; q < q1; q++) {
       const f = lay.cross[q] as number;
-      const T = faceT[f] as number;
-      if (!(T > 0) && (g.fbond[f] as number) < 0) continue; // inside one part: carries load, never breaks
+      // Faces inside one part carry load (they are in the section) but never break: not evaluated.
+      if (falive[f] !== 1 || (g.fbond[f] as number) < 0) continue;
       const cell = up ? (fu[f] as number) : (fv[f] as number);
       const r = find(parent, cell);
       const n = secN[r] as number;
-      const sbar = (secS1[r] as number) / n;
-      let inertia = (secS2[r] as number) - n * sbar * sbar;
+      const mid = (secS1[r] as number) / n;
+      let inertia = (secS2[r] as number) - n * mid * mid;
       if (inertia < 0) inertia = 0;
-      inertia += n / 12;
+      evFace.push(f);
+      evRoot.push(r);
+      evN.push(n);
+      evMid.push(mid);
+      evInertia.push(inertia + n / 12);
+      evPos.push(h ? (cx[cell] as number) : (cy[cell] as number));
+      evLine.push(line);
+    }
+  }
+  stepMerge.push(mergeA.length);
+  stepEval.push(evFace.length);
+  return {
+    horizontal: h,
+    nrm,
+    kappa: h ? nrm : -nrm,
+    mergeA: Int32Array.from(mergeA),
+    mergeB: Int32Array.from(mergeB),
+    stepMerge: Int32Array.from(stepMerge),
+    stepEval: Int32Array.from(stepEval),
+    evFace: Int32Array.from(evFace),
+    evRoot: Int32Array.from(evRoot),
+    evN: Float64Array.from(evN),
+    evMid: Float64Array.from(evMid),
+    evInertia: Float64Array.from(evInertia),
+    evPos: Float64Array.from(evPos),
+    evLine: Float64Array.from(evLine),
+  };
+}
+
+/** Replays a plan with this solve's loads (`scratch.lx`, `ly`): each face's share of its piece's load, worst kept in `faceU`. */
+function runPlan(g: GroupGraph, plan: SweepPlan): void {
+  const { lx, ly, sfx, sfy, smo, faceU, faceT } = scratch;
+  const { cx, cy } = g;
+  const nc = cx.length;
+  for (let i = 0; i < nc; i++) {
+    const x = lx[i] as number;
+    const y = ly[i] as number;
+    sfx[i] = x;
+    sfy[i] = y;
+    smo[i] = (cx[i] as number) * y - (cy[i] as number) * x;
+  }
+  const { mergeA, mergeB, stepMerge, stepEval, evFace, evRoot, evN, evMid, evInertia, evPos, evLine } = plan;
+  const h = plan.horizontal;
+  const nrm = plan.nrm;
+  const kappa = plan.kappa;
+  const steps = stepMerge.length - 1;
+  for (let step = 0; step < steps; step++) {
+    for (let q = stepMerge[step] as number; q < (stepMerge[step + 1] as number); q++) {
+      const a = mergeA[q] as number;
+      const b = mergeB[q] as number;
+      sfx[a] = (sfx[a] as number) + (sfx[b] as number);
+      sfy[a] = (sfy[a] as number) + (sfy[b] as number);
+      smo[a] = (smo[a] as number) + (smo[b] as number);
+    }
+    for (let q = stepEval[step] as number; q < (stepEval[step + 1] as number); q++) {
+      const f = evFace[q] as number;
+      const T = faceT[f] as number;
+      if (!(T > 0)) continue;
+      const r = evRoot[q] as number;
+      const n = evN[q] as number;
+      const mid = evMid[q] as number;
+      const inertia = evInertia[q] as number;
+      const line = evLine[q] as number;
       const Fx = sfx[r] as number;
       const Fy = sfy[r] as number;
       // Moment of the piece's loads about the section's middle.
-      const Px = h ? sbar : line;
-      const Py = h ? line : sbar;
-      const Mm = (smo[r] as number) - (Px * Fy - Py * Fx);
+      const Mm = h ? (smo[r] as number) - (mid * Fy - line * Fx) : (smo[r] as number) - (line * Fy - mid * Fx);
       const Fn = h ? nrm * Fy : nrm * Fx;
       const Ft = h ? Fx : Fy;
-      const pos = h ? (cx[cell] as number) : (cy[cell] as number);
-      const bend = (kappa * Mm * (pos - sbar)) / inertia;
-      const edge = (Mm < 0 ? -Mm : Mm) * 0.5 / inertia;
-      const pull = Fn / n + bend + edge;
+      const pull = Fn / n + (kappa * Mm * ((evPos[q] as number) - mid)) / inertia + ((Mm < 0 ? -Mm : Mm) * 0.5) / inertia;
       const tension = pull > 0 ? pull : 0;
       const shear = Ft / n;
-      const u = T > 0 ? Math.sqrt(tension * tension + shear * shear) / T : tension > 0 || shear !== 0 ? 1e9 : 0;
+      const u = Math.sqrt(tension * tension + shear * shear) / T;
       if (u > (faceU[f] as number)) faceU[f] = u;
     }
   }
-  return st + 1;
 }
+
 
 /** Fatigue added in `dt` at a load ratio (x^4, never Math.pow); none at or under 1. */
 export function fatigueStep(ratio: number, dt: number): number {

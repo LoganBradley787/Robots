@@ -202,7 +202,28 @@ function loadWorld(flags: Map<string, string>): WorldFile {
   return parseWorldFile(readJson(p === undefined ? DEFAULT_WORLD : resolveUserPath(p)));
 }
 
+/**
+ * ROBOTS_STRESS_TIME=1: times the structure rule's own pass (`World.runStructure`) and prints its ms per tick at the
+ * end, to stderr. For measuring the rule's cost apart from the noise of a shared machine.
+ */
+async function timeStructure(): Promise<void> {
+  if (!process.env.ROBOTS_STRESS_TIME) return;
+  const { World: W } = await import('@robots/sim-core');
+  const proto = W.prototype as unknown as { runStructure: () => void; step?: unknown };
+  const run = proto.runStructure;
+  let ms = 0;
+  let calls = 0;
+  proto.runStructure = function (this: unknown): void {
+    const t0 = performance.now();
+    run.call(this);
+    ms += performance.now() - t0;
+    calls += 1;
+  };
+  process.on('exit', () => process.stderr.write(`structure pass: ${calls} ticks, ${(ms / Math.max(1, calls)).toFixed(3)} ms per tick (${ms.toFixed(0)} ms in all)\n`));
+}
+
 async function main(): Promise<number> {
+  await timeStructure();
   const { positional, flags, drops: dropArgs, adds } = parseArgs(process.argv.slice(2));
   const [command = '', bpArg] = positional;
   if (command === '' || command === 'help' || flags.has('help')) {

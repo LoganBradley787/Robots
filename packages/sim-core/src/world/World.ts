@@ -49,7 +49,7 @@ import { Grapples, type GrappleHost } from './grapple';
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
 import { busyTicks, jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
-import { buildGraph, carryLoads, cellKey, fatigueStep, MAX_SNAPS, SETTLE, SNAP_NOW, solveGroup, STRIDE, type Bond, type GroupGraph, type RobotGraph } from '../structure/structure';
+import { buildGraph, carryLoads, cellKey, fatigueStep, MAX_SNAPS, pruneGone, SETTLE, SNAP_NOW, solveGroup, STRIDE, type Bond, type GroupGraph, type RobotGraph } from '../structure/structure';
 
 export interface SpawnRecord {
   tick: number;
@@ -4417,6 +4417,7 @@ export class World {
         continue;
       }
       this.structureTicks.set(robot, 0);
+      pruneGone(graph, robot);
       const dt = ticks * this.dt;
       const snaps: Bond[] = [];
       const settling = (this.tickCount - robot.spawnTick) * this.dt < SETTLE;
@@ -4431,6 +4432,7 @@ export class World {
         solveGroup(gg, { w: st.w, gravity: this.gravityY, cos: cos(st.angle), sin: sin(st.angle), dt, ticks });
         if (settling) continue;
         for (const b of gg.bonds) {
+          if (gg.gone[b.ia] === 1 || gg.gone[b.ib] === 1) continue;
           const was = b.a.strain?.get(b.b.id) ?? 0;
           const now = was + fatigueStep(b.ratio, dt);
           if (now > was) {
@@ -4476,6 +4478,7 @@ export class World {
     for (const gg of graph.groups) {
       if (!robot.groups[gg.group]) continue;
       for (const b of gg.bonds) {
+        if (gg.gone[b.ia] === 1 || gg.gone[b.ib] === 1) continue;
         const w = this.seamWorld(robot, b);
         out.push({ a: b.a.id, b: b.b.id, ...w, body: robot.groups[gg.group]?.bodyId ?? 0, lx: b.mx, ly: b.my, lnx: b.nx, lny: b.ny, faces: b.faces, ratio: b.ratio, fatigue: b.a.strain?.get(b.b.id) ?? 0, load: b.load, rating: b.rating });
       }
