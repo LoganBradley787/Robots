@@ -65,6 +65,8 @@ interface PartView {
   /** A glow over a flare (M11), shown while it burns and flickering. */
   glow?: Graphics;
   effect?: Effect;
+  /** Air: a part whose whole plate turns with its `deflect` input (a wing), up to `deg` degrees from `base`. */
+  turn?: { sprite: Sprite; base: number; deg: number };
 }
 
 /** A robot body about to be drawn: its parts, each with the drawing it had if any, and the body view it takes over. */
@@ -287,6 +289,8 @@ export class RobotView {
     }
     if (pv.effect) pv.effect.max = def.inputs.find((c) => c.name === pv.effect?.channel)?.max ?? 1;
     const own = layout[layout.length - 1] as SpriteLayout;
+    const turnDeg = def.behaviorConfig?.deflect ?? 0;
+    if (turnDeg > 0 && def.inputs.some((c) => c.name === 'deflect') && !own.animation) pv.turn = { sprite: pv.sprites[pv.sprites.length - 1] as Sprite, base: own.rotation, deg: turnDeg };
     // A part that needs arming (M10) swaps to its armed frame once armed; a decoy (M11) to its lit frame while it burns.
     const litName = def.arming === true ? def.sprite.armedFrame : def.decoy !== undefined || def.jammer !== undefined ? def.sprite.litFrame : undefined;
     if (litName !== undefined && !own.animation && !def.sprite.tiles) {
@@ -444,6 +448,10 @@ export class RobotView {
       if (p.glow) {
         p.glow.visible = (part.burn ?? 0) > 0;
         if (p.glow.visible) p.glow.alpha = 0.75 + 0.25 * Math.sin(this.frames * 0.9 + p.glow.x);
+      }
+      if (p.turn) {
+        const tilt = Math.max(-1, Math.min(1, value?.(p.partId, 'deflect') ?? 0)) * p.turn.deg * (Math.PI / 180);
+        p.turn.sprite.rotation = toScreenAngle(p.turn.base + tilt);
       }
       const e = p.effect;
       if (!e) continue;
