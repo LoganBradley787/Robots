@@ -49,7 +49,7 @@ Laptop under other sessions' load (load average 6 to 9), so single runs are nois
 - Profile of 3 titans on guarded V8 (Node, esbuild bundle): scripts' own calls 17% of the tick, building what scripts see 12.5% (`buildFeed`, `fillFeed`, `contactsFor`), Rapier's step 22.5%, damage and rebuilds 16%, behaviors 7%.
 
 ## Hashes
-- No existing hash changed. Checked: `sim-core/test/determinism.test.ts`, `cli/test/golden.test.ts`, `cli/test/hashes.test.ts`, `cli/test/v8Host.test.ts`, and the full suite (see the last commit's run). Robots that do not use Fast scripts run exactly the code they did.
+- No existing hash changed. Checked: `sim-core/test/determinism.test.ts`, `cli/test/golden.test.ts`, `cli/test/hashes.test.ts`, `cli/test/v8Host.test.ts`, and the full suite (2193 tests pass: sim-core 1482, app 439, cli 272; two tests changed on purpose: `hostMath` skips the V8 realm text as it skips the prelude, and `flags` lists `--guard`). `pnpm -r typecheck` is clean and `vite build` works (libm ships as an asset). With Fast scripts off the browser runs exactly the code it did.
 - New: every golden scene on the guarded V8 host matches the recorded QuickJS hash; arena 30 s tick by tick on guarded V8 matches QuickJS (`pnpm sim hashes arena --seconds 30 --engine v8 --guard --against <quickjs save>`: SAME on all 1800 ticks).
 
 ## How to try it
