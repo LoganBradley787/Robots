@@ -1,7 +1,7 @@
 import { nearestNames } from '@robots/sim-core';
 
 /** What `run` and `determinism` both read: where and how the robot is deployed, and what happens during the run. */
-const RUN_FLAGS = ['world', 'terrain', 'seconds', 'seed', 'x', 'y', 'keys', 'unlimited', 'no-smoke-jam', 'limp', 'faraday', 'heat', 'team', 'flip', 'rot', 'drop'] as const;
+const RUN_FLAGS = ['world', 'terrain', 'seconds', 'seed', 'x', 'y', 'keys', 'unlimited', 'no-smoke-jam', 'limp', 'faraday', 'heat', 'structure', 'team', 'flip', 'rot', 'drop'] as const;
 
 /**
  * Every flag each command reads (review T3). A flag that is not listed for its command is refused, so a misspelled
@@ -11,7 +11,7 @@ const RUN_FLAGS = ['world', 'terrain', 'seconds', 'seed', 'x', 'y', 'keys', 'unl
 export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   run: [...RUN_FLAGS, 'json'],
   determinism: RUN_FLAGS,
-  show: ['docked'],
+  show: ['docked', 'stress'],
   terrain: ['save', 'force'],
   validate: [],
   parts: ['json'],
@@ -21,8 +21,8 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   mirror: ['axis', 'save', 'force'],
   bench: ['n', 'seconds', 'json', 'engine', 'guard'],
   hashes: ['seconds', 'save', 'against', 'engine', 'guard'],
-  duel: ['ya', 'yb', 'x', 'seed', 'seconds', 'world', 'terrain', 'bounds', 'no-smoke-jam', 'limp', 'faraday', 'heat', 'add', 'engine', 'json', 'guard'],
-  flash: ['ya', 'yb', 'x', 'seed', 'seconds', 'world', 'terrain', 'bounds', 'no-smoke-jam', 'limp', 'faraday', 'heat', 'add', 'engine', 'json', 'share', 'every', 'logs', 'window'],
+  duel: ['ya', 'yb', 'x', 'seed', 'seconds', 'world', 'terrain', 'bounds', 'no-smoke-jam', 'limp', 'faraday', 'heat', 'structure', 'add', 'engine', 'json', 'guard'],
+  flash: ['ya', 'yb', 'x', 'seed', 'seconds', 'world', 'terrain', 'bounds', 'no-smoke-jam', 'limp', 'faraday', 'heat', 'structure', 'add', 'engine', 'json', 'share', 'every', 'logs', 'window'],
   tournament: ['seeds', 'seconds', 'workers', 'jobs', 'out', 'only', 'world', 'terrain', 'bounds', 'speed-seconds', 'add', 'engine', 'check-every', 'fresh'],
 };
 

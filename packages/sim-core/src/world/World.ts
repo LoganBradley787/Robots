@@ -60,6 +60,7 @@ import { dockAll, dockTurn, guestAnchor, movePart, ownBlueprint, seamCuts, unsco
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
 import { busyTicks, jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
+import { buildGraph, carryLoads, cellKey, fatigueStep, MAX_SNAPS, pruneGone, SETTLE, SNAP_NOW, solveGroup, spreadContacts, STRIDE, type Bond, type GroupGraph, type RobotGraph } from '../structure/structure';
 
 export interface SpawnRecord {
   tick: number;
@@ -180,7 +181,9 @@ export type WorldEvent =
   /** A script's heal job ended: `part` is at `health`, where it was told to stop or where the tank ran out. */
   | { tick: number; robot: number; kind: 'partHealed'; part: string; health: number }
   /** A build job could not finish (`why`); what it took from the tank went back. */
-  | { tick: number; robot: number; kind: 'repairFailed'; part: string; why: string };
+  | { tick: number; robot: number; kind: 'repairFailed'; part: string; why: string }
+  /** Stress (prototype): the seam between parts `a` and `b` snapped at `x`, `y`, at `load` N of its `rating`. */
+  | { tick: number; robot: number; kind: 'snap'; a: string; b: string; x: number; y: number; nx: number; ny: number; load: number; rating: number };
 
 /** M15: the velocity change in one step (m/s) from which a hit is logged as an `impact` event. */
 export const IMPACT_HEARD = 2;
@@ -504,6 +507,18 @@ export class World {
   /** World rule Heat (`heat.ts`), off by default; logged like the rules above. */
   private heatOn = false;
   private pendingHeat: boolean | undefined;
+  /**
+   * Stress (prototype): the `structure` world rule. Off by default; while off no structure code runs, nothing is
+   * recorded and nothing is hashed, so old worlds hash as before.
+   */
+  private structureOn = false;
+  private pendingStructure: boolean | undefined;
+  /** Each robot's bond graph, rebuilt when its bodies are. */
+  private graphs = new Map<Robot, RobotGraph>();
+  /** Ticks each robot's forces have been gathered since its last solve. */
+  private structureTicks = new Map<Robot, number>();
+  /** Forces recorded this tick while the rule is on: body, force, world point. */
+  private recordedForces: number[] = [];
   /** Robots put down by hand since the last step (`moveRobot`), for that step's log entry. */
   private movedByHand: RobotMove[] = [];
   /** While a robot is put down by hand: where its bodies go, read by its rebuild in place of where they are (`motion`). */
@@ -721,6 +736,11 @@ export class World {
     const grid = file.terrain ? terrainGridOf(file.terrain) : undefined;
     // Fork #3 (b): the file the world (and so its replay) keeps has the grid baked in, the recipe only a label.
     this.file = grid && file.terrain?.cells === undefined ? bakeTerrain(file, grid) : file;
+    // Stress: a world file can start with the structure rule on (`structure: true`).
+    if (file.structure === true) {
+      this.structureOn = true;
+      this.physics.recordForces((id, fx, fy, px, py) => this.recordedForces.push(id, fx, fy, px, py));
+    }
     const built = buildWorld(this.physics, file, grid);
     this.terra = grid ? new Terrain(this.physics, grid) : undefined;
     built.boxIds.forEach((id, i) => {
@@ -902,6 +922,13 @@ export class World {
       if (!this.heatOn) for (const robot of this.robots) clearHeat(robot);
     }
     this.pendingHeat = undefined;
+    if (this.pendingStructure !== undefined) {
+      change.structure = this.pendingStructure;
+      this.structureOn = this.pendingStructure;
+      this.physics.recordForces(this.structureOn ? (id, fx, fy, px, py) => this.recordedForces.push(id, fx, fy, px, py) : undefined);
+      if (!this.structureOn) this.graphs.clear();
+    }
+    this.pendingStructure = undefined;
     if (this.movedByHand.length > 0) {
       change.move = this.movedByHand;
       this.movedByHand = [];
@@ -971,6 +998,7 @@ export class World {
     this.weaponBodies = undefined;
     if (this.heatOn) for (const robot of this.robots) runHeat(robot, this.dt, (part) => chunkIndex(robot, part.id));
     this.grapples.run(this.gh());
+    if (this.structureOn) this.runStructure();
     this.damagePhase();
     if (this.terra) {
       const t = this.terra.settle();
@@ -5132,6 +5160,207 @@ export class World {
     return this.pendingHeat ?? this.heatOn;
   }
 
+  /** Stress (prototype): the `structure` rule on or off, from the next tick on (logged, so replays match). */
+  setStructure(on: boolean): void {
+    this.pendingStructure = on === this.structureOn ? undefined : on;
+  }
+
+  get structure(): boolean {
+    return this.pendingStructure ?? this.structureOn;
+  }
+
+  /** A robot's graph, built anew when its bodies were rebuilt. */
+  private graphOf(robot: Robot): RobotGraph {
+    let g = this.graphs.get(robot);
+    if (!g || g.version !== robot.version || g.chunks !== robot.chunks) {
+      const was = g;
+      g = buildGraph(robot);
+      if (was) carryLoads(was, g);
+      this.graphs.set(robot, g);
+      this.structureTicks.set(robot, 0);
+    }
+    return g;
+  }
+
+  /**
+   * Stress: after the physics step, every robot's seams take their load (`structure/structure.ts`). Recorded forces
+   * and contacts (the ground, shots, debris and other robots) go to the cell they acted on every tick; each robot
+   * solves every STRIDE ticks (staggered by robot id) with those ticks' forces averaged, fatigue grows, and the worst
+   * seams past their limit snap (at most MAX_SNAPS a robot a solve): the smaller part's faces on that seam are cut
+   * and the damage phase splits the robot as a decoupler's would. Parts lose no health.
+   */
+  private runStructure(): void {
+    for (const robot of [...this.graphs.keys()]) {
+      if (this.byId.get(robot.id) !== robot) {
+        this.graphs.delete(robot);
+        this.structureTicks.delete(robot);
+      }
+    }
+    // Where each body's forces go: its robot's group graph, and its pose this tick (read once).
+    type Owner = { robot: Robot; gg: GroupGraph; c: number; s: number; x: number; y: number };
+    const byBody = new Map<BodyId, Owner>();
+    for (const robot of this.robots) {
+      // A robot rebuilt since its graph was made (split, a part made or let go) gets a new graph on its own solve tick
+      // only: its forces until then are not gathered. A titan that keeps building rebuilds at most STRIDE ticks apart.
+      const had = this.graphs.get(robot);
+      const fresh = had !== undefined && had.version === robot.version && had.chunks === robot.chunks;
+      if (!fresh && (this.tickCount + robot.id) % STRIDE !== 0) continue;
+      const graph = this.graphOf(robot);
+      for (const gg of graph.groups) {
+        const body = robot.groups[gg.group]?.bodyId;
+        if (body === undefined || gg.cx.length === 0) continue;
+        const st = this.physics.state(body);
+        byBody.set(body, { robot, gg, c: cos(st.angle), s: sin(st.angle), x: st.x, y: st.y });
+      }
+    }
+    // The cell under a world point, else the nearest cell (of `node` when given).
+    const cellAt = (o: Owner, x: number, y: number, node = -1): number => {
+      const dx = x - o.x;
+      const dy = y - o.y;
+      const lx = o.c * dx + o.s * dy;
+      const ly = -o.s * dx + o.c * dy;
+      const gg = o.gg;
+      const direct = gg.cellAt.get(cellKey(Math.round(lx), Math.round(ly)));
+      if (direct !== undefined && (node < 0 || gg.cnode[direct] === node)) return direct;
+      const list = node >= 0 ? gg.nodeCells[node] : undefined;
+      let best = list?.[0] ?? 0;
+      let bestD = Infinity;
+      const n = list ? list.length : gg.cx.length;
+      for (let k = 0; k < n; k++) {
+        const i = list ? (list[k] as number) : k;
+        const ex = (gg.cx[i] as number) - lx;
+        const ey = (gg.cy[i] as number) - ly;
+        const d = ex * ex + ey * ey;
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      return best;
+    };
+    const f = this.recordedForces;
+    for (let k = 0; k + 4 < f.length; k += 5) {
+      const o = byBody.get(f[k] as number);
+      if (!o) continue;
+      const i = cellAt(o, f[k + 3] as number, f[k + 4] as number);
+      o.gg.fx[i] = (o.gg.fx[i] as number) + (f[k + 1] as number);
+      o.gg.fy[i] = (o.gg.fy[i] as number) + (f[k + 2] as number);
+    }
+    this.recordedForces = [];
+    // Contacts: the impulse on body1 is -j, on body2 +j (as `contactCrash` reads them), as a force over the step.
+    // Contacts between bodies of one robot are inside it (a joint's parts touching), not outside forces.
+    if (byBody.size > 0) {
+      const inv = 1 / this.dt;
+      // Only parts on the outside of a group can touch anything: a titan's inside is most of its colliders.
+      const outside = (body: BodyId, owner: string | undefined): boolean => {
+        const o = byBody.get(body);
+        if (!o || owner === undefined) return true;
+        const i = o.gg.idNode.get(owner);
+        return i === undefined || o.gg.outer[i] === 1;
+      };
+      for (const ct of this.physics.contactImpulses(byBody.keys(), undefined, outside)) {
+        const o1 = byBody.get(ct.body1);
+        const o2 = byBody.get(ct.body2);
+        if (o1 && o2 && o1.robot === o2.robot) continue;
+        for (const [o, sign, ownerId] of [[o1, -1, ct.owner1], [o2, 1, ct.owner2]] as const) {
+          if (!o) continue;
+          const node = ownerId !== undefined ? (o.gg.idNode.get(ownerId) ?? -1) : -1;
+          const i = cellAt(o, ct.px, ct.py, node);
+          o.gg.kx[i] = (o.gg.kx[i] as number) + sign * ct.jx * inv;
+          o.gg.ky[i] = (o.gg.ky[i] as number) + sign * ct.jy * inv;
+        }
+      }
+    }
+    for (const o of byBody.values()) spreadContacts(o.gg, this.dt);
+    for (const robot of this.robots) {
+      const graph = this.graphs.get(robot);
+      if (!graph || graph.version !== robot.version || graph.chunks !== robot.chunks) continue;
+      const ticks = (this.structureTicks.get(robot) ?? 0) + 1;
+      if ((this.tickCount + robot.id) % STRIDE !== 0) {
+        this.structureTicks.set(robot, ticks);
+        continue;
+      }
+      this.structureTicks.set(robot, 0);
+      pruneGone(graph, robot);
+      const dt = ticks * this.dt;
+      const snaps: Bond[] = [];
+      const settling = (this.tickCount - robot.spawnTick) * this.dt < SETTLE;
+      for (const gg of graph.groups) {
+        const body = robot.groups[gg.group]?.bodyId;
+        if (body === undefined || gg.bonds.length === 0) {
+          gg.fx.fill(0);
+          gg.fy.fill(0);
+          continue;
+        }
+        const st = this.physics.state(body);
+        solveGroup(gg, { w: st.w, gravity: this.gravityY, cos: cos(st.angle), sin: sin(st.angle), dt, ticks });
+        if (settling) continue;
+        // Nothing over what it holds and nothing left to snap: no seam tires (the usual solve).
+        if (gg.over === 0 && !gg.due) continue;
+        gg.due = false;
+        for (const b of gg.bonds) {
+          if (b.ratio <= 1 && !b.due) continue;
+          b.due = false;
+          if (gg.gone[b.ia] === 1 || gg.gone[b.ib] === 1) continue;
+          const was = b.a.strain?.get(b.b.id) ?? 0;
+          const now = was + fatigueStep(b.ratio, dt);
+          if (now > was) {
+            // Kept on both parts (the same number), so a heal on either finds its seams without a search.
+            (b.a.strain ??= new Map<string, number>()).set(b.b.id, now > 1 ? 1 : now);
+            (b.b.strain ??= new Map<string, number>()).set(b.a.id, now > 1 ? 1 : now);
+          }
+          if (now >= 1 || b.ratio > SNAP_NOW) snaps.push(b);
+        }
+      }
+      if (snaps.length === 0) continue;
+      // Worst first; ties in graph order (stable sort).
+      snaps.sort((x, y) => y.ratio - x.ratio);
+      // Seams left for a later solve (past MAX_SNAPS) are looked at again then, whatever their load.
+      for (const b of snaps.slice(MAX_SNAPS)) {
+        b.due = true;
+        const gg = graph.groups.find((q) => q.nodes[b.ia] === b.a);
+        if (gg) gg.due = true;
+      }
+      for (const b of snaps.slice(0, MAX_SNAPS)) {
+        b.cutPart.cut = [...(b.cutPart.cut ?? []), ...b.cutFaces.filter((fc) => !(b.cutPart.cut ?? []).includes(fc))];
+        b.a.strain?.delete(b.b.id);
+        b.b.strain?.delete(b.a.id);
+        this.dirty.add(robot);
+        const at = this.seamWorld(robot, b);
+        this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'snap', a: b.a.id, b: b.b.id, x: at.x, y: at.y, nx: at.nx, ny: at.ny, load: b.load, rating: b.rating });
+      }
+    }
+  }
+
+  /** A seam's middle and direction in the world. */
+  private seamWorld(robot: Robot, b: Bond): { x: number; y: number; nx: number; ny: number } {
+    const st = this.physics.state(robot.groups[b.a.group]?.bodyId ?? 0);
+    const c = cos(st.angle);
+    const n = sin(st.angle);
+    return { x: st.x + c * b.mx - n * b.my, y: st.y + n * b.mx + c * b.my, nx: c * b.nx - n * b.ny, ny: n * b.nx + c * b.ny };
+  }
+
+  /**
+   * Stress, for views: a robot's seams as last solved, world frame: middle, direction across the seam (a to b), load
+   * over rating, fatigue, load and rating. Empty while the rule is off.
+   */
+  bondView(robotId: number): { a: string; b: string; x: number; y: number; nx: number; ny: number; body: BodyId; lx: number; ly: number; lnx: number; lny: number; faces: number; ratio: number; fatigue: number; load: number; rating: number }[] {
+    const robot = this.byId.get(robotId);
+    const graph = robot ? this.graphs.get(robot) : undefined;
+    // A graph from before the robot was rebuilt (a split this tick) is stale until the next tick's solve.
+    if (!robot || !graph || !this.structureOn || graph.version !== robot.version || graph.chunks !== robot.chunks) return [];
+    const out: ReturnType<World['bondView']> = [];
+    for (const gg of graph.groups) {
+      if (!robot.groups[gg.group]) continue;
+      for (const b of gg.bonds) {
+        if (gg.gone[b.ia] === 1 || gg.gone[b.ib] === 1) continue;
+        const w = this.seamWorld(robot, b);
+        out.push({ a: b.a.id, b: b.b.id, ...w, body: robot.groups[gg.group]?.bodyId ?? 0, lx: b.mx, ly: b.my, lnx: b.nx, lny: b.ny, faces: b.faces, ratio: b.ratio, fatigue: b.a.strain?.get(b.b.id) ?? 0, load: b.load, rating: b.rating });
+      }
+    }
+    return out;
+  }
+
   /**
    * Every part with a known behavior plans its action, each chunk's pool grants what it can (`05`: proportional
    * brownout), then every action runs with its grant. Robots in spawn order, parts in blueprint order. `early` runs
@@ -5568,6 +5797,20 @@ export class World {
     if (this.limpRule) h.addString('limp');
     // World rule Heat. Off adds nothing, so worlds without it hash as before.
     if (this.heatOn) h.addString('heat');
+    // Stress: the rule and every seam's fatigue. Off adds nothing, so worlds without it hash as before.
+    if (this.structureOn) {
+      h.addString('structure');
+      for (const robot of this.robots) {
+        for (const part of robot.parts.values()) {
+          if (!part.strain || part.strain.size === 0) continue;
+          h.addString(part.id);
+          for (const [other, v] of part.strain) {
+            h.addString(other);
+            h.addF64(v);
+          }
+        }
+      }
+    }
     // Grapple ropes. None out adds nothing, so worlds without ropes hash as before.
     this.grapples.hashInto(h, this.gh());
     // Repair tanks and jobs. A robot that never got an order through adds nothing, so worlds without repair hash as before.

@@ -345,6 +345,13 @@ export class PhysicsWorld {
   }
 
   /** The fixed step, seconds. */
+  /** Stress (prototype): told every `addForceAt` while set (the `structure` rule is on). */
+  private recorder: ((id: BodyId, fx: number, fy: number, px: number, py: number) => void) | undefined;
+
+  recordForces(recorder: ((id: BodyId, fx: number, fy: number, px: number, py: number) => void) | undefined): void {
+    this.recorder = recorder;
+  }
+
   get dt(): number {
     return this.stepSeconds;
   }
@@ -968,6 +975,7 @@ export class PhysicsWorld {
    */
   addForceAt(id: BodyId, fx: number, fy: number, px: number, py: number): void {
     const body = this.body(id);
+    if (this.recorder) this.recorder(id, fx, fy, px, py);
     const { a, b } = this.vectors(fx, fy, px, py);
     // `addForceAtPoint` as Rapier's own wrapper makes it, with two kept vectors in place of two made and freed each call.
     this.world.bodies.raw.rbAddForceAtPoint(body.handle, a, b, true);
@@ -1493,14 +1501,15 @@ export class PhysicsWorld {
    * the first substep included (measured on 0.20: they match the bodies' momentum change, where adding the first
    * step's own impulses counted that hit twice).
    */
-  contactImpulses(ids: Iterable<BodyId>, more?: (found: Iterable<ContactImpulse>, asked: ReadonlySet<BodyId>) => Iterable<BodyId>): ContactImpulse[] {
+  contactImpulses(ids: Iterable<BodyId>, more?: (found: Iterable<ContactImpulse>, asked: ReadonlySet<BodyId>) => Iterable<BodyId>, keep?: (id: BodyId, owner: string | undefined) => boolean): ContactImpulse[] {
     const found = new Map<string, ContactImpulse>();
     const asked = new Set<BodyId>();
     const ask = (list: Iterable<BodyId>): void => {
       for (const id of list) {
         if (asked.has(id)) continue;
         asked.add(id);
-        for (const handle of this.collidersOf(id)) this.manifoldsOf(handle, found);
+        // `keep` (stress): only the colliders it keeps are asked; contacts on others are still found from the other side.
+        for (const handle of this.collidersOf(id)) if (!keep || keep(id, this.owners.get(handle))) this.manifoldsOf(handle, found);
       }
     };
     ask(ids);

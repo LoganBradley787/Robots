@@ -112,6 +112,7 @@ export function parseReplay(raw: unknown): ReplayFile {
     if (!Array.isArray(o.inputs)) throw new ReplayError(`inputs[${i}].inputs must be a list`);
     const world = o.world === undefined ? undefined : obj(o.world, `inputs[${i}].world`);
     if (world && world.unlimitedEnergy !== undefined && typeof world.unlimitedEnergy !== 'boolean') throw new ReplayError(`inputs[${i}].world.unlimitedEnergy must be true or false`);
+    if (world && world.structure !== undefined && typeof world.structure !== 'boolean') throw new ReplayError(`inputs[${i}].world.structure must be true or false`);
     if (world && world.noSmokeOrJam !== undefined && typeof world.noSmokeOrJam !== 'boolean') throw new ReplayError(`inputs[${i}].world.noSmokeOrJam must be true or false`);
     if (world && world.faraday !== undefined && typeof world.faraday !== 'boolean') throw new ReplayError(`inputs[${i}].world.faraday must be true or false`);
     if (world && world.limp !== undefined && typeof world.limp !== 'boolean') throw new ReplayError(`inputs[${i}].world.limp must be true or false`);
@@ -138,6 +139,7 @@ export function parseReplay(raw: unknown): ReplayFile {
               ...(world.faraday === undefined ? {} : { faraday: world.faraday as boolean }),
               ...(world.limp === undefined ? {} : { limp: world.limp as boolean }),
               ...(world.heat === undefined ? {} : { heat: world.heat as boolean }),
+              ...(world.structure === undefined ? {} : { structure: world.structure as boolean }),
               ...(moves ? { move: moves } : {}),
               ...(strips ? { strip: strips } : {}),
               ...(edits ? { terrain: edits } : {}),
@@ -201,6 +203,7 @@ export class ReplayPlayer {
     if (change?.faraday !== undefined) world.setFaraday(change.faraday);
     if (change?.limp !== undefined) world.setLimp(change.limp);
     if (change?.heat !== undefined) world.setHeat(change.heat);
+    if (change?.structure !== undefined) world.setStructure(change.structure);
     if (change?.clearDebris) world.clearDebris();
     // Before the removals: a robot moved and then removed by hand was moved first.
     for (const m of change?.move ?? []) world.moveRobot(m.robot, m.x, m.y, m.angle);

@@ -59,6 +59,7 @@ export interface DuelOptions {
   faraday?: boolean;
   /** World rule Heat from the start. */
   heat?: boolean;
+  structure?: boolean;
   /** Seconds between rows of the report (default 10). */
   sampleEverySeconds?: number;
   /** More robots (`--add`), placed for side a or b; they never decide the match. */
@@ -220,6 +221,8 @@ export interface DuelReport {
   terrain?: { recipe: string; cellsLost: number; cellsFilled: number; remeshes: number };
   /** World rule Heat (`--heat`): each side's lasers' strength while they burned, the hottest weapon, radiators lost. */
   heat?: { a: string; b: string };
+  /** Stress (prototype): every seam that snapped under the structure rule. Absent when none did. */
+  snaps?: { t: number; robot: number; a: string; b: string; load: number; rating: number }[];
   finalHash: string;
 }
 
@@ -463,6 +466,7 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
     const heatA = new HeatTally();
     const heatB = new HeatTally();
     const radiatorsLost = [0, 0];
+    if (opts.structure) world.setStructure(true);
     const [wa, wb] = watches as [SideWatch, SideWatch];
     const watchOf = (robot: number): SideWatch | undefined => watches[teamOf.get(robot) ?? -1];
 
@@ -568,6 +572,10 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
       scriptPeaks: clock.peaks(),
       ...(world.terra ? { terrain: { recipe: world.file.terrain?.recipe ?? 'hand drawn', ...world.terra.stats } } : {}),
       ...(opts.heat ? { heat: { a: `${heatA.line('a', world.dt)}; radiators lost: ${radiatorsLost[0]}`, b: `${heatB.line('b', world.dt)}; radiators lost: ${radiatorsLost[1]}` } } : {}),
+      ...(() => {
+        const snaps = world.events.flatMap((e) => (e.kind === 'snap' ? [{ t: e.tick * world.dt, robot: e.robot, a: e.a, b: e.b, load: e.load, rating: e.rating }] : []));
+        return snaps.length > 0 ? { snaps } : {};
+      })(),
       finalHash: world.hash(),
     };
   } finally {
@@ -679,6 +687,13 @@ export function formatDuel(r: DuelReport): string {
   const t = r.timing;
   lines.push(`time per tick on this machine: ${f(t.avgMs)} ms average, ${f(t.p95Ms)} ms 95th percentile, ${f(t.worstMs)} ms worst (scripts ${f(t.scriptMs)}, the rest ${f(t.restMs)}, ${t.callsPerTick.toFixed(1)} script calls per tick)`);
   if (r.terrain) lines.push(`terrain: ${r.terrain.recipe}, ${r.terrain.cellsLost} cells blown or dug away, ${r.terrain.cellsFilled} filled, ${r.terrain.remeshes} chunk remeshes`);
+  for (const sn of (r.snaps ?? []).slice(0, 40)) lines.push(`t=${f(sn.t)} snap robot ${sn.robot} ${sn.a}|${sn.b} at ${Math.round(sn.load)} N of ${Math.round(sn.rating)} N`);
+  if ((r.snaps?.length ?? 0) > 40) {
+    lines.push(`and ${(r.snaps?.length ?? 0) - 40} more snaps`);
+    const per = new Map<number, number>();
+    for (const sn of r.snaps ?? []) per.set(Math.floor(sn.t), (per.get(Math.floor(sn.t)) ?? 0) + 1);
+    lines.push(`snaps by second: ${[...per].map(([s, n]) => `${s}s ${n}`).join(', ')}`);
+  }
   lines.push(`hash: ${r.finalHash}`);
   return lines.join('\n');
 }

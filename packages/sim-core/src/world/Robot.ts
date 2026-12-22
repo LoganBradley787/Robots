@@ -129,6 +129,11 @@ export interface PartInstance {
   holder?: Robot;
   /** Index of the body group that owns this part. */
   group: number;
+  /**
+   * Stress: fatigue (0 to 1) of this part's seams to later parts, by the other part's id. Only under the
+   * `structure` world rule; hashed then.
+   */
+  strain?: Map<string, number>;
   /** Offset of this part's cell from its group's origin cell, in meters (body frame). */
   localX: number;
   localY: number;

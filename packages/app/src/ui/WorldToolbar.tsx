@@ -68,6 +68,9 @@ export interface WorldActions {
   toggleFaraday(): void;
   /** World rule Heat: lasers and guns warm and slow when hot, radiators cool them. */
   toggleHeat(): void;
+  /** Stress (prototype): the structure rule and its X-ray view. */
+  toggleStructure(): void;
+  toggleXray(): void;
   toggleDeployTeam(): void;
   /** M15: sound off and on, its volume (0 to 1), and whether far sounds arrive late. */
   toggleMute(): void;
@@ -143,7 +146,7 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
           </>
         )}
       </BarMenu>
-      <BarMenu label="Sandbox" title="World rules (Limping, energy), stress test, clearing up, replays" align="right">
+      <BarMenu label="Sandbox" title="World rules (Limping, Heat, Structure, energy), stress test, clearing up, replays" align="right">
         {(close) => (
           <>
             <div class="mi-head">World rules</div>
@@ -155,6 +158,11 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
               title="Hurt parts work worse from the first hit: propellers and thrusters push less and sputter below half health, wheels, gyros and rotators lose torque, guns spray, lasers burn weaker, sensors see less far, damaged batteries leak. Hurt parts smoke."
             />
             <div class="mi-note">Hurt parts get weaker, smoke and sputter</div>
+            <Row label="Heat" state={onOff(v.heat)} on={v.heat} onPick={actions.toggleHeat} title="Lasers and guns warm as they work and glow red, orange, then white. Past half hot they slow down (a thinner beam, slower fire), down to nothing when full. Radiators anywhere on the robot cool them, turrets too, while their fins face open air. Shoot the enemy's radiators to slow its weapons." />
+            <div class="mi-note">Lasers and guns slow when hot, radiators cool them</div>
+            <Row label="Structure: seams crack and snap" state={onOff(v.structure)} on={v.structure} onPick={actions.toggleStructure} title="Every seam between two parts carries a load: thrust, weight, hits and rams, worked out across every line through the robot like a beam. A face holds what its weaker part holds (tougher parts hold more, damaged parts less; wide joints hold bending as width squared). Past that it tires and cracks, and it snaps for good when worn out or hit hard: the robot splits there." />
+            <div class="mi-note">Seams carry loads, crack and snap</div>
+            <Row label="Stress X-ray  [/]" state={onOff(v.xray)} on={v.xray} onPick={actions.toggleXray} title="Dims the robots and colors every seam by its load: blue light, yellow 65%, white-hot at its rating, red past 150%. Cracks in white. Hover a seam for its numbers. Needs Structure on." />
             <Row
               label="Ion test: armor shields"
               state={onOff(v.faraday)}
@@ -178,7 +186,6 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
               title="Robot scripts run on the browser's JavaScript engine instead of QuickJS: several times faster, the same results. Scripts it cannot vouch for (ones that catch errors, use eval or risky regular expressions) still run on QuickJS. Switching reloads the page."
             />
             <Row label="Smoke and jammers do nothing" state={onOff(v.noSmokeOrJam)} on={v.noSmokeOrJam} onPick={actions.toggleNoSmokeOrJam} title="Smoke pods and jammers still go off and show, but blind and hide nothing, and smoke no longer weakens lasers. Flares still fool sensors." />
-            <Row label="Heat" state={onOff(v.heat)} on={v.heat} onPick={actions.toggleHeat} title="Lasers and guns warm as they work and glow red, orange, then white. Past half hot they slow down (a thinner beam, slower fire), down to nothing when full. Radiators anywhere on the robot cool them, turrets too, while their fins face open air. Shoot the enemy's radiators to slow its weapons." />
             <div class="mi-sep" />
             <TerrainBlock save={v.brush !== undefined ? actions.saveTerrain : undefined} />
             <div class="mi-sep" />

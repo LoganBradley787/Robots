@@ -68,6 +68,9 @@ export function soundsFor(ev: WorldEvent, parts: PartSounds): EventSound[] {
         { name: 'decouple', gain: 1.3, rate: 0.55, must: true },
         { name: 'thud', gain: 1.1, rate: 0.7, must: true },
       ];
+    case 'snap':
+      // Stress: a seam tearing. A low, loud crack: the decoupler's clack, pitched down, with a rattle.
+      return [{ name: 'decouple', gain: 0.9, rate: 0.6 }, { name: 'rattle', gain: 0.5, rate: 0.8 }];
     case 'impact': {
       // Louder the harder it hit and the heavier it is; lower the heavier it is.
       const hard = Math.min(1, (ev.dv - 2) / 14);
@@ -165,6 +168,17 @@ export class SoundScene {
       backfire: (type) => Math.min(1, (def(type)?.cannon?.backfire ?? 0) / 80),
     };
     for (const snd of soundsFor(ev, parts)) this.ask(snd.name, at.x ?? 0, at.y ?? 0, snd.gain, snd.rate, snd.must === true);
+  }
+
+  /**
+   * Stress: a seam over its rating groans now and then (a low rattle), louder and more often the further over it is.
+   * `dt` is the sim time this frame covers, so a paused world is quiet.
+   */
+  groan(x: number, y: number, ratio: number, dt: number): void {
+    if (!this.engine?.ready || this.current.muted || !(dt > 0)) return;
+    const over = Math.min(1.5, ratio - 1);
+    if (Math.random() >= dt * (0.8 + 2.5 * over)) return;
+    this.ask('rattle', x, y, 0.2 + 0.3 * over, 0.42 + 0.1 * Math.random());
   }
 
   /** Once per drawn frame: moves the ear to the camera, plays what was queued, and updates the loops. */

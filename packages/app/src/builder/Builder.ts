@@ -1,4 +1,4 @@
-import { addTagToParts, partAt, staticStats, toFileJson, validateBlueprint, type Blueprint, type Issue, type PartRegistry, type StaticStats } from '@robots/sim-core';
+import { addTagToParts, partAt, staticStats, staticStress, toFileJson, validateBlueprint, type Blueprint, type Issue, type PartRegistry, type StaticStats } from '@robots/sim-core';
 import { panByPixels } from '../render/camera';
 import type { Store } from '../ui/store';
 import type { AppState, CursorNote } from '../ui/appState';
@@ -493,6 +493,14 @@ export class Builder {
   }
 
   /** Returns true when the key was a builder shortcut. */
+  /** Stress (prototype): the X-ray on the bench (the same switch as the world's, key /). */
+  private xray = false;
+
+  setXray(on: boolean): void {
+    this.xray = on;
+    this.scene.drawStress(on ? staticStress(this.draft, this.registry) : undefined);
+  }
+
   onKeyDown(e: KeyboardEvent): boolean {
     if (e.key === 'Shift') this.setShift(true);
     const mod = e.metaKey || e.ctrlKey;
@@ -624,6 +632,7 @@ export class Builder {
       this.problems = scriptProblems(bp, this.registry);
       this.stats = staticStats(bp, this.registry);
       this.scene.drawParts(bp, this.registry);
+      if (this.xray) this.scene.drawStress(staticStress(bp, this.registry));
     }
     const e = this.editor;
     if (this.controls?.bp !== bp) this.controls = undefined;

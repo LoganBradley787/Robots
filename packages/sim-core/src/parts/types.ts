@@ -435,6 +435,12 @@ export interface PartDef {
    */
   shellDamage?: number;
   /**
+   * Stress: what a face to this part holds, N, under the `structure` world rule, at full health (less as it is
+   * damaged). A face holds the smaller of its two parts' values. Absent: 500 N per point of health
+   * (`structure/structure.ts`). Unread when the rule is off.
+   */
+  bond?: number;
+  /**
    * Share of a laser beam's damage the part takes (Logan, 2026-10-24: lasers burnt through titans' armor in full, so
    * two laser titans tunnelled to cores and armor stopped mattering). 1 when absent. Armor plates are 0.25.
    */

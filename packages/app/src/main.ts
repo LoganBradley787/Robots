@@ -135,6 +135,9 @@ async function boot(): Promise<void> {
   if (!replay && query.get('unlimited') === '1') worldScreen.toggleUnlimitedEnergy();
 
   const registry = defaultRegistry();
+  // Stress (prototype): `&structure` turns the structure rule on from the start, `&xray` the X-ray view.
+  if (query.has('structure')) worldScreen.setStructure(true);
+  if (query.has('xray')) worldScreen.setXray(true);
   // The hotbar and the recent row live in the browser (M16). A browser with storage switched off just forgets them.
   const remembered = (key: string): string | null => {
     try {
@@ -358,6 +361,12 @@ async function boot(): Promise<void> {
   };
 
   const worldKeys = worldScreen.keyActions();
+  // Stress: the X-ray switch is shared by the world and the builder.
+  worldKeys.toggleXray = () => {
+    worldScreen.toggleXray();
+    builder.setXray(worldScreen.xray);
+  };
+  if (query.has('xray')) builder.setXray(true);
   worldScreen.onView = (world) => store.set({ world });
   worldScreen.onClock = (clock) => store.set({ clock });
   worldScreen.onNotice = (message) => notify(store, message);
@@ -423,6 +432,11 @@ async function boot(): Promise<void> {
     toggleLimp: () => worldScreen.toggleLimp(),
     toggleFaraday: () => worldScreen.toggleFaraday(),
     toggleHeat: () => worldScreen.toggleHeat(),
+    toggleStructure: () => worldScreen.toggleStructure(),
+    toggleXray: () => {
+      worldScreen.toggleXray();
+      builder.setXray(worldScreen.xray);
+    },
     toggleDeployTeam: () => worldScreen.toggleDeployTeam(),
     toggleMute: () => worldScreen.sound.set({ muted: !worldScreen.sound.settings.muted }),
     setVolume: (volume) => worldScreen.sound.set({ volume }),
@@ -1027,6 +1041,13 @@ async function boot(): Promise<void> {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || code === '' || worldKeyLabel(code) !== undefined) return;
       if (worldScreen.controlledId !== undefined) e.preventDefault();
       worldScreen.keys.down('keyboard', keyName({ code }));
+      return;
+    }
+    // Stress: / is the X-ray in the builder too (the robot at full throttle on the bench).
+    if (codeOf(e) === 'Slash' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      worldScreen.toggleXray();
+      builder.setXray(worldScreen.xray);
       return;
     }
     if (builder.onKeyDown(e)) e.preventDefault();

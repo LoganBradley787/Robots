@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "name": "stress-wing",
+  "kind": "yours",
+  "grid": [
+    "k  k  k  k  k  k  k  k  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  k  k  k  k  k  k  k  k",
+    "F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F",
+    ".  .  .  .  .  .  .  .  .  .  .  .  .  Z  Z  Z  Z  Z  .  .  .  .  .  .  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  .  .  .  .  .  .  Z  Z  C  Z  Z  .  .  .  .  .  .  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  .  .  .  .  .  A  A  A  A  A  A  A  .  .  .  .  .  .  .  .  .  .  .  ."
+  ],
+  "legend": {
+    "k": {
+      "part": "booster",
+      "rot": 180,
+      "auto": false,
+      "tags": [
+        "tip"
+      ]
+    }
+  },
+  "bindings": [
+    {
+      "key": "h",
+      "mode": "script",
+      "script": "rip"
+    }
+  ],
+  "scripts": [
+    {
+      "id": "rip",
+      "source": {
+        "file": "stress-wing.rip.js"
+      }
+    }
+  ]
+}

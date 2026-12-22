@@ -15,7 +15,7 @@ describe('flagProblem (review T3)', () => {
   });
 
   it('refuses a misspelled flag with the nearest real one', () => {
-    expect(flagProblem('run', ['secnds'])).toBe('unknown flag --secnds; did you mean --seconds? (run takes --world, --terrain, --seconds, --seed, --x, --y, --keys, --unlimited, --no-smoke-jam, --limp, --faraday, --heat, --team, --flip, --rot, --drop, --json)');
+    expect(flagProblem('run', ['secnds'])).toBe('unknown flag --secnds; did you mean --seconds? (run takes --world, --terrain, --seconds, --seed, --x, --y, --keys, --unlimited, --no-smoke-jam, --limp, --faraday, --heat, --structure, --team, --flip, --rot, --drop, --json)');
     expect(flagProblem('run', ['seconds', 'sead'])).toContain('unknown flag --sead; did you mean --seed?');
     expect(flagProblem('tournament', ['sed'])).toContain('did you mean --seeds?');
     expect(flagProblem('run', ['banana'])).toMatch(/^unknown flag --banana \(run takes /);
@@ -23,7 +23,7 @@ describe('flagProblem (review T3)', () => {
 
   it("refuses another command's flag", () => {
     expect(flagProblem('run', ['axis'])).toMatch(/^--axis is not a flag of run \(run takes /);
-    expect(flagProblem('duel', ['y'])).toBe('--y is not a flag of duel (duel takes --ya, --yb, --x, --seed, --seconds, --world, --terrain, --bounds, --no-smoke-jam, --limp, --faraday, --heat, --add, --engine, --json, --guard)');
+    expect(flagProblem('duel', ['y'])).toBe('--y is not a flag of duel (duel takes --ya, --yb, --x, --seed, --seconds, --world, --terrain, --bounds, --no-smoke-jam, --limp, --faraday, --heat, --structure, --add, --engine, --json, --guard)');
     expect(flagProblem('duel', ['bound'])).toMatch(/^unknown flag --bound; did you mean --bounds\? \(duel takes /);
     expect(flagProblem('validate', ['json'])).toBe('--json is not a flag of validate (validate takes no flags)');
     expect(flagProblem('determinism', ['json'])).toMatch(/^--json is not a flag of determinism/);

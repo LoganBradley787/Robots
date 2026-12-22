@@ -73,7 +73,7 @@ function join(path: string, key: string): string {
 }
 
 const DEF_KEYS = [
-  'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage', 'electric', 'ionShield', 'ion',
+  'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage', 'electric', 'ionShield', 'ion', 'bond',
   'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'heat', 'radiator', 'cannon', 'drill', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags', 'limp',
 ] as const;
 
@@ -213,6 +213,11 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
   if (o.ionShield !== undefined) {
     if (typeof o.ionShield !== 'boolean') r.fail('ionShield', 'must be true or false (whether it shields what is behind it from an ion burst)');
     def.ionShield = o.ionShield as boolean;
+  }
+  if (o.bond !== undefined) {
+    const f = r.num(o, 'bond', '');
+    if (!(f > 0) || f > 1e7) r.fail('bond', 'must be a positive number of newtons up to 10000000 (what a face to this part holds under the structure rule; without it, 500 N per point of health: a frame holds 30000)');
+    def.bond = f;
   }
   if (o.shellDamage !== undefined) {
     const f = r.num(o, 'shellDamage', '');

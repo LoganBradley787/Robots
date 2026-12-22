@@ -22,6 +22,7 @@ export interface RunOptions {
   faraday?: boolean;
   /** World rule Heat from the start. */
   heat?: boolean;
+  structure?: boolean;
   /** Other blueprints spawned mid-run (a bomb dropped on the robot). */
   drops?: readonly Drop[];
   /** The robot's team (M8); 0 when absent. */
@@ -112,6 +113,7 @@ export async function runSim(file: WorldFile, blueprint: unknown, opts: RunOptio
     if (opts.heat) world.setHeat(true);
     const heat = opts.heat ? new HeatTally() : undefined;
     const heatLines: string[] = [];
+    if (opts.structure) world.setStructure(true);
     if (opts.keys && opts.keys.length > 0 && !world.canControl(robot.id)) throw new Error(`${robot.name} has no core, so keys cannot control it`);
     const inputs = timelineInputs(opts.keys ?? [], robot.id, world.dt);
     const known = world.controller(robot.id)?.keys ?? [];

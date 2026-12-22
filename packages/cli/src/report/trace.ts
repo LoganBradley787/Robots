@@ -151,6 +151,9 @@ export class Tracer {
         case 'split':
           push(e.robot, 'split', `split: ${e.pieces.map((id) => this.letter(id)).join(', ')} broke off`);
           break;
+        case 'snap':
+          push(e.robot, 'snap', `seam ${e.a}|${e.b} snapped at ${Math.round(e.load)} N of ${Math.round(e.rating)} N (${Math.round((100 * e.load) / e.rating)}%)`);
+          break;
         case 'decoupled': {
           // The robot's tilt when it lets go: a missile leaves along the robot's aim, tilt included.
           const r = w.robots.find((x) => x.id === e.robot);

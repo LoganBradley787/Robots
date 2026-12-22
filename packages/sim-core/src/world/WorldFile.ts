@@ -35,6 +35,8 @@ export interface WorldFile {
   spawn: { x: number; y: number };
   /** Terrain: absent in a flat world, which then builds exactly as before. */
   terrain?: TerrainSpec;
+  /** Stress (prototype): the `structure` rule on from the start. Absent is off. */
+  structure?: true;
 }
 
 export class WorldFileError extends Error {}
@@ -78,7 +80,8 @@ function positive(obj: Record<string, unknown>, key: string, path: string, fallb
 
 export function parseWorldFile(raw: unknown): WorldFile {
   const root = record(raw, 'world');
-  onlyKeys(root, ['name', 'ground', 'spawn', 'boxes', 'terrain'], 'world');
+  onlyKeys(root, ['name', 'ground', 'spawn', 'boxes', 'terrain', 'structure'], 'world');
+  if (root.structure !== undefined && typeof root.structure !== 'boolean') throw new WorldFileError('world.structure must be true or false');
   if (root.name !== undefined && typeof root.name !== 'string') throw new WorldFileError('world.name must be a string');
   const name = root.name ?? 'unnamed';
   const ground = record(root.ground, 'world.ground');
@@ -106,6 +109,7 @@ export function parseWorldFile(raw: unknown): WorldFile {
     ground: { width: positive(ground, 'width', 'world.ground'), thickness: positive(ground, 'thickness', 'world.ground', 2) },
     boxes,
     spawn: { x: num(spawn, 'x', 'world.spawn'), y: num(spawn, 'y', 'world.spawn') },
+    ...(root.structure === true ? { structure: true as const } : {}),
   };
   if (root.terrain !== undefined) out.terrain = parseTerrainSpec(root.terrain);
   return out;
