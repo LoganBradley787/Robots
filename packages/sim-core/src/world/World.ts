@@ -11,7 +11,7 @@ import { allBindings, autoBindings } from '../control/autoControls';
 import { drainHeld, fillContainers, fillHeld, grantFactor, heldTotals, poolTotals, type Container } from '../resources/pools';
 import type { PlannedAction } from '../behaviors/registry';
 import { ScriptRunner, type ScriptTickOutput } from '../script/runner';
-import type { ScannedPart, ScriptContact, ScriptError, ScriptHost, ScriptInput, ScriptMark, ScriptServices } from '../script/types';
+import type { ScannedPart, ScriptContact, ScriptError, ScriptHost, ScriptInput, ScriptMark, ScriptServices, ScriptWrite } from '../script/types';
 import type { Arena } from './arena';
 import { groundOf, type Ground } from './ground';
 import { contactFrame, extrasJson, HEADER, layoutJson, layoutPatch, numberCount, put, sameNames, SELF, type LayoutPart, type ScriptFrame, type ScriptLayout } from '../script/frame';
@@ -241,6 +241,8 @@ export const MAX_BLASTS_PER_TICK = 100;
 
 /** Messages a robot's scripts may send per tick, all together (M8 review). */
 export const SENDS_PER_TICK = 64;
+/** Remote (2026-12-21): `drive()` writes one remote robot takes per tick, from all its commanders together. */
+export const DRIVES_PER_ROBOT = 64;
 
 interface QueuedBlast {
   robot: number;
@@ -579,6 +581,18 @@ export class World {
   private readonly gravityY: number;
   /** Sends per robot on the current tick (derived from this tick only, so not hashed). */
   private sendsThisTick: { tick: number; counts: Map<number, number> } = { tick: -1, counts: new Map() };
+  /**
+   * Remote (2026-12-21, `04`, Remote control): what each remote robot was last told by its commanders, by robot id, in
+   * the order it was first told. Applied as its script layer every tick until a new tick's orders replace it, so a
+   * robot that loses its link holds its last inputs. Hashed (only robots that were ever driven are listed).
+   */
+  private drives = new Map<number, ScriptWrite[]>();
+  /** This tick's orders so far, by robot id (`drive()` writes, see `queueDrive`). */
+  private driveNow = new Map<number, ScriptWrite[]>();
+  /** The robots each commander drove on the last tick, for the overlay (`drivenBy`). Not hashed. */
+  private driving = new Map<number, number[]>();
+  /** Whether two robots have a radio link this tick, by `a * 2^20 + b` (`linked`). Cleared every tick. */
+  private links: { tick: number; known: Map<number, boolean> } = { tick: -1, known: new Map() };
   /** When each sender and receiver pair last got a `sent` event. Reporting only. */
   private readonly lastSentEvent = new Map<string, number>();
   /** Fixed terrain boxes, read once: they never change after the world is built. */
@@ -1393,6 +1407,7 @@ export class World {
     this.decoyCache = undefined;
     this.jamCache = undefined;
     this.scriptMarks.delete(robot.id);
+    this.drives.delete(robot.id);
     for (const key of [...this.emptied]) if (key.startsWith(`${robot.id}:`)) this.emptied.delete(key);
     for (const key of [...this.lastSentEvent.keys()]) if (key.startsWith(`${robot.id}>`)) this.lastSentEvent.delete(key);
     this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'removed' });
@@ -3088,7 +3103,95 @@ export class World {
    * channel values, and write the script layer. A crash disables only that script; the world keeps stepping.
    */
   private runScripts(): void {
-    this.shareSight(() => this.runEveryScript());
+    if (this.driving.size > 0) this.driving = new Map();
+    this.shareSight(() => {
+      this.runEveryScript();
+      if (this.driveNow.size > 0 || this.drives.size > 0) this.applyDrives();
+    });
+  }
+
+  /**
+   * Remote (2026-12-21): a `drive(id, target, channel, value)` write, which reaches the script as a `set()` on the
+   * target `@<id>/<target>`. Kept for the robot when it is a teammate's remote robot that the writer has a radio link
+   * to this tick (`linked`); otherwise dropped, as a `set()` on a name that reaches nothing is. At most
+   * DRIVES_PER_ROBOT writes per robot per tick, from all its commanders together.
+   */
+  private queueDrive(robotId: number, w: ScriptWrite): void {
+    const slash = w.target.indexOf('/');
+    if (slash < 2) return;
+    const id = Number(w.target.slice(1, slash));
+    const from = this.byId.get(robotId);
+    const to = this.byId.get(id);
+    if (!from || !to || to === from || to.team !== from.team || !isRemote(to) || !this.linked(from, to)) return;
+    let list = this.driveNow.get(id);
+    if (!list) this.driveNow.set(id, (list = []));
+    let drove = this.driving.get(robotId);
+    if (!drove) this.driving.set(robotId, (drove = []));
+    if (drove[drove.length - 1] !== id && !drove.includes(id)) drove.push(id);
+    if (list.length < DRIVES_PER_ROBOT) list.push({ target: w.target.slice(slash + 1), channel: w.channel, value: w.value });
+  }
+
+  /**
+   * Remote (2026-12-21): every remote robot that was told something this tick takes those orders as its script layer;
+   * one that was told nothing (its link dropped, or its commander said nothing new) does what it was last told.
+   */
+  private applyDrives(): void {
+    for (const [id, writes] of this.driveNow) this.drives.set(id, writes);
+    this.driveNow = new Map();
+    for (const [id, writes] of this.drives) {
+      const robot = this.byId.get(id);
+      const controller = this.controllers.get(id);
+      if (!robot || !controller || !isRemote(robot)) {
+        this.drives.delete(id);
+        continue;
+      }
+      for (const w of writes) controller.scriptWrite(w.target, w.channel, w.value);
+    }
+  }
+
+  /**
+   * Remote (2026-12-21): whether two teammates can talk this tick: each has a working radio (on, powered, on its core's
+   * chunk, not jammed) and some pair of them is within both ranges, the rule radio contacts use.
+   */
+  private linked(a: Robot, b: Robot): boolean {
+    if (this.links.tick !== this.tickCount) this.links = { tick: this.tickCount, known: new Map() };
+    const key = a.id < b.id ? a.id * 1048576 + b.id : b.id * 1048576 + a.id;
+    const known = this.links.known.get(key);
+    if (known !== undefined) return known;
+    const ra = this.workingRadios(a);
+    const rb = ra.length === 0 ? [] : this.workingRadios(b);
+    const out = ra.some((x) => rb.some((y) => hypot(x.x - y.x, x.y - y.y) <= Math.min(x.range, y.range)));
+    this.links.known.set(key, out);
+    return out;
+  }
+
+  /** Remote (2026-12-21): whether robot `id` is a remote teammate of `viewer` that it has a radio link to this tick. */
+  private linkedRemote(viewer: Robot, id: number): boolean {
+    const r = this.byId.get(id);
+    return r !== undefined && r !== viewer && r.team === viewer.team && isRemote(r) && this.linked(viewer, r);
+  }
+
+  /**
+   * Remote (2026-12-21): `remotes()`, the teammates' remote robots this robot has a radio link to, in robot order, as
+   * one JSON text of numbers (REMOTE_FIELDS per robot) and their names, which the prelude turns into objects.
+   */
+  private remotesJson(robot: Robot): string {
+    const n: number[] = [];
+    const names: string[] = [];
+    if (robot.primaryCoreId !== undefined && this.workingRadios(robot).length > 0) {
+      for (const r of this.robots) {
+        if (r === robot || r.team !== robot.team || r.primaryCoreId === undefined || !isRemote(r) || !this.linked(robot, r)) continue;
+        const coreId = r.primaryCoreId;
+        const core = partWorldPose(this, r, coreId);
+        const st = this.bodyState(r.groups[r.parts.get(coreId)?.group ?? 0]?.bodyId ?? 0);
+        let mass = 0;
+        for (const g of r.groups) mass += this.physics.massProperties(g.bodyId).mass;
+        const energy = this.asRead(referenceEnergy(r));
+        n.push(r.id, core.x, core.y, st.vx, st.vy, st.angle, st.w, mass, energy.stored, energy.capacity, r.parts.size, (this.tickCount - r.spawnTick) * this.dt);
+        names.push(coreControls(r)?.scope ?? r.blueprint.name);
+      }
+    }
+    return JSON.stringify({ n, s: names });
   }
 
   /**
@@ -3166,7 +3269,7 @@ export class World {
   private servicesFor(robot: Robot): ScriptServices {
     let services = this.scriptServices.get(robot);
     if (!services) {
-      services = { scan: (id, opts) => this.scan(robot, id, opts), scanJson: (id, opts) => this.scanJson(robot, id, opts), send: (to, json) => this.send(robot, to, json), repair: (op, text) => repairCall(this.rh(), robot, op, text) };
+      services = { scan: (id, opts) => this.scan(robot, id, opts), scanJson: (id, opts) => this.scanJson(robot, id, opts), send: (to, json) => this.send(robot, to, json), repair: (op, text) => (op === 'remotes' ? this.remotesJson(robot) : repairCall(this.rh(), robot, op, text)) };
       this.scriptServices.set(robot, services);
     }
     return services;
@@ -3178,10 +3281,19 @@ export class World {
       // The trace wants to know whose each write is (M16); the writes are applied in the same order either way.
       let k = 0;
       for (const by of out.writesBy) {
-        for (const w of out.writes.slice(k, k + by.count)) controller.scriptWrite(w.target, w.channel, w.value, by.script);
+        for (const w of out.writes.slice(k, k + by.count)) {
+          if (w.target.charCodeAt(0) === 64) this.queueDrive(robotId, w);
+          else controller.scriptWrite(w.target, w.channel, w.value, by.script);
+        }
         k += by.count;
       }
-    } else for (const w of out.writes) controller.scriptWrite(w.target, w.channel, w.value);
+    } else {
+      for (const w of out.writes) {
+        // '@': a drive() order for a remote robot (`queueDrive`); no tag or part id starts with it.
+        if (w.target.charCodeAt(0) === 64) this.queueDrive(robotId, w);
+        else controller.scriptWrite(w.target, w.channel, w.value);
+      }
+    }
     for (const c of out.crashes) this.events.push({ tick: this.tickCount, robot: robotId, kind: 'scriptCrashed', script: c.script, error: c.error });
     for (const l of out.logs) this.pushLog(robotId, l.script, l.text);
   }
@@ -3215,7 +3327,8 @@ export class World {
 
   /** Starts a robot's scripts. Each gets its own random stream from the world seed, the robot, and its place in the list. */
   private startScripts(robot: Robot, scripts: readonly ScriptSpec[]): void {
-    if (scripts.length === 0) return;
+    // A remote core runs no script of its own (the validator says so as REMOTE_SCRIPTS): a teammate drives it.
+    if (scripts.length === 0 || isRemote(robot)) return;
     const seed = (i: number): number => (Math.imul(this.seed ^ 0x9e3779b9, 31) + Math.imul(robot.id, 65537) + i * 7919) >>> 0;
     this.runners.set(robot.id, new ScriptRunner(scripts, this.scriptHost, seed, this.arena, this.ground));
   }
@@ -3233,7 +3346,7 @@ export class World {
       if (!this.fillFeed(robot, feed)) throw new Error(`script layout of ${robot.name} did not match right after it was built`);
     }
     const held = robot.parts.get(coreId)?.inbox;
-    const inbox = held === undefined ? [] : held.filter((m) => m.tick < this.tickCount).map((m) => ({ from: m.from, tick: m.tick, data: JSON.parse(m.data) as unknown }));
+    const inbox = held === undefined ? [] : held.filter((m) => m.tick < this.tickCount).map((m) => (m.robot === undefined ? { from: m.from, tick: m.tick, data: JSON.parse(m.data) as unknown } : { from: m.from, robot: m.robot, tick: m.tick, data: JSON.parse(m.data) as unknown }));
     const contacts = contactFrame(this.contactsFor(robot, true));
     const extras = extrasJson({ keys, inbox }, contacts?.by ?? []);
     return contacts ? { layout: feed.layout, numbers: feed.numbers, extras, contacts: contacts.numbers } : { layout: feed.layout, numbers: feed.numbers, extras };
@@ -3744,7 +3857,7 @@ export class World {
       parts,
       keys,
       contacts: this.contactsFor(robot, true),
-      inbox: (robot.parts.get(coreId)?.inbox ?? []).filter((m) => m.tick < this.tickCount).map((m) => ({ from: m.from, tick: m.tick, data: JSON.parse(m.data) as unknown })),
+      inbox: (robot.parts.get(coreId)?.inbox ?? []).filter((m) => m.tick < this.tickCount).map((m) => (m.robot === undefined ? { from: m.from, tick: m.tick, data: JSON.parse(m.data) as unknown } : { from: m.from, robot: m.robot, tick: m.tick, data: JSON.parse(m.data) as unknown })),
     };
   }
 
@@ -3766,7 +3879,7 @@ export class World {
       return id === to || p.tags.includes(wanted) || robot.blueprint.cores?.some((c) => c.core === id && c.scope === wanted) === true;
     });
     const part = target === undefined ? undefined : robot.parts.get(target);
-    if (!part) return false;
+    if (!part) return this.radioSend(robot, to, json);
     // At most SENDS_PER_TICK per robot per tick, whatever its scripts do (each script has its own cap of 32 too).
     const count = this.sendsThisTick.tick === this.tickCount ? (this.sendsThisTick.counts.get(robot.id) ?? 0) : 0;
     if (this.sendsThisTick.tick !== this.tickCount) this.sendsThisTick = { tick: this.tickCount, counts: new Map() };
@@ -3782,6 +3895,51 @@ export class World {
       this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'sent', to: part.id, data: json });
     }
     return true;
+  }
+
+  /**
+   * Remote (2026-12-21): `send(to, data)` when no attached core is named `to`: over radio to every teammate with a
+   * working radio linked to one of the sender's (`linked`) whose core is named `to`: `'*'` for all of them, a robot id
+   * (`String(c.id)`), or a tag or scope its core carries as its own scripts see it (`wing`, `drone3`). Remote robots run
+   * no scripts and get nothing. One call is one send, however many hear it. The message carries `robot`, the sender's
+   * robot id, so the receiver can answer it. Enemies never hear it; a jammed radio neither sends nor hears.
+   */
+  private radioSend(robot: Robot, to: string, json: string): boolean {
+    const own = robot.primaryCoreId;
+    if (own === undefined || this.workingRadios(robot).length === 0) return false;
+    const count = this.sendsThisTick.tick === this.tickCount ? (this.sendsThisTick.counts.get(robot.id) ?? 0) : 0;
+    if (count >= SENDS_PER_TICK) return false;
+    const all = to === '*';
+    const id = /^[0-9]+$/.test(to) ? Number(to) : -1;
+    let heard = 0;
+    for (const r of this.robots) {
+      const core = r.primaryCoreId;
+      if (r === robot || r.team !== robot.team || core === undefined || !this.runners.has(r.id)) continue;
+      const part = r.parts.get(core);
+      if (!part) continue;
+      if (!all && r.id !== id) {
+        const scope = coreControls(r)?.scope;
+        if (scope !== to && !scopedView({ id: core, part: part.def.id, tags: part.tags }, scope).tags.includes(to)) continue;
+      }
+      if (!this.linked(robot, r)) continue;
+      part.inbox = [...(part.inbox ?? []), { from: own, tick: this.tickCount, data: json, robot: robot.id }].slice(-16);
+      heard++;
+    }
+    if (heard === 0) return false;
+    if (this.sendsThisTick.tick !== this.tickCount) this.sendsThisTick = { tick: this.tickCount, counts: new Map() };
+    this.sendsThisTick.counts.set(robot.id, count + 1);
+    const key = `${robot.id}>radio:${to}`;
+    const last = this.lastSentEvent.get(key);
+    if (last === undefined || this.tickCount - last >= Math.round(1 / this.dt)) {
+      this.lastSentEvent.set(key, this.tickCount);
+      this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'sent', to: `radio:${to}`, data: json });
+    }
+    return true;
+  }
+
+  /** Remote (2026-12-21): the robots this robot's scripts drove over radio on the last tick, for the overlay. Not hashed. */
+  drivenBy(robotId: number): readonly number[] {
+    return this.driving.get(robotId) ?? [];
   }
 
   /** What a robot's scripts marked when they last ran (M8), for the overlay and reports. */
@@ -4136,7 +4294,8 @@ export class World {
 
   /** Everything `scan(id)` sees of a robot, and whose parts they are. */
   private scanned(viewer: Robot, id: number): { robot: Robot; list: ScannedPart[] } | null {
-    if (!this.seen.get(viewer.id)?.some((c) => c.id === id)) return null;
+    // Remote (2026-12-21): a remote teammate linked by radio reports its own parts, seen or not.
+    if (!this.seen.get(viewer.id)?.some((c) => c.id === id) && !this.linkedRemote(viewer, id)) return null;
     const decoy = this.seenDecoys.get(viewer.id)?.get(id);
     const r = decoy ? decoy.robot : this.byId.get(id);
     if (!r) return null;
@@ -4573,6 +4732,8 @@ export class World {
           h.addString(m.from);
           h.addInt(m.tick);
           h.addString(m.data);
+          // Remote (2026-12-21): a radio message's sender robot. A message from an attached core adds nothing more.
+          if (m.robot !== undefined) h.addInt(m.robot);
         }
       }
       if (this.controllers.has(robot.id)) continue;
@@ -4714,6 +4875,12 @@ export function activeControls(robot: Robot): { bindings: readonly Binding[]; sc
   if (!robot.woke) return { bindings: robot.blueprint.bindings, scripts: robot.blueprint.scripts };
   const own = coreControls(robot);
   return { bindings: own?.bindings ?? [], scripts: own?.scripts ?? [] };
+}
+
+/** Remote (2026-12-21, `04`, Remote control): whether the robot's active core is driven over radio, running no scripts. */
+function isRemote(robot: Robot): boolean {
+  if (robot.primaryCoreId === undefined) return false;
+  return robot.woke ? coreControls(robot)?.remote === true : robot.blueprint.remote === true;
 }
 
 /**

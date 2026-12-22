@@ -104,6 +104,8 @@ export interface CoreControls {
   scripts: ScriptSpec[];
   /** `false` turns auto controls off for this core's piece once it wakes. */
   autoControls?: false;
+  /** Remote (2026-12-21): once it wakes, this core runs no script of its own and does what a teammate's script tells it over radio (`04`, Remote control). */
+  remote?: true;
 }
 
 /** A blueprint after expansion: a flat part list in blueprint order. */
@@ -122,6 +124,11 @@ export interface Blueprint {
   corePriority?: string[];
   /** `false` turns auto controls off for the whole blueprint (`11`). Absent means on. */
   autoControls?: false;
+  /**
+   * Remote (2026-12-21): the primary core runs no script of its own; a teammate's script drives its inputs over radio
+   * (`drive`, `remotes`), and it holds the last inputs it got when the link drops (`04`, Remote control). Absent: off.
+   */
+  remote?: true;
   /** Controls of other cores, in file order (M7). Absent or empty when only the primary core has controls. */
   cores?: CoreControls[];
   /** Grid cells written as `=`, checked against multi-cell footprints by the validator. */

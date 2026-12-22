@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "wasp-solo",
+  "kind": "piece",
+  "autoControls": false,
+  "grid": [
+    "P G P",
+    "F C F",
+    "N B X"
+  ],
+  "scripts": [{ "id": "hold", "source": { "file": "wasp-solo.hold.js" } }]
+}

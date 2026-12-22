@@ -1173,9 +1173,17 @@ export class WorldScreen {
         const reach = (part.footprint ?? part.def.footprint).length - 0.5;
         sights.push({ x: pose.x + reach * Math.cos(aim), y: pose.y + reach * Math.sin(aim), aim, distance: part.sight.distance, side: part.sight.side });
       }
-      if (view.sensors.length === 0 && marks.length === 0 && sights.length === 0) continue;
+      const links = [];
+      for (const id of this.world.drivenBy(r.id)) {
+        const d = this.world.robots.find((x) => x.id === id);
+        if (d) {
+          const ds = sampleRobot(this.world, d);
+          links.push({ x: ds.coreX, y: ds.coreY });
+        }
+      }
+      if (view.sensors.length === 0 && marks.length === 0 && sights.length === 0 && links.length === 0) continue;
       const s = sampleRobot(this.world, r);
-      out.push({ ...view, from: { x: s.coreX, y: s.coreY }, marks, sights });
+      out.push({ ...view, from: { x: s.coreX, y: s.coreY }, marks, sights, links });
     }
     return out;
   }

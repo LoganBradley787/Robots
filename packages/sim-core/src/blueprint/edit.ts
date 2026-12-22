@@ -120,6 +120,7 @@ function promoteControls(bp: Blueprint, entry: CoreControls): Blueprint {
   }
   const out: Blueprint = { ...bp, bindings, scripts: [...bp.scripts, ...scripts] };
   if (entry.autoControls === false) out.autoControls = false;
+  if (entry.remote === true) out.remote = true;
   const cores = (bp.cores ?? []).filter((c) => c !== entry);
   if (cores.length > 0) out.cores = cores;
   else delete out.cores;

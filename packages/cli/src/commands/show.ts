@@ -74,6 +74,7 @@ export function showBlueprint(blueprint: unknown): { ok: boolean; text: string }
   const pilot = rootPartId(bp, registry);
   lines.push(`controls of ${pilot ?? 'the robot'}${pilot !== undefined ? ' (the primary core, active from deploy)' : ''}:`);
   const auto = autoBindings(bp, registry);
+  if (bp.remote === true) lines.push('  remote: runs no script; a teammate\'s script drives it over radio with drive(), and it holds its last inputs when the link drops');
   if (bp.autoControls === false) lines.push('  auto controls: off');
   else if (auto.length > 0) {
     lines.push('  auto controls:');
@@ -85,6 +86,7 @@ export function showBlueprint(blueprint: unknown): { ok: boolean; text: string }
   for (const c of bp.cores ?? []) {
     lines.push(`controls of ${c.core}${c.scope !== undefined ? ` (scope ${c.scope}: its parts are tagged ${c.scope}, and its targets mean only those parts)` : ''}, active when its piece breaks off:`);
     lines.push(`  auto controls: ${c.autoControls === false ? 'off' : "on for its piece's parts"}`);
+    if (c.remote === true) lines.push('  remote: runs no script; a teammate\'s script drives it over radio with drive(), and it holds its last inputs when the link drops');
     lines.push(...controlLines(c.bindings, c.scripts));
   }
   if (v.issues.length > 0) lines.push(formatIssues(v.issues));

@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "wasp",
+  "kind": "piece",
+  "remote": true,
+  "autoControls": false,
+  "grid": [
+    "P G P",
+    "F C F",
+    "N B X"
+  ]
+}

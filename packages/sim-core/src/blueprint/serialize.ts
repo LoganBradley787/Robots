@@ -45,6 +45,7 @@ export function toFileJson(bp: Blueprint, registry: PartRegistry, opts: { inline
   }
   if (bp.corePriority !== undefined) out.corePriority = bp.corePriority;
   if (bp.autoControls === false) out.autoControls = false;
+  if (bp.remote === true) out.remote = true;
   if (bp.bindings.length > 0) out.bindings = bp.bindings;
   if (bp.scripts.length > 0) out.scripts = bp.scripts.map((s) => scriptJson(s, opts));
   if (bp.cores && bp.cores.length > 0) {
@@ -53,6 +54,7 @@ export function toFileJson(bp: Blueprint, registry: PartRegistry, opts: { inline
       const e: Record<string, unknown> = {};
       if (c.scope !== undefined) e.scope = c.scope;
       if (c.autoControls === false) e.autoControls = false;
+      if (c.remote === true) e.remote = true;
       if (c.bindings.length > 0) e.bindings = c.bindings;
       if (c.scripts.length > 0) e.scripts = c.scripts.map((s) => scriptJson(s, opts));
       // defineProperty: a core id is data, never `__proto__` magic.

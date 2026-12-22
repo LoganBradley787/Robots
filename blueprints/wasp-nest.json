@@ -1,0 +1,776 @@
+{
+  "format": 1,
+  "name": "wasp-nest",
+  "kind": "yours",
+  "grid": [
+    ".   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   O   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .",
+    "a   b   a   .   c   d   c   .   e   f   e   .   g   h   g   .   i   j   i   .   k   l   k   .   .   F   .   .   m   n   m   .   o   p   o   .   q   r   q   .   s   t   s   .   u   v   u   .   p78 p79 p78",
+    "w   x   w   .   y   z   y   .   p26 p27 p26 .   p28 p29 p28 .   p30 p31 p30 .   p32 p33 p32 .   .   F   .   .   p34 p35 p34 .   p36 p37 p36 .   p38 p39 p38 .   p40 p41 p40 .   p42 p43 p42 .   p80 p81 p80",
+    "p44 p45 p46 .   p47 p48 p49 .   p50 p51 p52 .   p53 p54 p55 .   p56 p57 p58 .   p59 p60 p61 .   .   F   .   .   p62 p63 p64 .   p65 p66 p67 .   p68 p69 p70 .   p71 p72 p73 .   p74 p75 p76 .   p82 p83 p84",
+    ".   p77 .   .   .   p77 .   .   .   p77 .   .   .   p77 .   .   .   p77 .   .   .   p77 .   .   .   F   .   .   .   p77 .   .   .   p77 .   .   .   p77 .   .   .   p77 .   .   .   p77 .   .   .   p77 .",
+    "F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   B   F   C   N   B   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F   F"
+  ],
+  "legend": {
+    "a": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "wasp1"
+      ],
+      "auto": false
+    },
+    "b": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "wasp1"
+      ],
+      "auto": false
+    },
+    "c": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "wasp2"
+      ],
+      "auto": false
+    },
+    "d": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "wasp2"
+      ],
+      "auto": false
+    },
+    "e": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "wasp3"
+      ],
+      "auto": false
+    },
+    "f": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "wasp3"
+      ],
+      "auto": false
+    },
+    "g": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "wasp4"
+      ],
+      "auto": false
+    },
+    "h": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "wasp4"
+      ],
+      "auto": false
+    },
+    "i": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "wasp5"
+      ],
+      "auto": false
+    },
+    "j": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "wasp5"
+      ],
+      "auto": false
+    },
+    "k": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "wasp6"
+      ],
+      "auto": false
+    },
+    "l": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "wasp6"
+      ],
+      "auto": false
+    },
+    "m": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "wasp7"
+      ],
+      "auto": false
+    },
+    "n": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "wasp7"
+      ],
+      "auto": false
+    },
+    "o": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "wasp8"
+      ],
+      "auto": false
+    },
+    "p": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "wasp8"
+      ],
+      "auto": false
+    },
+    "q": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "wasp9"
+      ],
+      "auto": false
+    },
+    "r": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "wasp9"
+      ],
+      "auto": false
+    },
+    "s": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "wasp10"
+      ],
+      "auto": false
+    },
+    "t": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "wasp10"
+      ],
+      "auto": false
+    },
+    "u": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "wasp11"
+      ],
+      "auto": false
+    },
+    "v": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "wasp11"
+      ],
+      "auto": false
+    },
+    "w": {
+      "part": "frame",
+      "rot": 0,
+      "tags": [
+        "wasp1"
+      ],
+      "auto": false
+    },
+    "x": {
+      "part": "core",
+      "rot": 0,
+      "tags": [
+        "wasp1"
+      ],
+      "auto": false
+    },
+    "y": {
+      "part": "frame",
+      "rot": 0,
+      "tags": [
+        "wasp2"
+      ],
+      "auto": false
+    },
+    "z": {
+      "part": "core",
+      "rot": 0,
+      "tags": [
+        "wasp2"
+      ],
+      "auto": false
+    },
+    "p26": {
+      "part": "frame",
+      "rot": 0,
+      "tags": [
+        "wasp3"
+      ],
+      "auto": false
+    },
+    "p27": {
+      "part": "core",
+      "rot": 0,
+      "tags": [
+        "wasp3"
+      ],
+      "auto": false
+    },
+    "p28": {
+      "part": "frame",
+      "rot": 0,
+      "tags": [
+        "wasp4"
+      ],
+      "auto": false
+    },
+    "p29": {
+      "part": "core",
+      "rot": 0,
+      "tags": [
+        "wasp4"
+      ],
+      "auto": false
+    },
+    "p30": {
+      "part": "frame",
+      "rot": 0,
+      "tags": [
+        "wasp5"
+      ],
+      "auto": false
+    },
+    "p31": {
+      "part": "core",
+      "rot": 0,
+      "tags": [
+        "wasp5"
+      ],
+      "auto": false
+    },
+    "p32": {
+      "part": "frame",
+      "rot": 0,
+      "tags": [
+        "wasp6"
+      ],
+      "auto": false
+    },
+    "p33": {
+      "part": "core",
+      "rot": 0,
+      "tags": [
+        "wasp6"
+      ],
+      "auto": false
+    },
+    "p34": {
+      "part": "frame",
+      "rot": 0,
+      "tags": [
+        "wasp7"
+      ],
+      "auto": false
+    },
+    "p35": {
+      "part": "core",
+      "rot": 0,
+      "tags": [
+        "wasp7"
+      ],
+      "auto": false
+    },
+    "p36": {
+      "part": "frame",
+      "rot": 0,
+      "tags": [
+        "wasp8"
+      ],
+      "auto": false
+    },
+    "p37": {
+      "part": "core",
+      "rot": 0,
+      "tags": [
+        "wasp8"
+      ],
+      "auto": false
+    },
+    "p38": {
+      "part": "frame",
+      "rot": 0,
+      "tags": [
+        "wasp9"
+      ],
+      "auto": false
+    },
+    "p39": {
+      "part": "core",
+      "rot": 0,
+      "tags": [
+        "wasp9"
+      ],
+      "auto": false
+    },
+    "p40": {
+      "part": "frame",
+      "rot": 0,
+      "tags": [
+        "wasp10"
+      ],
+      "auto": false
+    },
+    "p41": {
+      "part": "core",
+      "rot": 0,
+      "tags": [
+        "wasp10"
+      ],
+      "auto": false
+    },
+    "p42": {
+      "part": "frame",
+      "rot": 0,
+      "tags": [
+        "wasp11"
+      ],
+      "auto": false
+    },
+    "p43": {
+      "part": "core",
+      "rot": 0,
+      "tags": [
+        "wasp11"
+      ],
+      "auto": false
+    },
+    "p44": {
+      "part": "radio",
+      "rot": 0,
+      "tags": [
+        "wasp1"
+      ],
+      "auto": false
+    },
+    "p45": {
+      "part": "battery",
+      "rot": 0,
+      "tags": [
+        "wasp1"
+      ],
+      "auto": false
+    },
+    "p46": {
+      "part": "warhead",
+      "rot": 0,
+      "tags": [
+        "wasp1"
+      ],
+      "auto": false
+    },
+    "p47": {
+      "part": "radio",
+      "rot": 0,
+      "tags": [
+        "wasp2"
+      ],
+      "auto": false
+    },
+    "p48": {
+      "part": "battery",
+      "rot": 0,
+      "tags": [
+        "wasp2"
+      ],
+      "auto": false
+    },
+    "p49": {
+      "part": "warhead",
+      "rot": 0,
+      "tags": [
+        "wasp2"
+      ],
+      "auto": false
+    },
+    "p50": {
+      "part": "radio",
+      "rot": 0,
+      "tags": [
+        "wasp3"
+      ],
+      "auto": false
+    },
+    "p51": {
+      "part": "battery",
+      "rot": 0,
+      "tags": [
+        "wasp3"
+      ],
+      "auto": false
+    },
+    "p52": {
+      "part": "warhead",
+      "rot": 0,
+      "tags": [
+        "wasp3"
+      ],
+      "auto": false
+    },
+    "p53": {
+      "part": "radio",
+      "rot": 0,
+      "tags": [
+        "wasp4"
+      ],
+      "auto": false
+    },
+    "p54": {
+      "part": "battery",
+      "rot": 0,
+      "tags": [
+        "wasp4"
+      ],
+      "auto": false
+    },
+    "p55": {
+      "part": "warhead",
+      "rot": 0,
+      "tags": [
+        "wasp4"
+      ],
+      "auto": false
+    },
+    "p56": {
+      "part": "radio",
+      "rot": 0,
+      "tags": [
+        "wasp5"
+      ],
+      "auto": false
+    },
+    "p57": {
+      "part": "battery",
+      "rot": 0,
+      "tags": [
+        "wasp5"
+      ],
+      "auto": false
+    },
+    "p58": {
+      "part": "warhead",
+      "rot": 0,
+      "tags": [
+        "wasp5"
+      ],
+      "auto": false
+    },
+    "p59": {
+      "part": "radio",
+      "rot": 0,
+      "tags": [
+        "wasp6"
+      ],
+      "auto": false
+    },
+    "p60": {
+      "part": "battery",
+      "rot": 0,
+      "tags": [
+        "wasp6"
+      ],
+      "auto": false
+    },
+    "p61": {
+      "part": "warhead",
+      "rot": 0,
+      "tags": [
+        "wasp6"
+      ],
+      "auto": false
+    },
+    "p62": {
+      "part": "radio",
+      "rot": 0,
+      "tags": [
+        "wasp7"
+      ],
+      "auto": false
+    },
+    "p63": {
+      "part": "battery",
+      "rot": 0,
+      "tags": [
+        "wasp7"
+      ],
+      "auto": false
+    },
+    "p64": {
+      "part": "warhead",
+      "rot": 0,
+      "tags": [
+        "wasp7"
+      ],
+      "auto": false
+    },
+    "p65": {
+      "part": "radio",
+      "rot": 0,
+      "tags": [
+        "wasp8"
+      ],
+      "auto": false
+    },
+    "p66": {
+      "part": "battery",
+      "rot": 0,
+      "tags": [
+        "wasp8"
+      ],
+      "auto": false
+    },
+    "p67": {
+      "part": "warhead",
+      "rot": 0,
+      "tags": [
+        "wasp8"
+      ],
+      "auto": false
+    },
+    "p68": {
+      "part": "radio",
+      "rot": 0,
+      "tags": [
+        "wasp9"
+      ],
+      "auto": false
+    },
+    "p69": {
+      "part": "battery",
+      "rot": 0,
+      "tags": [
+        "wasp9"
+      ],
+      "auto": false
+    },
+    "p70": {
+      "part": "warhead",
+      "rot": 0,
+      "tags": [
+        "wasp9"
+      ],
+      "auto": false
+    },
+    "p71": {
+      "part": "radio",
+      "rot": 0,
+      "tags": [
+        "wasp10"
+      ],
+      "auto": false
+    },
+    "p72": {
+      "part": "battery",
+      "rot": 0,
+      "tags": [
+        "wasp10"
+      ],
+      "auto": false
+    },
+    "p73": {
+      "part": "warhead",
+      "rot": 0,
+      "tags": [
+        "wasp10"
+      ],
+      "auto": false
+    },
+    "p74": {
+      "part": "radio",
+      "rot": 0,
+      "tags": [
+        "wasp11"
+      ],
+      "auto": false
+    },
+    "p75": {
+      "part": "battery",
+      "rot": 0,
+      "tags": [
+        "wasp11"
+      ],
+      "auto": false
+    },
+    "p76": {
+      "part": "warhead",
+      "rot": 0,
+      "tags": [
+        "wasp11"
+      ],
+      "auto": false
+    },
+    "p77": {
+      "part": "decoupler",
+      "rot": 0,
+      "tags": [
+        "dock"
+      ],
+      "auto": false
+    },
+    "p78": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "wasp12"
+      ],
+      "auto": false
+    },
+    "p79": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "wasp12"
+      ],
+      "auto": false
+    },
+    "p80": {
+      "part": "frame",
+      "rot": 0,
+      "tags": [
+        "wasp12"
+      ],
+      "auto": false
+    },
+    "p81": {
+      "part": "core",
+      "rot": 0,
+      "tags": [
+        "wasp12"
+      ],
+      "auto": false
+    },
+    "p82": {
+      "part": "radio",
+      "rot": 0,
+      "tags": [
+        "wasp12"
+      ],
+      "auto": false
+    },
+    "p83": {
+      "part": "battery",
+      "rot": 0,
+      "tags": [
+        "wasp12"
+      ],
+      "auto": false
+    },
+    "p84": {
+      "part": "warhead",
+      "rot": 0,
+      "tags": [
+        "wasp12"
+      ],
+      "auto": false
+    }
+  },
+  "primaryCore": "core@25,0",
+  "autoControls": false,
+  "bindings": [
+    {
+      "key": "x",
+      "mode": "toggle",
+      "target": "radio",
+      "channel": "on",
+      "value": 0
+    }
+  ],
+  "scripts": [
+    {
+      "id": "command",
+      "source": {
+        "file": "wasp-nest.command.js"
+      }
+    }
+  ],
+  "cores": {
+    "core@1,3": {
+      "scope": "wasp1",
+      "autoControls": false,
+      "remote": true
+    },
+    "core@5,3": {
+      "scope": "wasp2",
+      "autoControls": false,
+      "remote": true
+    },
+    "core@9,3": {
+      "scope": "wasp3",
+      "autoControls": false,
+      "remote": true
+    },
+    "core@13,3": {
+      "scope": "wasp4",
+      "autoControls": false,
+      "remote": true
+    },
+    "core@17,3": {
+      "scope": "wasp5",
+      "autoControls": false,
+      "remote": true
+    },
+    "core@21,3": {
+      "scope": "wasp6",
+      "autoControls": false,
+      "remote": true
+    },
+    "core@29,3": {
+      "scope": "wasp7",
+      "autoControls": false,
+      "remote": true
+    },
+    "core@33,3": {
+      "scope": "wasp8",
+      "autoControls": false,
+      "remote": true
+    },
+    "core@37,3": {
+      "scope": "wasp9",
+      "autoControls": false,
+      "remote": true
+    },
+    "core@41,3": {
+      "scope": "wasp10",
+      "autoControls": false,
+      "remote": true
+    },
+    "core@45,3": {
+      "scope": "wasp11",
+      "autoControls": false,
+      "remote": true
+    },
+    "core@49,3": {
+      "scope": "wasp12",
+      "autoControls": false,
+      "remote": true
+    }
+  }
+}

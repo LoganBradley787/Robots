@@ -63,7 +63,8 @@ commands
   bench [scene] [--n <count>] [--seconds <n>] [--engine quickjs|v8 [--guard]] [--json]
                      time ticks on this machine (M9): hover (missile-drone-10prop hovering, 1 to 100 of
                      them, the default), big (one flying-silo), battle (enemy drones, team 1 against team 2,
-                     --n per side), debris (500 loose parts, no scripts). Prints ms per tick split into
+                     --n per side), debris (500 loose parts, no scripts), remote (30, 60, 100 remote wasps
+                     flown by one relay's script) and solo (as many wasps each flying itself). Prints ms per tick split into
                      scripts and the rest, and each run's final hash
   mirror <bp> [--axis <half cells>] [--save <name>] [--force]
                      print the blueprint flipped left to right (x becomes axis - x; the default axis keeps it

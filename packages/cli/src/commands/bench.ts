@@ -1,9 +1,11 @@
 import { orientRaw, parseWorldFile, World, type ScriptHost, type WorldFile } from '@robots/sim-core';
-import { DEFAULT_WORLD, readBlueprint, readJson, resolveBlueprint } from '../blueprintFiles';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { BLUEPRINT_DIR, DEFAULT_WORLD, readBlueprint, readJson, resolveBlueprint } from '../blueprintFiles';
 import { scriptHost } from '../scriptHost';
 import { timedHost } from '../timedHost';
 
-export const BENCH_SCENES = ['hover', 'big', 'battle', 'debris'] as const;
+export const BENCH_SCENES = ['hover', 'big', 'battle', 'debris', 'remote', 'solo'] as const;
 export type BenchScene = (typeof BENCH_SCENES)[number];
 
 export interface BenchOptions {
@@ -30,8 +32,8 @@ export interface BenchRow {
   hash: string;
 }
 
-const DEFAULT_N: Record<BenchScene, number[]> = { hover: [1, 10, 25, 50, 100], big: [1], battle: [6], debris: [500] };
-const DEFAULT_SECONDS: Record<BenchScene, number> = { hover: 5, big: 5, battle: 20, debris: 5 };
+const DEFAULT_N: Record<BenchScene, number[]> = { hover: [1, 10, 25, 50, 100], big: [1], battle: [6], debris: [500], remote: [30, 60, 100], solo: [30, 60, 100] };
+const DEFAULT_SECONDS: Record<BenchScene, number> = { hover: 5, big: 5, battle: 20, debris: 5, remote: 5, solo: 5 };
 const WARMUP_TICKS = 60;
 
 /** `pnpm sim bench` (M9): how long a tick takes on this machine for a few fixed scenes. Local only, never in CI. */
@@ -87,6 +89,17 @@ async function benchOne(scene: BenchScene, n: number, seconds: number, makeHost:
       // On the ground as the golden scene deploys it (the placing check is stricter by half a cell); n side by side.
       const bp = loadBlueprint('flying-silo', true);
       for (let i = 0; i < n; i++) world.spawnBlueprint(bp, { x: -200 + i * 60, y: 0.5 });
+    } else if (scene === 'remote' || scene === 'solo') {
+      // Remote control (2026-12-21): n wasps holding where they are, 12 m apart at 20 m up. remote: one relay on the
+      // ground in the middle flies them all with the wasp nest's script (start 4, hold); solo: each flies itself.
+      world.setUnlimitedEnergy(true);
+      const x0 = -((n - 1) * 12) / 2;
+      if (scene === 'remote') {
+        const source = readFileSync(join(BLUEPRINT_DIR, 'wasp-nest.command.js'), 'utf8');
+        const relay = { format: 1, name: 'relay', grid: ['C  N  B'], scripts: [{ id: 'command', params: { start: 4 }, source }] };
+        world.spawnBlueprint(relay, { x: 0, y: 0.6 });
+      }
+      spawnRow(world, loadBlueprint(scene === 'remote' ? 'wasp' : 'wasp-solo', true), n, 12, 20, x0);
     } else if (scene === 'battle') {
       spawnBattle(world, n);
     } else {

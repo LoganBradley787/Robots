@@ -218,6 +218,18 @@ export function validateBlueprint(raw: unknown, registry: PartRegistry): Validat
     });
     checkBindings(c.bindings, c.scripts, view, registry, err, warn, label);
   }
+  // Remote (2026-12-21): a remote core runs no scripts, and it hears its orders through a radio on its own piece.
+  const remoteCheck = (core: string, scripts: readonly ScriptSpec[], label: string, path: string): void => {
+    if (scripts.length > 0) err('REMOTE_SCRIPTS', `${label}a remote core runs no scripts of its own (a teammate drives it over radio with drive()); remove its scripts or "remote"`, { path });
+    const chunk = plan.chunks.find((ch) => ch.partIds.includes(core));
+    const hears = chunk?.partIds.some((id) => {
+      const p = blueprint.parts.find((q) => q.id === id);
+      return p !== undefined && registry.get(p.part).radio !== undefined;
+    });
+    if (hears !== true) warn('REMOTE_NO_RADIO', `${label}a remote core with no radio on its piece hears nothing, so nothing can drive it; add a radio (N)`, { path });
+  };
+  if (blueprint.remote === true) remoteCheck(rootId, blueprint.scripts, '', 'remote');
+  for (const c of blueprint.cores ?? []) if (c.remote === true) remoteCheck(c.core, c.scripts, `core ${c.core}${c.scope !== undefined ? ` (${c.scope})` : ''}: `, `cores.${c.core}.remote`);
   const files = new Set<string>();
   for (const s of allScripts(blueprint)) {
     if (s.file !== undefined && files.has(s.file)) err('BAD_SCRIPT', `two scripts use the file '${s.file}'; give each its own`);

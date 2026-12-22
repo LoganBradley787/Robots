@@ -112,6 +112,7 @@ export function placeBlueprint(target: Blueprint, source: Blueprint, at: { x: nu
       out.bindings = [...target.bindings, ...source.bindings.map(rename)];
       out.scripts = [...target.scripts, ...source.scripts.map(copyScript)];
       if (source.autoControls === false && target.parts.length === 0) out.autoControls = false;
+      if (source.remote === true && target.parts.length === 0) out.remote = true;
       // The source's pilot stays the pilot: the anchor is it (its primary core, else its first core), and turning the
       // copy changes which core comes first in reading order.
       if (source.parts.filter((p) => isCore(p, registry)).length > 1) out.primaryCore = newId.get(anchor.id) as string;
@@ -128,6 +129,7 @@ export function placeBlueprint(target: Blueprint, source: Blueprint, at: { x: nu
   if (anchorIsCore) {
     const c: CoreControls = { core: newId.get(anchor.id) as string, scope, bindings: source.bindings.map(rename), scripts: source.scripts.map(copyScript) };
     if (source.autoControls === false) c.autoControls = false;
+    if (source.remote === true) c.remote = true;
     cores.push(c);
   }
   for (const c of source.cores ?? []) {

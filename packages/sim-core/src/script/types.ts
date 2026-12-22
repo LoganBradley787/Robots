@@ -85,6 +85,8 @@ export interface ScannedPart {
 export interface ScriptMessage {
   /** The sender's core part id. */
   from: string;
+  /** Remote (2026-12-21): the sender's robot id, on a message that came over radio (`send` to a teammate). */
+  robot?: number;
   /** The tick it was sent on. */
   tick: number;
   data: unknown;
