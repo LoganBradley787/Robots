@@ -11,6 +11,7 @@ const sink = param('sink', 3, { min: 0.5, max: 10 }); // m/s it comes down onto 
 const press = param('press', 0.6, { min: 0, max: 1 }); // share of its hover throttle it keeps while on (the rest of its weight presses the drill in)
 const lean = param('lean', 0.45, { min: 0, max: 1 }); // radians, most it leans to fly sideways
 const lineUp = param('lineUp', 1.5, { min: 0.2, max: 10 }); // m: this close sideways over the enemy it starts down
+const still = param('still', 0.5, { min: 0.05, max: 5 }); // m/s: it starts down only when its sideways speed is this close to the enemy's
 const letGo = param('letGo', 1.5, { min: 0.2, max: 10 }); // s with nothing bitten while on before it climbs and tries again
 
 function setup() {
@@ -54,7 +55,7 @@ function tick() {
   if (state.phase === 'find') {
     set('drill', 'on', 0);
     fly(height(enemy.pos.y + over), vx);
-    if (Math.abs(dx) < lineUp && Math.abs(self.vel.x - enemy.vel.x) < 2) {
+    if (Math.abs(dx) < lineUp && Math.abs(self.vel.x - enemy.vel.x) < still) {
       state.phase = 'down';
       state.idle = 0;
       log('over the enemy at x ' + self.pos.x.toFixed(1) + ': coming down');

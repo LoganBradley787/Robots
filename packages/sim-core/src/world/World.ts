@@ -2612,15 +2612,17 @@ export class World {
           }
           for (const k of cells) if (terra.damage(k, spec.terrainDps * this.dt * p, 'drill') > 0) bit = true;
         }
-        // Parts: the nearest part of another robot on any of three lines out of the tip, across its width. It grinds
-        // one part at a time, through in `partSeconds` at full power whatever the part (Logan: about the same time to
-        // get through any part, armor included), so staying on is what counts.
+        // Parts: the nearest part of another robot on the lines out of the tip, one for each meter of its width (no
+        // 1 m cell in front of it slips between them). It grinds one part at a time, through in `partSeconds` at full
+        // power whatever the part (Logan: about the same time to get through any part, armor included), so staying
+        // on is what counts.
         bodies ??= this.bodyOwners();
         const own = bodies;
         let target: PartInstance | undefined;
         let near = Infinity;
-        const side = Math.max(0, spec.width / 2 - 0.5);
-        for (const off of [-side, 0, side]) {
+        const lines = Math.max(1, Math.round(spec.width));
+        for (let n = 0; n < lines; n++) {
+          const off = -spec.width / 2 + ((n + 0.5) * spec.width) / lines;
           const h = this.physics.castRay(m.x - m.dy * off - m.dx * 0.1, m.y + m.dx * off - m.dy * 0.1, m.dx, m.dy, spec.reach + 0.1, (b) => own.get(b) === robot);
           const other = h ? own.get(h.body) : undefined;
           const t = h?.owner === undefined ? undefined : other?.parts.get(h.owner);
