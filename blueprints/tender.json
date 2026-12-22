@@ -1,0 +1,44 @@
+{
+  "format": 1,
+  "name": "tender",
+  "kind": "yours",
+  "grid": [
+    "p  p  p  p  p  p  G  p  p  p  p  p  p",
+    "A  F  F  F  F  O  C  B  F  F  F  F  A",
+    ".  .  d  .  .  .  rc .  .  .  e  .  ."
+  ],
+  "legend": {
+    "p": { "part": "propeller", "tags": ["lift"], "auto": false },
+    "A": { "part": "armorplate", "tags": ["stock"] },
+    "rc": { "part": "smallreactor" },
+    "d": { "part": "dockport", "rot": 180, "tags": ["bay1"], "auto": false },
+    "e": { "part": "dockport", "rot": 180, "tags": ["bay2"], "auto": false }
+  },
+  "autoControls": false,
+  "scripts": [{ "id": "pilot", "source": { "file": "tender.pilot.js" } }],
+  "docked": [
+    { "port": "bay1", "recipe": "tender-drone" },
+    { "port": "bay2", "recipe": "tender-drone" }
+  ],
+  "recipes": {
+    "tender-drone": {
+      "format": 1,
+      "name": "tender-drone",
+      "grid": [
+        "p  p  d  p  p  .  .",
+        "G  O  C  B  F  r  g"
+      ],
+      "legend": {
+        "p": { "part": "propeller", "tags": ["lift"], "auto": false },
+        "d": { "part": "dockport", "tags": ["port"], "auto": false },
+        "r": { "part": "rotator", "rot": 270, "tags": ["gun-turret1", "gun-turret1.rot"], "auto": false },
+        "g": { "part": "gun", "rot": 270, "tags": ["gun-turret1", "gun-turret1.gun"] }
+      },
+      "autoControls": false,
+      "scripts": [
+        { "id": "pilot", "source": { "file": "tender.tender-drone.pilot.js" } },
+        { "id": "turrets", "source": { "file": "tender.tender-drone.turrets.js" } }
+      ]
+    }
+  }
+}

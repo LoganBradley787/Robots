@@ -22,7 +22,7 @@
     { "name": "resting", "min": 0, "max": 10, "default": 0 }
   ],
   "busy": ["pulling", "release"],
-  "powerDraw": 300,
+  "powerDraw": 50,
   "acts": "N",
   "behavior": "dockPort",
   "behaviorConfig": { "reach": 4, "pull": 600, "align": 150, "snapMeters": 0.3, "snapDegrees": 10, "snapSpeed": 3, "separation": 8, "seek": 300, "rest": 2 },

@@ -175,13 +175,14 @@ export function runDocks(host: DockHost, dt: number): Snap[] {
     }
   }
 
-  // The port's sensor: range and bearing to the nearest open port of another robot, and the way that port faces.
+  // The port's sensor: range and bearing to the nearest open port of another robot that faces it (the two faces turned
+  // more against each other than not), and the way that port faces. A port facing away could not dock from here.
   for (const p of seekers) {
     const seek = cfg(p.part, 'seek', 300);
     let best: Clamp | undefined;
     let bestD = seek;
     for (const s of open) {
-      if (s.robot === p.robot) continue;
+      if (s.robot === p.robot || s.nx * p.nx + s.ny * p.ny >= 0) continue;
       const d = hypot(s.x - p.x, s.y - p.y);
       if (d < bestD && !host.blind(p.x, p.y, s.x, s.y)) {
         bestD = d;
