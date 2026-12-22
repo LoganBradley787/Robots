@@ -17,6 +17,7 @@ export interface ChannelDef {
   name: string;
   min: number;
   max: number;
+  /** NaN for an input with no value until something writes it (`"default": null` in the def): a rotator's `target`. */
   default: number;
   /**
    * A script's write stays until a script writes it again, instead of lasting one tick. For a setting (a reactor's

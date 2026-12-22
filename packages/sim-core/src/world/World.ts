@@ -4579,6 +4579,8 @@ export class World {
       for (const [id, chans] of this.channels.get(robot.id) ?? []) {
         h.addString(id);
         for (const [name, v] of chans) {
+          // Servo: an input with no value (a rotator's unset `target`, NaN) adds nothing, so wrecks hash as before it.
+          if (v !== v) continue;
           h.addString(name);
           h.addF64(v);
         }

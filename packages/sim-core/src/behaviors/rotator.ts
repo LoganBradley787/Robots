@@ -1,6 +1,8 @@
 import { wrapAngle } from '../physics/PhysicsWorld';
-import type { Behavior } from './registry';
-import { aboutPoint, hingeInertia, motorLoad } from './reduced';
+import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import type { Robot } from '../world/Robot';
+import type { Behavior, BehaviorContext, PlannedAction } from './registry';
+import { aboutPoint, hingeInertia, MOTOR_REDUCED_LIMIT, motorLoad } from './reduced';
 
 /**
  * A rotator (Q5, M6): a motorized hinge that aims what it carries. `turn` (Z and X by auto controls) swings its aim
@@ -13,13 +15,15 @@ import { aboutPoint, hingeInertia, motorLoad } from './reduced';
 const AIM_LEAD = 0.15;
 
 export const rotator: Behavior = {
-  config: ['range', 'turnSpeed', 'frequency'],
+  config: ['range', 'turnSpeed', 'frequency', 'servoSpeed', 'servoFrequency'],
   needsJoint: true,
   plan(ctx) {
     const joint = ctx.group.joint;
     const spec = ctx.part.def.joint;
     // Locked, or its base was shot away: nothing to turn against.
     if (!joint || !spec || joint.partId !== ctx.part.id) return undefined;
+    const goal = ctx.value('target');
+    if (goal === goal) return servo(ctx, goal);
     const range = ctx.config('range');
     const turn = ctx.sealed ? 0 : ctx.value('turn');
     const actual = ctx.physics.jointAngle(joint.jointId);
@@ -60,3 +64,82 @@ export const rotator: Behavior = {
     return name === 'angle' && range > 0 ? (part.aim ?? 0) / range : undefined;
   },
 };
+
+/** How far a servo's aim may run ahead of the joint, in radians: it stops winding up while something blocks it. */
+const SERVO_LEAD = 0.35;
+/** The share of its torque a servo plans to spend speeding up and slowing down; the rest holds its load. */
+const SERVO_ACCEL_SHARE = 0.5;
+
+/**
+ * Servo: the inertia (kg m^2, about the hinge) of the whole limb the joint swings (its own body and every body jointed
+ * below it) and of the rest of its piece (everything else joined to it by joints). The plain rotator sizes on its own
+ * body alone, which leaves a leg with a knee about twenty times too soft to stand on (stride).
+ */
+function limbSplit(physics: PhysicsWorld, robot: Robot, at: number, hx: number, hy: number): { limb: number; rest: number } {
+  const groups = robot.groups;
+  const top = (g: number): { top: number; under: boolean } => {
+    let i = g;
+    let under = i === at;
+    for (let hops = 0; hops < groups.length; hops++) {
+      const parent = groups[i]?.joint?.parentGroup;
+      if (parent === undefined) break;
+      i = parent;
+      if (i === at) under = true;
+    }
+    return { top: i, under };
+  };
+  const mine = top(at).top;
+  let limb = 0;
+  let rest = 0;
+  for (const g of groups) {
+    const t = top(g.index);
+    if (t.top !== mine) continue;
+    const i = aboutPoint(physics.massProperties(g.bodyId), hx, hy);
+    if (t.under) limb += i;
+    else rest += i;
+  }
+  return { limb, rest };
+}
+
+/**
+ * Servo mode (`target` written): the aim runs toward `goal` (a fraction of the range) at up to `servoSpeed`, slowing
+ * so it can stop there with half its torque, and the motor holds it with gains sized on the whole limb at
+ * `servoFrequency` (a stiff, fast servo), capped by the pair's reduced inertia as far as the explicit motor stays
+ * stable at that frequency. Power follows the torque it spends, the load it holds included.
+ */
+function servo(ctx: BehaviorContext, goal: number): PlannedAction | undefined {
+  const joint = ctx.group.joint;
+  const spec = ctx.part.def.joint;
+  if (!joint || !spec) return undefined;
+  const range = ctx.config('range');
+  const want = Math.max(-1, Math.min(1, goal)) * range;
+  const actual = ctx.physics.jointAngle(joint.jointId);
+  const hinge = ctx.physics.state(ctx.group.bodyId);
+  const { limb, rest } = limbSplit(ctx.physics, ctx.robot, ctx.group.index, hinge.x, hinge.y);
+  const f = ctx.config('servoFrequency');
+  // Sized for m, the explicit motor's damping overshoots in one step once the true inertia is under 2 f dt m: at
+  // 12 rad/s that is MOTOR_REDUCED_LIMIT (2) times the reduced inertia, and less at a stiffer frequency.
+  const cap = Math.min(MOTOR_REDUCED_LIMIT, 0.4 / (f * ctx.dt));
+  const reduced = rest > 0 ? (limb * rest) / (limb + rest) : limb;
+  const inertia = Math.max(1e-6, Math.min(limb, cap * reduced));
+  const prev = ctx.part.aim ?? actual;
+  const gap = want - prev;
+  // As fast as it can still stop at the goal with its spare torque, never past servoSpeed.
+  const accel = (SERVO_ACCEL_SHARE * spec.maxTorque) / inertia;
+  const speed = Math.min(ctx.config('servoSpeed'), Math.sqrt(accel * Math.abs(gap)));
+  let next = Math.abs(gap) <= speed * ctx.dt ? want : prev + Math.sign(gap) * speed * ctx.dt;
+  next = Math.max(actual - SERVO_LEAD, Math.min(actual + SERVO_LEAD, next));
+  next = Math.max(-range, Math.min(range, next));
+  const rate = (next - prev) / ctx.dt;
+  const stiffness = inertia * f * f;
+  const damping = 2 * inertia * f;
+  const integral = (stiffness * f) / 4;
+  const torque = Math.abs(stiffness * wrapAngle(next - actual) + ctx.physics.motorIntegral(joint.jointId));
+  return {
+    load: ctx.sealed ? 0 : Math.min(1, torque / spec.maxTorque),
+    run(grant) {
+      if (grant > 0) ctx.part.aim = next;
+      ctx.physics.setPositionMotor(joint.jointId, ctx.part.aim ?? actual, stiffness, damping, spec.maxTorque * grant, grant > 0 ? rate : 0, integral);
+    },
+  };
+}
