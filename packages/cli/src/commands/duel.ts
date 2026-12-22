@@ -4,6 +4,7 @@ import { readJson, REPO_ROOT } from '../blueprintFiles';
 import { scriptHost } from '../scriptHost';
 import { timedHost, type ScriptPeak } from '../timedHost';
 import { InvalidBlueprint } from './run';
+import { HeatTally } from '../report/heat';
 
 /** The rules of a match (docs/plans/titans-tournament.md). */
 export const ARENA_WORLD = resolve(REPO_ROOT, 'worlds/arena.json');
@@ -56,6 +57,8 @@ export interface DuelOptions {
   limp?: boolean;
   /** Ion's Faraday rule (an experiment), from tick 0 (`--faraday on`): armor plates shield what is behind them. */
   faraday?: boolean;
+  /** World rule Heat from the start. */
+  heat?: boolean;
   /** Seconds between rows of the report (default 10). */
   sampleEverySeconds?: number;
   /** More robots (`--add`), placed for side a or b; they never decide the match. */
@@ -215,6 +218,8 @@ export interface DuelReport {
   scriptPeaks?: ScriptPeak[];
   /** On a terrain grid: its recipe (a label) and what the fight did to it. Absent on flat ground. */
   terrain?: { recipe: string; cellsLost: number; cellsFilled: number; remeshes: number };
+  /** World rule Heat (`--heat`): each side's lasers' strength while they burned, the hottest weapon, radiators lost. */
+  heat?: { a: string; b: string };
   finalHash: string;
 }
 
@@ -454,6 +459,10 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
     if (opts.noSmokeOrJam) world.setNoSmokeOrJam(true);
     if (opts.limp) world.setLimp(true);
     if (opts.faraday) world.setFaraday(true);
+    if (opts.heat) world.setHeat(true);
+    const heatA = new HeatTally();
+    const heatB = new HeatTally();
+    const radiatorsLost = [0, 0];
     const [wa, wb] = watches as [SideWatch, SideWatch];
     const watchOf = (robot: number): SideWatch | undefined => watches[teamOf.get(robot) ?? -1];
 
@@ -477,6 +486,13 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
       if (worstLog) worstLog.push({ tick: world.tick, ms: times[times.length - 1] ?? 0, scripts: clock.ms - s0 });
       const stop = opts.stop?.(world);
       if (stop !== undefined) throw new DuelStopped(stop);
+      if (opts.heat) {
+        for (const robot of world.robots) {
+          const team = teamOf.get(robot.id);
+          if (team === 0) heatA.add(robot, world.tick * world.dt);
+          else if (team === 1) heatB.add(robot, world.tick * world.dt);
+        }
+      }
       for (; seenEvents < world.events.length; seenEvents++) {
         const e = world.events[seenEvents];
         if (!e) continue;
@@ -490,6 +506,7 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
         }
         const w = watchOf(e.robot);
         if (!w) continue;
+        if (e.kind === 'partDestroyed' && e.partType === 'radiator') radiatorsLost[w === wa ? 0 : 1] = (radiatorsLost[w === wa ? 0 : 1] ?? 0) + 1;
         if (e.kind === 'released') w.copies++;
         // A part that went off or burnt out on purpose is no loss. One cooked by its own reactor is.
         if (e.kind === 'partDestroyed' && e.cooked !== true && (e.exploded || e.burntOut === true)) w.ended(e.part);
@@ -550,6 +567,7 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
       },
       scriptPeaks: clock.peaks(),
       ...(world.terra ? { terrain: { recipe: world.file.terrain?.recipe ?? 'hand drawn', ...world.terra.stats } } : {}),
+      ...(opts.heat ? { heat: { a: `${heatA.line('a', world.dt)}; radiators lost: ${radiatorsLost[0]}`, b: `${heatB.line('b', world.dt)}; radiators lost: ${radiatorsLost[1]}` } } : {}),
       finalHash: world.hash(),
     };
   } finally {
@@ -654,6 +672,7 @@ export function formatDuel(r: DuelReport): string {
     const what = d.spot ? `robot ${d.robot ?? 0}${when}, core at (${d.spot.x}, ${f(d.spot.y)}), ${d.alive ? 'core alive at the end' : 'core gone at the end'}` : d.refused !== undefined ? `not placed${when}: ${d.refused}` : `not placed: the match ended before t=${f(d.at)} s`;
     lines.push(`added for ${d.side} (team ${d.team}): ${d.name}, ${what}${d.scriptStops > 0 ? `, ${d.scriptStops} script stop${d.scriptStops === 1 ? '' : 's'}` : ''}`);
   }
+  if (r.heat) lines.push(r.heat.a, r.heat.b);
   lines.push(...formatStops(r.scriptCrashes, { a: r.a.name, b: r.b.name }));
   lines.push(...formatPeaks(r.scriptPeaks));
   lines.push(`length: ${f(r.length)} s (${r.ticks} ticks)${r.length < r.seconds ? `, stopped ${GRACE_SECONDS} s after the first loss` : ''}`);

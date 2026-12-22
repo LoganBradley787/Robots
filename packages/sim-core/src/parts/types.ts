@@ -238,6 +238,27 @@ export interface LaserSpec {
 }
 
 /**
+ * Heat (world rule, off by default): a part that warms as it works. `hold` is the joules it holds when full; heat is
+ * read as a share of that (0 cold, 1 full). It warms by `make` watts at full output (a laser's beam) or `shot` joules a
+ * shot (a gun), and sheds `shed` watts itself when full (less as it cools). Past half full it works slower, down to
+ * nothing at full: a laser's beam weakens, a gun fires slower (`heatScale`). Radiators on its robot shed more.
+ */
+export interface HeatSpec {
+  hold: number;
+  make: number;
+  shot: number;
+  shed: number;
+}
+
+/**
+ * Heat: the part is a radiator. While its `acts` face is open (no part of its robot in the cell in front of it), it
+ * sheds `shed` watts at full heat from the hot parts of its robot, shared by how hot each is. No pipes, no range.
+ */
+export interface RadiatorSpec {
+  shed: number;
+}
+
+/**
  * A charged gun (M15: the cannon and the lance). While `fire` is held it charges for `charge` seconds, drawing the
  * part's `powerDraw`; let go early and it drains back at the same rate, giving the energy back. Full, letting go fires
  * a bolt out of its `acts` face at `speed` m/s (plus its own motion) that falls under gravity and flies `life` seconds;
@@ -447,6 +468,10 @@ export interface PartDef {
   gun?: GunSpec;
   /** M14: the part is a laser. It needs `acts`, the `laser` behavior, a `fire` input, and the gun's sight outputs. */
   laser?: LaserSpec;
+  /** Heat: the part warms as it works and slows when hot (`HeatSpec`). */
+  heat?: HeatSpec;
+  /** Heat: the part is a radiator. It needs `acts` (its open side). */
+  radiator?: RadiatorSpec;
   /** M15: the part is a charged gun. It needs `acts`, the `cannon` behavior, a `fire` input, the gun's sight outputs, and `charged`. */
   cannon?: CannonSpec;
   /**

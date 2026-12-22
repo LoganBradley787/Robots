@@ -115,6 +115,7 @@ export function parseReplay(raw: unknown): ReplayFile {
     if (world && world.noSmokeOrJam !== undefined && typeof world.noSmokeOrJam !== 'boolean') throw new ReplayError(`inputs[${i}].world.noSmokeOrJam must be true or false`);
     if (world && world.faraday !== undefined && typeof world.faraday !== 'boolean') throw new ReplayError(`inputs[${i}].world.faraday must be true or false`);
     if (world && world.limp !== undefined && typeof world.limp !== 'boolean') throw new ReplayError(`inputs[${i}].world.limp must be true or false`);
+    if (world && world.heat !== undefined && typeof world.heat !== 'boolean') throw new ReplayError(`inputs[${i}].world.heat must be true or false`);
     if (world && world.clearDebris !== undefined && world.clearDebris !== true) throw new ReplayError(`inputs[${i}].world.clearDebris must be true when present`);
     if (world && world.remove !== undefined && (!Array.isArray(world.remove) || !world.remove.every((id) => Number.isInteger(id) && (id as number) >= 1))) {
       throw new ReplayError(`inputs[${i}].world.remove must be a list of robot ids (whole numbers, 1 or more)`);
@@ -136,6 +137,7 @@ export function parseReplay(raw: unknown): ReplayFile {
               ...(world.noSmokeOrJam === undefined ? {} : { noSmokeOrJam: world.noSmokeOrJam as boolean }),
               ...(world.faraday === undefined ? {} : { faraday: world.faraday as boolean }),
               ...(world.limp === undefined ? {} : { limp: world.limp as boolean }),
+              ...(world.heat === undefined ? {} : { heat: world.heat as boolean }),
               ...(moves ? { move: moves } : {}),
               ...(strips ? { strip: strips } : {}),
               ...(edits ? { terrain: edits } : {}),
@@ -198,6 +200,7 @@ export class ReplayPlayer {
     if (change?.noSmokeOrJam !== undefined) world.setNoSmokeOrJam(change.noSmokeOrJam);
     if (change?.faraday !== undefined) world.setFaraday(change.faraday);
     if (change?.limp !== undefined) world.setLimp(change.limp);
+    if (change?.heat !== undefined) world.setHeat(change.heat);
     if (change?.clearDebris) world.clearDebris();
     // Before the removals: a robot moved and then removed by hand was moved first.
     for (const m of change?.move ?? []) world.moveRobot(m.robot, m.x, m.y, m.angle);

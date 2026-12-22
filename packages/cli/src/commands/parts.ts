@@ -113,6 +113,11 @@ function details(d: PartDef): string[] {
   }
   if (d.shellDamage !== undefined) out.push(`armor: takes ${d.shellDamage} of a shell's damage (${Math.ceil(d.health / (5 * d.shellDamage))} hits from a 5 damage shell); blasts hurt it in full`);
   if (d.beamDamage !== undefined) out.push(`armor: takes ${d.beamDamage} of a laser beam's damage`);
+  if (d.heat !== undefined) {
+    const warms = d.heat.make > 0 ? `${d.heat.make} J/s at full beam` : `${d.heat.shot} J a shot`;
+    out.push(`heat (world rule Heat): warms by ${warms}, holds ${d.heat.hold} J, sheds ${d.heat.shed} J/s itself when full; past half full it works slower, down to nothing when full`);
+  }
+  if (d.radiator !== undefined) out.push(`radiator (world rule Heat): sheds up to ${d.radiator.shed} J/s from the hot lasers and guns of its robot (turrets too, no pipes, any distance), shared by how hot each is; only while the cell its fins face (${d.acts ?? 'N'}) holds none of its robot's parts`);
   if (d.solar) out.push(`solar: adds ${d.solar.power} J/s (times the cosine of the angle between its ${d.acts ?? 'N'} face and straight up, nothing when level or down) to its chunk's energy pool while its ${d.acts ?? 'N'} face points up; it fills batteries, cells, and cores up to their capacity; no inputs or outputs`);
   if (d.reactor) {
     const r = d.reactor;

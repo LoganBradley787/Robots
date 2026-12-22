@@ -399,6 +399,18 @@ function drawThruster(body = hex('#959ba4'), heat = hex('#5f646d')): Canvas {
  * Fin (Batch): a swept, tapered plate along the cell's up axis (the way it acts at rotation 0), seen edge on, with a
  * root flange on the base and a bright leading edge.
  */
+/** Heat: a radiator, a comb of thin fins standing up off a copper base bar on its mount (S) edge; the fins face open air. */
+function drawRadiator(): Canvas {
+  const cv = new Canvas(CELL, CELL);
+  plate(cv, 2, 50, 62, 62, hex('#8a5a32'), hex('#4a2c14'), 2);
+  for (let i = 0; i < 6; i++) {
+    const x = 6 + i * 10;
+    plate(cv, x, 4, x + 5, 52, hex('#9aa3ad'), hex('#4b525b'), 1.5);
+    cv.fill(rect(x + 1, 6, x + 2, 50), WHITE, 0.35);
+  }
+  return cv;
+}
+
 function drawFin(): Canvas {
   const cv = new Canvas(CELL, CELL);
   // Root strip along the whole cell so it reads as one piece with whatever it hangs on.
@@ -1386,6 +1398,7 @@ function main(): void {
     { name: 'part.smallreactor', canvas: drawSmallReactor() },
     { name: 'part.swivelthruster', canvas: drawSwivelThruster() },
     { name: 'part.fin', canvas: drawFin() },
+    { name: 'part.radiator', canvas: drawRadiator() },
     { name: 'part.charge', canvas: drawCharge() },
     { name: 'part.charge.armed', canvas: drawCharge(true) },
     { name: 'part.radio', canvas: drawRadio() },

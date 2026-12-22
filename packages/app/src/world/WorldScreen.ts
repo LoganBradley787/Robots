@@ -121,6 +121,8 @@ export interface WorldView {
   limp: boolean;
   /** Ion experiment: armor plates shield from ion bursts. */
   faraday: boolean;
+  /** World rule Heat (`world/heat.ts` in sim-core). */
+  heat: boolean;
   /** M16: whether a click removes the robot under it (the bar's Remove button). */
   removing: boolean;
   /** Whether a click picks a robot up, or puts the one held down (the bar's Move button). */
@@ -427,6 +429,7 @@ export class WorldScreen {
     next.setNoSmokeOrJam(this.noSmokeJamWanted);
     next.setLimp(this.limpWanted);
     next.setFaraday(this.faradayWanted);
+    next.setHeat(this.heatWanted);
     this.home();
     this.lastHash = next.hash();
     this.stepper.reset();
@@ -915,6 +918,14 @@ export class WorldScreen {
     this.limpWanted = on;
     this.world.setLimp(on);
   }
+  /** World rule Heat. Survives Clear robots like the energy switch. */
+  private heatWanted = false;
+
+  toggleHeat(): void {
+    this.heatWanted = !this.world.heat;
+    this.world.setHeat(this.heatWanted);
+  }
+
 
   toggleNoSmokeOrJam(): void {
     this.noSmokeJamWanted = !this.world.noSmokeOrJam;
@@ -1469,6 +1480,7 @@ export class WorldScreen {
       noSmokeOrJam: this.world.noSmokeOrJam,
       limp: this.world.limpOn,
       faraday: this.world.faraday,
+      heat: this.world.heat,
       removing: this.removeArmed,
       moving: this.moveArmed,
       stripping: this.stripArmed,

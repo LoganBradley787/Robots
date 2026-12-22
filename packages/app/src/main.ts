@@ -130,6 +130,9 @@ async function boot(): Promise<void> {
   const worldScreen = replay
     ? await WorldScreen.create(renderer, textures, replay.file.world, hud, scriptHost, scriptClock, replay.file.arena ?? null, replay.file.seed)
     : await WorldScreen.create(renderer, textures, terrainWorld(savedWorld ?? parseWorldFile(duel.length === 2 ? arenaJson : flatJson)), hud, scriptHost, scriptClock, duel.length === 2 ? MATCH_ARENA : null);
+  // World rule Heat from the start with `?heat=1`, Unlimited energy with `&unlimited=1` (a replay keeps its own rules).
+  if (!replay && query.get('heat') === '1') worldScreen.toggleHeat();
+  if (!replay && query.get('unlimited') === '1') worldScreen.toggleUnlimitedEnergy();
 
   const registry = defaultRegistry();
   // The hotbar and the recent row live in the browser (M16). A browser with storage switched off just forgets them.
@@ -419,6 +422,7 @@ async function boot(): Promise<void> {
     toggleNoSmokeOrJam: () => worldScreen.toggleNoSmokeOrJam(),
     toggleLimp: () => worldScreen.toggleLimp(),
     toggleFaraday: () => worldScreen.toggleFaraday(),
+    toggleHeat: () => worldScreen.toggleHeat(),
     toggleDeployTeam: () => worldScreen.toggleDeployTeam(),
     toggleMute: () => worldScreen.sound.set({ muted: !worldScreen.sound.settings.muted }),
     setVolume: (volume) => worldScreen.sound.set({ volume }),

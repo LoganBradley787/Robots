@@ -86,6 +86,12 @@ export interface PartInstance {
   status?: PartStatus;
   /** M13: a gun's ticks until it may fire again (undefined is 0: ready). */
   cooldown?: number;
+  /**
+   * Heat (world rule): how hot a part with a `heat` block is, as a share of what it holds (0 cold, 1 full: it works not
+   * at all). A radiator's is what its chunk's radiators run at (drawn, not state). Undefined while the rule is off. Hashed
+   * for parts with `heat` once set.
+   */
+  temp?: number;
   /** M14: the share of its energy a laser was granted this tick (0 when it is not firing). Hashed for lasers. */
   beam?: number;
   /** Terrain: how hard a drill grinds this tick (its `on` times its grant), 0 when off. */

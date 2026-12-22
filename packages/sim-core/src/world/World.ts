@@ -47,6 +47,7 @@ import { BAY_CLEAR_EXIT, BAY_CLEAR_SPEED, bayClearAfterTicks, copyLeaveTicks } f
 import { DEBRIS_REST_SECONDS, isUnderground, sweepDebris, UNDER_SURFACE } from './debris';
 import { SIGHT, type GunSight, type IonShot, type Shell } from '../weapons/shells';
 import type { Beam } from '../weapons/beams';
+import { clearHeat, heatScale, runHeat } from './heat';
 import type { Bolt } from '../weapons/bolts';
 import { compareText } from '../replay/compareText';
 import { WIND_ACT } from '../behaviors/cannon';
@@ -500,6 +501,9 @@ export class World {
    */
   private limpRule = false;
   private pendingLimp: boolean | undefined;
+  /** World rule Heat (`heat.ts`), off by default; logged like the rules above. */
+  private heatOn = false;
+  private pendingHeat: boolean | undefined;
   /** Robots put down by hand since the last step (`moveRobot`), for that step's log entry. */
   private movedByHand: RobotMove[] = [];
   /** While a robot is put down by hand: where its bodies go, read by its rebuild in place of where they are (`motion`). */
@@ -892,6 +896,12 @@ export class World {
       this.limpRule = this.pendingLimp;
     }
     this.pendingLimp = undefined;
+    if (this.pendingHeat !== undefined) {
+      change.heat = this.pendingHeat;
+      this.heatOn = this.pendingHeat;
+      if (!this.heatOn) for (const robot of this.robots) clearHeat(robot);
+    }
+    this.pendingHeat = undefined;
     if (this.movedByHand.length > 0) {
       change.move = this.movedByHand;
       this.movedByHand = [];
@@ -959,6 +969,7 @@ export class World {
     this.runCannons();
     this.runDrills();
     this.weaponBodies = undefined;
+    if (this.heatOn) for (const robot of this.robots) runHeat(robot, this.dt, (part) => chunkIndex(robot, part.id));
     this.grapples.run(this.gh());
     this.damagePhase();
     if (this.terra) {
@@ -2765,6 +2776,9 @@ export class World {
         if ((chans?.get(part.id)?.get('fire') ?? 0) <= 0.5) continue;
         // Ion: a dead gun does not fire.
         if (part.status?.ion !== undefined) continue;
+        // Heat: past half full it fires slower, down to not at all when full (`heatScale`).
+        const scale = heatScale(part);
+        if (scale <= 0) continue;
         const m = this.muzzle(robot, part);
         if (!m) continue;
         // A gun whose shots cost energy fires only what its chunk's pool can pay.
@@ -2780,7 +2794,8 @@ export class World {
           ...(spec.gravity !== undefined ? { fall: spec.gravity } : {}),
           ...(part.def.ion !== undefined ? { ion: { radius: part.def.ion.radius, ticks: Math.max(1, Math.round(part.def.ion.seconds / this.dt)), surge: (chans?.get(part.id)?.get('surge') ?? 0) > 0.5 } } : {}),
         });
-        part.cooldown = Math.max(1, Math.round(1 / (spec.rate * this.dt)));
+        part.cooldown = scale === 1 ? Math.max(1, Math.round(1 / (spec.rate * this.dt))) : Math.max(1, Math.round(1 / (spec.rate * Math.max(scale, 0.1) * this.dt)));
+        if (this.heatOn && part.def.heat !== undefined) part.temp = (part.temp ?? 0) + part.def.heat.shot / part.def.heat.hold;
         if (spec.recoil > 0) this.pendingPushes.push({ part, jx: -m.dx * spec.recoil, jy: -m.dy * spec.recoil, quiet: true });
         this.shots.set(robot.id, (this.shots.get(robot.id) ?? 0) + 1);
       }
@@ -5093,6 +5108,18 @@ export class World {
   }
 
   /**
+   * World rule Heat (`heat.ts`): lasers and guns warm as they work and slow when hot; radiators cool them. From the next
+   * tick on, logged so replays match. Turned off, every part forgets its heat.
+   */
+  setHeat(on: boolean): void {
+    this.pendingHeat = on === this.heatOn ? undefined : on;
+  }
+
+  get heat(): boolean {
+    return this.pendingHeat ?? this.heatOn;
+  }
+
+  /**
    * Every part with a known behavior plans its action, each chunk's pool grants what it can (`05`: proportional
    * brownout), then every action runs with its grant. Robots in spawn order, parts in blueprint order. `early` runs
    * only the behaviors that change structure (decouplers), the rest only the others.
@@ -5375,6 +5402,8 @@ export class World {
           h.addF64(part.beam ?? 0);
           h.addString(part.burning ?? '');
         }
+        // Heat (world rule): a warming part's heat, once the rule has set it. Other parts add nothing.
+        if (part.temp !== undefined && part.def.heat !== undefined) h.addF64(part.temp);
         // A reactor's heat, load, and push. Other parts add nothing.
         if (part.def.reactor !== undefined) {
           h.addF64(part.heat ?? 0);
@@ -5522,6 +5551,8 @@ export class World {
     // Ion's Faraday rule (experiment). Off adds nothing.
     if (this.faradayRule) h.addString('faraday');
     if (this.limpRule) h.addString('limp');
+    // World rule Heat. Off adds nothing, so worlds without it hash as before.
+    if (this.heatOn) h.addString('heat');
     // Grapple ropes. None out adds nothing, so worlds without ropes hash as before.
     this.grapples.hashInto(h, this.gh());
     // Repair tanks and jobs. A robot that never got an order through adds nothing, so worlds without repair hash as before.
@@ -5747,6 +5778,7 @@ function referenceOutput(robot: Robot, part: PartInstance, partId: string, name:
     if (name === 'sightSide') return part.sight?.side ?? 0;
     if (name === 'sightId') return part.sight?.id ?? 0;
     if (name === 'aim') return part.sight?.aim ?? 0;
+    if (name === 'heat' && part.def.heat !== undefined) return part.temp ?? 0;
   }
   // The reference has no ropes; a grapple with none reads 0 and 0, and is ready while it stands.
   if (part.def.grapple !== undefined && (name === 'hooked' || name === 'length')) return 0;
@@ -5766,6 +5798,8 @@ function gunOutput(part: PartInstance, name: string): number | undefined {
   if (name === 'sightSide') return part.sight?.side ?? SIGHT.nothing;
   if (name === 'sightId') return part.sight?.id ?? 0;
   if (name === 'aim') return part.sight?.aim ?? 0;
+  // Heat (world rule): how hot it is, 0 to 1 (it slows past 0.5); 0 while the rule is off.
+  if (name === 'heat' && part.def.heat !== undefined) return part.temp ?? 0;
   return undefined;
 }
 

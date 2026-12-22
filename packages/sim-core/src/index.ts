@@ -32,6 +32,7 @@ export type { Ground } from './world/ground';
 export type { WorldOptions, SpawnOptions, SpawnRecord, WorldEvent, ScriptLog, ScriptWatch } from './world/World';
 export type { RopeView } from './world/grapple';
 export { CRASH_REACH, CRASH_SAFE } from './world/crash';
+export { HEAT_KNEE, heatScale, heatLists } from './world/heat';
 export type { Face, Rotation, FootprintCell, ChannelDef, JointSpec, ColliderSpec, SpriteSpec, SoundSpec, PartDef, AutoControlSpec } from './parts/types';
 export { FACES, ROTATIONS, faceDir, opposite, rotateFace, rotateCell, rotationRadians, isRotation } from './parts/faces';
 export { parsePartDef, PartDefError } from './parts/parsePartDef';

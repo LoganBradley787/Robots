@@ -7,6 +7,7 @@ import { damageTint, heatTint } from './damageTint';
 import { multiplyTint, teamTint } from './teamTint';
 import { PIXELS_PER_METER, toScreen, toScreenAngle } from './units';
 import { partSprites } from './partSprites';
+import { glowAlpha, glowColor } from './heatGlow';
 
 /** Ion (`weapons/ion.ts`): a part with no power is dark violet; one held at full by a surge glows gold. */
 const ION_DEAD_TINT = 0x4a3a78;
@@ -72,6 +73,11 @@ interface PartView {
   on?: boolean;
   /** A glow over a flare (M11), shown while it burns and flickering. */
   glow?: Graphics;
+  /** Heat: the glow over a warm laser, gun or radiator (on top of its sprites), its size in pixels, and the heat step it shows. */
+  hot?: Graphics;
+  hotW?: number;
+  hotH?: number;
+  hotStep?: number;
   effect?: Effect;
 }
 
@@ -314,7 +320,45 @@ export class RobotView {
       pv.glow = glow;
     }
     if (pv.effect?.flame) body.flames.addChild(pv.effect.flame);
+    if (def.heat !== undefined || def.radiator !== undefined) {
+      const hot = new Graphics();
+      hot.blendMode = 'add';
+      const p = toScreen(own);
+      hot.position.set(p.x, p.y);
+      hot.rotation = toScreenAngle(own.rotation);
+      hot.visible = false;
+      body.view.addChild(hot);
+      pv.hot = hot;
+      pv.hotW = own.w * PIXELS_PER_METER;
+      pv.hotH = own.h * PIXELS_PER_METER;
+    }
     return pv;
+  }
+
+  /**
+   * Heat: a warm part glows on top of its sprite, red to orange to white, with a hot rim; past half full (where it
+   * slows) the glow flickers. Redrawn only when its heat moves a step of a thirty-second.
+   */
+  private showHot(p: PartView, temp: number): void {
+    const hot = p.hot as Graphics;
+    const color = glowColor(temp);
+    if (color === undefined) {
+      hot.visible = false;
+      p.hotStep = undefined;
+      return;
+    }
+    hot.visible = true;
+    const step = Math.round(temp * 32);
+    if (step !== p.hotStep) {
+      p.hotStep = step;
+      const w = p.hotW ?? PIXELS_PER_METER;
+      const h = p.hotH ?? PIXELS_PER_METER;
+      const a = glowAlpha(temp);
+      hot.clear();
+      hot.rect(-w / 2 - 3, -h / 2 - 3, w + 6, h + 6).fill({ color, alpha: a * 0.35 });
+      hot.rect(-w / 2, -h / 2, w, h).fill({ color, alpha: a * 0.6 }).stroke({ color, width: 3, alpha: Math.min(1, a + 0.15) });
+    }
+    hot.alpha = temp > 0.5 ? 0.75 + 0.25 * Math.sin(this.frames * 0.7 + hot.x * 0.01) : 1;
   }
 
   /** Batch: a piston's rod, on the body of its head (which slides), from the head back toward its sleeve. */
@@ -439,7 +483,8 @@ export class RobotView {
         sprite.height = PIXELS_PER_METER * (part.def.footprint.length === 1 ? 1 : footprintBox(part.def, part.footprint).h);
       }
       // Steps of a sixteenth: a reactor's heat changes every tick, its tint need not.
-      const heat = Math.round((part.heat ?? 0) * 16) / 16;
+      const heat = Math.round(Math.max(part.heat ?? 0, part.temp ?? 0) * 16) / 16;
+      if (p.hot) this.showHot(p, part.temp ?? 0);
       const burnt = burnStep(part.burnt ?? 0);
       if (burnt !== (p.burnt ?? 0)) this.showBurn(p, part, burnt);
       // Ion: a dead part is drawn dark violet, a surged one hot gold, while it lasts (`status`, `weapons/ion.ts`).
@@ -511,6 +556,7 @@ function movePart(pv: PartView, part: PartInstance, body: BodyView): PartView {
     for (const s of pv.sprites) s.position.set(s.x + d.x, s.y + d.y);
     pv.burn?.position.set(pv.burn.x + d.x, pv.burn.y + d.y);
     pv.glow?.position.set(pv.glow.x + d.x, pv.glow.y + d.y);
+    pv.hot?.position.set(pv.hot.x + d.x, pv.hot.y + d.y);
     pv.effect?.flame?.position.set(pv.effect.flame.x + d.x, pv.effect.flame.y + d.y);
     pv.localX = part.localX;
     pv.localY = part.localY;
@@ -519,6 +565,7 @@ function movePart(pv: PartView, part: PartInstance, body: BodyView): PartView {
     for (const s of pv.sprites) body.view.addChild(s);
     if (pv.burn) body.view.addChild(pv.burn);
     if (pv.glow) body.flames.addChild(pv.glow);
+    if (pv.hot) body.view.addChild(pv.hot);
     if (pv.effect?.flame) body.flames.addChild(pv.effect.flame);
     pv.body = body;
   }
@@ -530,5 +577,6 @@ function disposePart(pv: PartView): void {
   for (const s of pv.sprites) s.destroy();
   pv.burn?.destroy();
   pv.glow?.destroy();
+  pv.hot?.destroy();
   pv.effect?.flame?.destroy();
 }

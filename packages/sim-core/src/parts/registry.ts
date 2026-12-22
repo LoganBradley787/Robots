@@ -40,6 +40,7 @@ import heavyrotator from './defs/heavyrotator.json';
 import dockport from './defs/dockport.json';
 import drill from './defs/drill.json';
 import dirtbomb from './defs/dirtbomb.json';
+import radiator from './defs/radiator.json';
 
 export class PartRegistry {
   private readonly defs = new Map<string, PartDef>();
@@ -112,6 +113,7 @@ const SHIPPED: Array<[string, unknown]> = [
   ['dockport.json', dockport],
   ['drill.json', drill],
   ['dirtbomb.json', dirtbomb],
+  ['radiator.json', radiator],
 ];
 
 let shipped: PartRegistry | null = null;

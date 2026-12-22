@@ -20,7 +20,7 @@ describe('parts', () => {
   });
 
   it('has a row per part in builder order, with its key and legend tokens', () => {
-    expect(rows.map((r) => r.key)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']);
+    expect(rows.map((r) => r.key)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']);
     expect(rows.find((r) => r.id === 'drill')).toMatchObject({ key: '', legend: ['Dr^', 'Dr<', 'Drv', 'Dr>'], health: 220 });
     expect(rows.find((r) => r.id === 'dirtbomb')).toMatchObject({ key: '', legend: ['Db'], mass: 2, health: 20, power: 0 });
     const thruster = rows.find((r) => r.id === 'thruster');

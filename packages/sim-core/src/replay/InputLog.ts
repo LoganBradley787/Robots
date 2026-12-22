@@ -18,6 +18,8 @@ export interface WorldChange {
   faraday?: boolean;
   /** World rule: hurt parts work worse (`damage/limp.ts`). Absent in every replay made before it: off. */
   limp?: boolean;
+  /** World rule Heat turned on or off (`world/heat.ts`). */
+  heat?: boolean;
   /**
    * Robots picked up and put down by hand (the sandbox's Move), in the order it was done, before this tick: each one's
    * reference body (its core's, else its first) put at (x, y) turned to `angle`, standing still (`World.moveRobot`).

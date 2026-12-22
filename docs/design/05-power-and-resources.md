@@ -157,3 +157,12 @@ Goal (Logan): long casual fights without Unlimited energy. A reactor is the part
 - **Surge** (an experiment): with the cannon's `surge` input above 0.5 the shot holds the same parts at full instead (`status.surge`): every input at its max (throttle 1, spin full, fire on). It still draws power as usual.
 - **Faraday rule** (an experiment, off by default; `--faraday on`, `?faraday=1`, the Sandbox menu): a part with `ionShield` (armor plates) between the burst and a cell spares that cell. Logged as `world.faraday`, hashed only while on.
 - Nothing is hashed unless something was hit: the status slot and the shell's `ion` are added to the hash only when set.
+## Heat (world rule, as built 2026-12-22)
+Goal (Logan): heat that just works. No pipes, no routing, no housekeeping parts. One part, the radiator, at the edge.
+
+- Off by default (World menu, `?heat=1`, `--heat`), logged in the input log, hashed only while on.
+- Parts are data: a part with a `heat` block (`hold` J, `make` W at full output or `shot` J a shot, `shed` W of its own when full) warms; a part with a `radiator` block (`shed` W) cools. `world/heat.ts` names no part type.
+- Heat is per part (`temp`, 0 to 1 of `hold`), so it travels with the part through splits. Scale `1` up to 0.5, then `(1 - temp) / 0.5` down to 0 at full. A laser asks for `scale` of its draw and burns with `grant * scale`; a gun's cooldown is divided by `scale` (floored at 0.1).
+- Each tick after the weapons: lasers add `make * beam * dt`, guns added `shot` when they fired. Then per chunk: `C` = sum of working radiators' `shed`; each warm part loses `(shed * t + C * t * t / sum t) * dt / hold`. Radiators run at `sum t^2 / sum t` (drawn).
+- A radiator works while the cell its `acts` face looks into holds none of its robot's parts (worked out once per robot change).
+- Why no distance: distance would bring placement puzzles back, the same thing pipes were. The only rule is the open edge. Why no damage: Logan asked for "slow down or stop, seen coming, no hard surprise cutoffs"; damage stays paid in parts by weapons.

@@ -66,6 +66,8 @@ export interface WorldActions {
   toggleLimp(): void;
   /** Ion experiment: armor plates shield what is behind them from an ion burst. */
   toggleFaraday(): void;
+  /** World rule Heat: lasers and guns warm and slow when hot, radiators cool them. */
+  toggleHeat(): void;
   toggleDeployTeam(): void;
   /** M15: sound off and on, its volume (0 to 1), and whether far sounds arrive late. */
   toggleMute(): void;
@@ -176,6 +178,7 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
               title="Robot scripts run on the browser's JavaScript engine instead of QuickJS: several times faster, the same results. Scripts it cannot vouch for (ones that catch errors, use eval or risky regular expressions) still run on QuickJS. Switching reloads the page."
             />
             <Row label="Smoke and jammers do nothing" state={onOff(v.noSmokeOrJam)} on={v.noSmokeOrJam} onPick={actions.toggleNoSmokeOrJam} title="Smoke pods and jammers still go off and show, but blind and hide nothing, and smoke no longer weakens lasers. Flares still fool sensors." />
+            <Row label="Heat" state={onOff(v.heat)} on={v.heat} onPick={actions.toggleHeat} title="Lasers and guns warm as they work and glow red, orange, then white. Past half hot they slow down (a thinner beam, slower fire), down to nothing when full. Radiators anywhere on the robot cool them, turrets too, while their fins face open air. Shoot the enemy's radiators to slow its weapons." />
             <div class="mi-sep" />
             <TerrainBlock save={v.brush !== undefined ? actions.saveTerrain : undefined} />
             <div class="mi-sep" />

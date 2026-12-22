@@ -1,7 +1,8 @@
 import { scriptHost } from '../scriptHost';
 import { plotPaths } from '../report/plot';
+import { HeatTally, radiatorsOf } from '../report/heat';
 import { Tracer, type PieceReport, type TraceEvent } from '../report/trace';
-import { DriveTracker, keysScriptsRead, type TerrainGrid, type World as SimWorld, formatIssues, sampleRobot, timelineInputs, validateBlueprint, World, type DriveMetrics, type Issue, type KeyPress, type Robot, type RobotSample, type WorldFile, type WorldOptions } from '@robots/sim-core';
+import { DriveTracker, heatLists, heatScale, keysScriptsRead, type TerrainGrid, type World as SimWorld, formatIssues, sampleRobot, timelineInputs, validateBlueprint, World, type DriveMetrics, type Issue, type KeyPress, type Robot, type RobotSample, type WorldFile, type WorldOptions } from '@robots/sim-core';
 
 export interface RunOptions {
   seconds: number;
@@ -19,6 +20,8 @@ export interface RunOptions {
   limp?: boolean;
   /** Ion's Faraday rule (an experiment), from tick 0 (`--faraday on`): armor plates shield what is behind them. */
   faraday?: boolean;
+  /** World rule Heat from the start. */
+  heat?: boolean;
   /** Other blueprints spawned mid-run (a bomb dropped on the robot). */
   drops?: readonly Drop[];
   /** The robot's team (M8); 0 when absent. */
@@ -57,6 +60,8 @@ export interface RunReport {
   finalHash: string;
   /** Things that ran but probably not as meant, like a timeline key the robot has no control on. */
   warnings: string[];
+  /** World rule Heat: robot A's weapons once a second, and the run's summary line. */
+  heat?: { lines: string[]; summary: string };
   /** Scripts that stopped, with when and why. */
   scriptCrashes: { script: string; t: number; kind: string; message: string }[];
   /** What broke (M6): parts destroyed anywhere, blasts, and how many pieces the robot is in now (0: all gone). */
@@ -104,6 +109,9 @@ export async function runSim(file: WorldFile, blueprint: unknown, opts: RunOptio
     if (opts.noSmokeOrJam) world.setNoSmokeOrJam(true);
     if (opts.limp) world.setLimp(true);
     if (opts.faraday) world.setFaraday(true);
+    if (opts.heat) world.setHeat(true);
+    const heat = opts.heat ? new HeatTally() : undefined;
+    const heatLines: string[] = [];
     if (opts.keys && opts.keys.length > 0 && !world.canControl(robot.id)) throw new Error(`${robot.name} has no core, so keys cannot control it`);
     const inputs = timelineInputs(opts.keys ?? [], robot.id, world.dt);
     const known = world.controller(robot.id)?.keys ?? [];
@@ -143,6 +151,10 @@ export async function runSim(file: WorldFile, blueprint: unknown, opts: RunOptio
       drive.add(last);
       const rx = world.reactors(robot.id);
       if (rx) reactor = { rating: rx.power, peakLoad: Math.max(reactor?.peakLoad ?? 0, rx.load), peakHeat: Math.max(reactor?.peakHeat ?? 0, rx.heat) };
+      if (heat) {
+        heat.add(robot, world.tick * world.dt);
+        if (world.tick % Math.round(1 / world.dt) === 0) heatLines.push(heatRow(robot, world.tick * world.dt));
+      }
       if (world.tick % every === 0) {
         samples.push(last);
         aims.push(aimsOf(world, robot));
@@ -162,6 +174,7 @@ export async function runSim(file: WorldFile, blueprint: unknown, opts: RunOptio
       energy: energyOf(world, robot.id),
       ...(reactor ? { reactor: { ...reactor, ...friedOf(world) } } : {}),
       warnings,
+      ...(heat ? { heat: { lines: heatLines, summary: `${heat.line('A', world.dt)}; radiators: ${radiatorsOf(robot).open} working, ${radiatorsOf(robot).blocked} blocked` } } : {}),
       scriptCrashes: world.events.flatMap((e) => (e.kind === 'scriptCrashed' ? [{ script: e.script, t: e.tick * world.dt, kind: e.error.kind, message: e.error.message }] : [])),
       destruction: destructionOf(world, robot.id),
       ...gunsOf(world),
@@ -235,6 +248,7 @@ export function formatReport(r: RunReport): string {
   const fin = r.final;
   lines.push(formatDrive(r.drive));
   lines.push(formatEnergy(r.energy));
+  if (r.heat) lines.push(r.heat.summary, ...r.heat.lines);
   if (r.reactor) lines.push(formatReactor(r.reactor));
   lines.push(`time per tick on this machine: ${f(r.timing.avgMs, 2)} ms average, ${f(r.timing.worstMs, 2)} ms worst (the browser has 16.7 ms per frame; scripts are most of it)`);
   const d = r.destruction;
@@ -390,4 +404,10 @@ export function formatReactor(r: NonNullable<RunReport['reactor']>): string {
 
 export function formatEnergy(e: RunReport['energy']): string {
   return `energy: used ${f(e.used, 1)}   remaining ${f(e.remaining, 1)} of ${f(e.capacity, 0)}${e.ranDryAt !== undefined ? `   ran dry at t=${f(e.ranDryAt, 2)}s` : ''}`;
+}
+
+/** Heat: robot A's warming parts at one moment, as `laser@3,4 62% x0.76` (heat, then the strength it works at). */
+function heatRow(robot: Robot, t: number): string {
+  const parts = heatLists(robot).heaters.map((p) => `${p.id} ${Math.round(100 * (p.temp ?? 0))}%${heatScale(p) < 1 ? ` x${heatScale(p).toFixed(2)}` : ''}`);
+  return `  heat at ${t.toFixed(0)} s: ${parts.length > 0 ? parts.join(', ') : 'nothing warms'}`;
 }

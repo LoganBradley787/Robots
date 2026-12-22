@@ -17,13 +17,15 @@
     { "name": "sight", "min": 0, "max": 300, "default": 300 },
     { "name": "sightSide", "min": 0, "max": 5, "default": 0 },
     { "name": "sightId", "min": 0, "max": 1000000000, "default": 0 },
-    { "name": "aim", "min": -3.141592653589793, "max": 3.141592653589793, "default": 0 }
+    { "name": "aim", "min": -3.141592653589793, "max": 3.141592653589793, "default": 0 },
+    { "name": "heat", "min": 0, "max": 1, "default": 0 }
   ],
   "busy": ["fire"],
   "powerDraw": 2400,
   "acts": "N",
   "behavior": "laser",
   "laser": { "dps": 600, "range": 300 },
+  "heat": { "hold": 4000, "make": 1200, "shed": 300 },
   "onDestroyed": { "explode": { "radius": 2.5, "damage": 80, "pushRadius": 4, "push": 25, "lift": 1 } },
   "limp": { "floor": 0.5 },
   "sound": { "run": "laser" },
