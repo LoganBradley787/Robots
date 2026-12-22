@@ -269,6 +269,7 @@ A def with `radio: { range }` (meters) is a radio. It uses the `sensor` behavior
 - No relaying: only what a friend's own sensors see is shared, never what it was told. `scan(id)` works only on what the robot's own sensors see. A robot seen at a burning flare is shared as seen there, so a flare keeps fooling.
 - Nothing extra is hashed: the radio's power flag is the sensor flag.
 - **Jammed (integration):** a radio inside a lit jammer pod's bubble neither sends nor hears, like a sensor there (`World.workingRadios` skips it).
+- **Messages and remote control (2026-12-21):** radios also carry `send()` messages between teammates and a commander's `drive()` orders to remote cores, under the same range and jamming rule (`04`, Remote control and radio messages).
 
 ### Pistons (Batch, as built)
 
