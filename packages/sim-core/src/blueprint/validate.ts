@@ -134,6 +134,14 @@ export function validateBlueprint(raw: unknown, registry: PartRegistry): Validat
       else occupied.set(key, p.id);
     }
   }
+  // Heat: a radiator works only while its fins face a cell none of the robot's parts fill.
+  for (const p of src.parts) {
+    const def = registry.get(p.part);
+    if (def.radiator === undefined) continue;
+    const d = faceDir(rotateFace(def.acts ?? 'N', p.rot));
+    const at = occupied.get(`${p.x + d.x},${p.y + d.y}`);
+    if (at !== undefined) warn('RADIATOR_BLOCKED', `${p.id}'s fins face ${at}, so it cools nothing; turn it to face open air (the arrow in its token is the way its fins face), or move ${at}`, { partId: p.id, cell: { x: p.x, y: p.y } });
+  }
   for (const c of src.continuations) {
     if (!occupied.has(`${c.x},${c.y}`)) err('BAD_CONTINUATION', `'=' at (${c.x}, ${c.y}) does not continue a multi-cell part`, { cell: c });
   }
