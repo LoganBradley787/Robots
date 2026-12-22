@@ -72,7 +72,7 @@ function join(path: string, key: string): string {
 }
 
 const DEF_KEYS = [
-  'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage', 'electric', 'ionShield',
+  'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage', 'electric', 'ionShield', 'ion',
   'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags', 'limp',
 ] as const;
 
@@ -268,7 +268,7 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
     def.jammer = { radius: r.positive(j, 'radius', 'jammer'), seconds: r.positive(j, 'seconds', 'jammer'), ...(j.near !== undefined ? { near: r.positive(j, 'near', 'jammer') } : {}) };
   }
   if (o.gun !== undefined) {
-    const g = r.obj(o.gun, 'gun', ['speed', 'damage', 'rate', 'life', 'recoil', 'range', 'spread', 'energy', 'gravity', 'ion']);
+    const g = r.obj(o.gun, 'gun', ['speed', 'damage', 'rate', 'life', 'recoil', 'range', 'spread', 'energy', 'gravity']);
     if (def.acts === undefined) r.fail('gun', 'a gun needs "acts" (the way it fires)');
     if (!def.inputs.some((c) => c.name === 'fire')) r.fail('gun', 'a gun must have a "fire" input');
     for (const out of GUN_OUTPUTS) if (!def.outputs.some((c) => c.name === out)) r.fail('gun', `a gun must have a "${out}" output`);
@@ -280,9 +280,9 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
     const sight = def.outputs.find((c) => c.name === 'sight');
     if (sight && sight.max !== range) r.fail('gun', `its "sight" output's max must be its range (${range})`);
     let ion: { radius: number; seconds: number } | undefined;
-    if (g.ion !== undefined) {
-      const io = r.obj(g.ion, 'gun.ion', ['radius', 'seconds']);
-      ion = { radius: r.positive(io, 'radius', 'gun.ion'), seconds: r.positive(io, 'seconds', 'gun.ion') };
+    if (o.ion !== undefined) {
+      const io = r.obj(o.ion, 'ion', ['radius', 'seconds']);
+      ion = { radius: r.positive(io, 'radius', 'ion'), seconds: r.positive(io, 'seconds', 'ion') };
     }
     const damage = ion !== undefined && g.damage === 0 ? 0 : r.positive(g, 'damage', 'gun');
     def.gun = { speed: r.positive(g, 'speed', 'gun'), damage, rate: r.positive(g, 'rate', 'gun'), life: r.positive(g, 'life', 'gun'), recoil, range, spread };
@@ -297,10 +297,11 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
       def.gun.gravity = v;
     }
     if (ion !== undefined) {
-      def.gun.ion = ion;
-      if (!def.inputs.some((c) => c.name === 'surge')) r.fail('gun.ion', 'an ion gun must have a "surge" input (above 0.5: a surge shot)');
+      def.ion = ion;
+      if (!def.inputs.some((c) => c.name === 'surge')) r.fail('ion', 'an ion gun must have a "surge" input (above 0.5: a surge shot)');
     }
   }
+  if (o.ion !== undefined && o.gun === undefined) r.fail('ion', 'is for guns: an ion burst rides a gun\'s shells, so give the part a "gun" block or drop it');
   if (o.laser !== undefined) {
     const l = r.obj(o.laser, 'laser', ['dps', 'range']);
     if (def.acts === undefined) r.fail('laser', 'a laser needs "acts" (the way it fires)');

@@ -48,7 +48,8 @@ const most = param('most', 150, { min: 10, max: 2000 }); // parts of a huge robo
 const SHELL = { frame: 0.25 };
 const WORTH = { gun: 10, heavywarhead: 12, warhead: 10, core: 8, radar: 6, rotator: 4, booster: 4, propeller: 4, thruster: 3, fabbay: 5, seeker: 3, battery: 2, densebattery: 2, heavygyro: 2, gyro: 2, wheel: 2, cell: 1, decoupler: 1, flare: 0.5, frame: 0.5 };
 const g = 9.81;
-const margin = param('margin', 3, { min: 0, max: 50 }); // m past an ion burst's radius it keeps from its target
+const surge = param('surge', 0, { min: 0, max: 1 }); // 1: ion turrets fire surge shots (everything hit runs at full) instead of cuts
+const margin = param('margin', 6, { min: 0, max: 50 }); // m past an ion burst's radius it keeps from its target
 // The gun being aimed now: its speed and drop (set by aimTurret before it leads).
 let cur = { speed, fall: 1 };
 const SIGHT = { nothing: 0, own: 1, friend: 2, enemy: 3, none: 4, terrain: 5 };
@@ -297,7 +298,7 @@ function aimTurret(name) {
   const st = state.turrets[name] || (state.turrets[name] = { id: 0, blocked: 0, skip: {}, want: undefined, part: undefined, picked: -Infinity, firing: false });
   const gs = gun.spec.gun || {};
   cur = { speed: gs.speed || speed, fall: gs.gravity === undefined ? 1 : gs.gravity };
-  const ion = gs.ion;
+  const ion = gun.spec.ion;
   const aim = gun.out.aim;
   // How it was built: its aim now, less how far it has turned (-1 to 1 of its range).
   const rest = aim - get(name + '.rot', 'angle') * swing;
@@ -363,6 +364,7 @@ function aimTurret(name) {
   }
   st.firing = on && !blocked && l.distance <= Math.min(reach, gs.range || reach) && !(ion && best.c.distance < ion.radius + margin);
   set(name + '.gun', 'fire', st.firing ? 1 : 0);
+  if (ion) set(name + '.gun', 'surge', surge);
   mark(from.x + Math.cos(want) * l.distance, from.y + Math.sin(want) * l.distance, name);
 }
 

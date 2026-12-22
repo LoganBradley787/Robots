@@ -2423,7 +2423,7 @@ export class World {
           x: m.x, y: m.y, px: m.x, py: m.y, vx: m.vx + sx * spec.speed, vy: m.vy + sy * spec.speed,
           robot: robot.id, gun: part.id, damage: spec.damage, push: spec.recoil, left: Math.max(1, Math.round(spec.life / this.dt)),
           ...(spec.gravity !== undefined ? { fall: spec.gravity } : {}),
-          ...(spec.ion !== undefined ? { ion: { radius: spec.ion.radius, ticks: Math.max(1, Math.round(spec.ion.seconds / this.dt)), surge: (chans?.get(part.id)?.get('surge') ?? 0) > 0.5 } } : {}),
+          ...(part.def.ion !== undefined ? { ion: { radius: part.def.ion.radius, ticks: Math.max(1, Math.round(part.def.ion.seconds / this.dt)), surge: (chans?.get(part.id)?.get('surge') ?? 0) > 0.5 } } : {}),
         });
         part.cooldown = Math.max(1, Math.round(1 / (spec.rate * this.dt)));
         if (spec.recoil > 0) this.pendingPushes.push({ part, jx: -m.dx * spec.recoil, jy: -m.dy * spec.recoil, quiet: true });

@@ -205,8 +205,6 @@ export interface GunSpec {
   energy?: number;
   /** How much gravity pulls its shells, 0 to 1 (0: they fly straight, a bolt of energy). 1 when absent. */
   gravity?: number;
-  /** An ion gun: its shells do no damage but cut power where they land (`IonSpec`, `weapons/ion.ts`). */
-  ion?: IonSpec;
 }
 
 /**
@@ -417,6 +415,8 @@ export interface PartDef {
    * burst, as seen from where the burst landed. Armor plates.
    */
   ionShield?: boolean;
+  /** An ion gun (needs a `gun` block): its shells do no damage but cut power where they land (`IonSpec`, `weapons/ion.ts`). */
+  ion?: IonSpec;
   /**
    * M10: the part is safe until armed. It needs an `arm` input (above 0.5 arms it for good) and an `armed` output.
    * Unarmed, `onDestroyed.explode` and `impact` do not apply, and its behavior may ignore its triggers (a warhead's
