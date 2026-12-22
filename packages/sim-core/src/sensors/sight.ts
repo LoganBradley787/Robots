@@ -52,7 +52,7 @@ function turnOf(t: BlastBox): { c: number; s: number } {
  * Robots never block (Logan, M8). Batch: a smoke cloud blocks too when the line touches its circle (either end inside
  * one counts). Pure.
  */
-export function sees(s: SensorPose, p: { x: number; y: number }, terrain: readonly BlastBox[], clouds: readonly SmokeCloud[] = []): boolean {
+export function sees(s: SensorPose, p: { x: number; y: number }, terrain: readonly BlastBox[], clouds: readonly SmokeCloud[] = [], blocked?: (ax: number, ay: number, bx: number, by: number) => boolean): boolean {
   const dx = p.x - s.x;
   const dy = p.y - s.y;
   const d2 = dx * dx + dy * dy;
@@ -68,5 +68,7 @@ export function sees(s: SensorPose, p: { x: number; y: number }, terrain: readon
     if (segmentHitsTurnedBox(s.x, s.y, p.x, p.y, t.x, t.y, t.hx, t.hy, k.c, k.s)) return false;
   }
   for (const c of clouds) if (smokeBlocks(c, s.x, s.y, p.x, p.y)) return false;
+  // Terrain: a terrain grid's cells block too (a grid walk, not a box scan).
+  if (blocked && blocked(s.x, s.y, p.x, p.y)) return false;
   return true;
 }

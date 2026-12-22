@@ -1,0 +1,23 @@
+{
+  "id": "dirtbomb",
+  "name": "Dirt bomb",
+  "category": "Tools",
+  "about": "A warhead packed with earth: its blast barely hurts, but it fills the air around it with dirt. Builds cover or buries a turret. The dirt stays where it lands, in the air too. Safe until armed.",
+  "footprint": [{ "x": 0, "y": 0, "faces": ["N", "E", "S", "W"] }],
+  "mass": 2,
+  "health": 20,
+  "build": 1.0,
+  "symmetry": 4,
+  "inputs": [
+    { "name": "detonate", "min": 0, "max": 1, "default": 0 },
+    { "name": "arm", "min": 0, "max": 1, "default": 0 }
+  ],
+  "outputs": [{ "name": "armed", "min": 0, "max": 1, "default": 0 }],
+  "busy": ["armed"],
+  "powerDraw": 0,
+  "behavior": "warhead",
+  "onDestroyed": { "explode": { "radius": 2, "damage": 15, "pushRadius": 4, "push": 20, "lift": 1, "fill": { "material": "dirt", "radius": 3.5 } } },
+  "impact": { "speed": 5 },
+  "arming": true,
+  "sprite": { "frame": "part.dirtbomb", "armedFrame": "part.dirtbomb.armed" }
+}

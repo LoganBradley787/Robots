@@ -1,7 +1,7 @@
 import { scriptHost } from '../scriptHost';
 import { plotPaths } from '../report/plot';
 import { Tracer, type PieceReport, type TraceEvent } from '../report/trace';
-import { DriveTracker, keysScriptsRead, type World as SimWorld, formatIssues, sampleRobot, timelineInputs, validateBlueprint, World, type DriveMetrics, type Issue, type KeyPress, type Robot, type RobotSample, type WorldFile, type WorldOptions } from '@robots/sim-core';
+import { DriveTracker, keysScriptsRead, type TerrainGrid, type World as SimWorld, formatIssues, sampleRobot, timelineInputs, validateBlueprint, World, type DriveMetrics, type Issue, type KeyPress, type Robot, type RobotSample, type WorldFile, type WorldOptions } from '@robots/sim-core';
 
 export interface RunOptions {
   seconds: number;
@@ -161,7 +161,7 @@ export async function runSim(file: WorldFile, blueprint: unknown, opts: RunOptio
       ...(aims.some((a) => Object.keys(a).length > 0) ? { aims } : {}),
       finalHash: world.hash(),
       timing: { avgMs: ticks > 0 ? totalMs / ticks : 0, worstMs },
-      ...traced(tracer, file),
+      ...traced(tracer, file, world.terra?.grid),
     };
   } finally {
     world.dispose();
@@ -183,9 +183,9 @@ function aimsOf(world: SimWorld, robot: Robot): Record<string, number> {
   return out;
 }
 
-function traced(tracer: Tracer, file: WorldFile): Pick<RunReport, 'events' | 'pieces' | 'plot'> {
+function traced(tracer: Tracer, file: WorldFile, terrain?: TerrainGrid): Pick<RunReport, 'events' | 'pieces' | 'plot'> {
   const { pieces, events, blasts } = tracer.finish();
-  const plot = plotPaths({ world: file, tracks: pieces.map((p) => ({ mark: p.mark, points: p.track, shape: p.finalParts, marks: p.marks })), blasts });
+  const plot = plotPaths({ world: file, ...(terrain ? { terrain } : {}), tracks: pieces.map((p) => ({ mark: p.mark, points: p.track, shape: p.finalParts, marks: p.marks })), blasts });
   return { events, pieces, plot };
 }
 

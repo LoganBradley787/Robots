@@ -3,7 +3,7 @@ import { partLists } from './partLists';
 import { PhysicsWorld, type BodyId, type BodyState, type ShapeSpec } from '../physics/PhysicsWorld';
 import { Prng } from '../rng/Prng';
 import { StateHasher } from '../replay/StateHasher';
-import { InputLog, type RobotMove, type WorldChange } from '../replay/InputLog';
+import { InputLog, type RobotMove, type TerrainEdit, type WorldChange } from '../replay/InputLog';
 import { Controller } from '../control/controller';
 import type { ControlledPart, ControlTrace, RobotInput } from '../control/types';
 import { BEHAVIORS, type Behavior, type BehaviorContext, type OutputReads } from '../behaviors/registry';
@@ -23,7 +23,9 @@ import { SMOKE_DRIFT, smokeBlocks, type SmokeCloud } from '../sensors/smoke';
 import type { ContactImpulse, TerrainBox } from '../physics/PhysicsWorld';
 import { partWorldPose } from '../metrics/robotMetrics';
 import { CRASH_BOX_HARDNESS, CRASH_FLOOR, CRASH_HARDNESS, CRASH_JOLT, CRASH_LANDED_SHARE, contactWork, crashFelt, crashFraction, crashHit, crashLoad, crashMass, crashWeight, nearestDistance } from './crash';
-import { buildWorld, type WorldFile } from './WorldFile';
+import { bakeTerrain, buildWorld, terrainGridOf, type WorldFile } from './WorldFile';
+import { materialByChar, materialIndex } from '../terrain/materials';
+import { Terrain } from '../terrain/Terrain';
 import { defaultRegistry, type PartRegistry } from '../parts/registry';
 import { loadBlueprint, validateBlueprint } from '../blueprint/validate';
 import { newPart, spawnRobot } from '../assembly/spawn';
@@ -37,7 +39,7 @@ import { faceDir, opposite, rotateCell, rotateFace } from '../parts/faces';
 import type { ExplodeSpec, Face, JammerSpec, PartDef } from '../parts/types';
 import type { BodyGroup, PartInstance, Robot } from './Robot';
 import { BAY_CLEAR_EXIT, BAY_CLEAR_SPEED, bayClearAfterTicks, copyLeaveTicks } from './bayclear';
-import { DEBRIS_REST_SECONDS, isUnderground, sweepDebris } from './debris';
+import { DEBRIS_REST_SECONDS, isUnderground, sweepDebris, UNDER_SURFACE } from './debris';
 import { SIGHT, type GunSight, type Shell } from '../weapons/shells';
 import type { Beam } from '../weapons/beams';
 import type { Bolt } from '../weapons/bolts';
@@ -92,6 +94,11 @@ export type WorldEvent =
   | { tick: number; robot: number; kind: 'coreWoke'; from: number }
   /** A robot is gone: all its parts were destroyed, or Clear debris took it. */
   | { tick: number; robot: number; kind: 'removed' }
+  /**
+   * Terrain: terrain cells were destroyed (`carved`) or filled (`filled`) this tick: x, y of each cell's middle and its
+   * material, three numbers a cell. `robot` is 0.
+   */
+  | { tick: number; robot: number; kind: 'terrain'; carved: number[]; filled: number[] }
   /** A robot fell off the world: every part is under the ground's surface. `removed` follows on the same tick. */
   | { tick: number; robot: number; kind: 'fell'; name: string; team: number; core: boolean; brokeFrom?: number; scope?: string }
   /** A script sent a message to an attached core (M8); `data` is its JSON text. */
@@ -510,6 +517,8 @@ export class World {
   private pendingClearDebris = false;
   /** M16: robots to remove at the start of the next tick, by id. */
   private readonly pendingRemove = new Set<number>();
+  /** Terrain brush strokes for the next tick (`editTerrain`), in the order asked. */
+  private pendingTerrain: TerrainEdit[] = [];
   /** Parts to take off by hand on the next tick (`stripParts`), in the order asked. */
   private pendingStrip: { robot: number; parts: string[] }[] = [];
   /** Smooth: robots whose scripts sit out the next tick (`skipScripts`), and those that sit out this one. */
@@ -549,6 +558,8 @@ export class World {
   private beams: Beam[] = [];
   /** M14: ticks each robot's lasers burned and the damage they did. Reporting only. */
   private readonly burns = new Map<number, { ticks: number; damage: number }>();
+  /** Terrain: per robot, drill ticks on another robot's part and damage done (`drillStats`). Reporting only. */
+  private readonly drillHits = new Map<number, { ticks: number; damage: number }>();
   /** M13: shells each robot's guns have fired. Reporting only. */
   private readonly shots = new Map<number, number>();
   /** M15: bolts in flight, oldest first. Simulation state, hashed. */
@@ -581,8 +592,10 @@ export class World {
   private sendsThisTick: { tick: number; counts: Map<number, number> } = { tick: -1, counts: new Map() };
   /** When each sender and receiver pair last got a `sent` event. Reporting only. */
   private readonly lastSentEvent = new Map<string, number>();
-  /** Fixed terrain boxes, read once: they never change after the world is built. */
+  /** Fixed terrain boxes, read once: they never change after the world is built. A terrain grid's chunks are not in it. */
   private terrain: TerrainBox[] | undefined;
+  /** Terrain: the world's terrain grid, when its file has one. A flat world has none and runs as before. */
+  readonly terra: Terrain | undefined;
   /**
    * Decoys lit at some point and maybe still burning (M11), so contacts skip looking for decoys when there are none.
    * Pruned when the world is scanned for burning decoys. Derived from hashed state (each part's `burn`).
@@ -648,8 +661,11 @@ export class World {
     this.rng = new Prng(opts.seed);
     this.gravityY = opts.gravityY ?? -9.81;
     this.physics = new PhysicsWorld(this.gravityY, this.dt);
-    this.file = file;
-    const built = buildWorld(this.physics, file);
+    const grid = file.terrain ? terrainGridOf(file.terrain) : undefined;
+    // Fork #3 (b): the file the world (and so its replay) keeps has the grid baked in, the recipe only a label.
+    this.file = grid && file.terrain?.cells === undefined ? bakeTerrain(file, grid) : file;
+    const built = buildWorld(this.physics, file, grid);
+    this.terra = grid ? new Terrain(this.physics, grid) : undefined;
     built.boxIds.forEach((id, i) => {
       const b = file.boxes[i];
       if (b?.dynamic) this.looseBoxes.push({ id, radius: Math.sqrt(b.w * b.w + b.h * b.h) / 2 });
@@ -710,14 +726,19 @@ export class World {
    * over without asking the physics, so a robot of thousands of parts whose core sits high costs one validation.
    */
   lowestPlace(raw: unknown, x: number, opts: { from?: number; to?: number; step?: number } = {}): { ok: true; y: number } | { ok: false; reason: string } {
-    const { from = 0.5, to = 200, step = 0.05 } = opts;
+    const { step = 0.05 } = opts;
     if (!(step > 0)) throw new Error(`step must be above 0, got ${step}`);
     const prep = this.placement(raw);
     if ('reason' in prep) return { ok: false, reason: prep.reason };
+    // On a terrain grid the default search starts a little under the land's surface at x, not at 0, so a robot is
+    // put on top of a hill and never in a cave under it.
+    const top = this.terra ? this.terra.grid.surfaceAt(x) : undefined;
+    const from = opts.from ?? (top !== undefined ? Math.round((top - 2 - prep.bottom) * 100) / 100 : 0.5);
+    const to = opts.to ?? (top !== undefined ? from + 200 : 200);
     let reason = 'no height tried';
     for (let y = from; y < to; y += step) {
       // A small allowance for rounding: the exact check below decides at the edge.
-      if (y + prep.bottom < -0.02 - 1e-9) {
+      if (y + prep.bottom < this.groundUnder(x) - 0.02 - 1e-9) {
         reason = 'below the ground';
         continue;
       }
@@ -726,6 +747,16 @@ export class World {
       reason = can.reason ?? reason;
     }
     return { ok: false, reason };
+  }
+
+  /**
+   * The lowest a robot may be placed at x: the ground's surface (0), or inside a terrain grid's band the top of its
+   * floor rows (the grid's own cells are colliders, so the overlap check finds them).
+   */
+  private groundUnder(x: number): number {
+    const g = this.terra?.grid;
+    if (g && x >= g.x0 && x <= g.x1) return this.terra?.floor ?? 0;
+    return 0;
   }
 
   /** A validated blueprint's cells as `canPlace` checks them, its root part's cell, and the lowest bottom under the root. */
@@ -755,7 +786,7 @@ export class World {
     // The ground surface is y = 0. Below it is solid earth to the player even where the physics slab ends.
     let lowest = Infinity;
     for (const s of shapes) lowest = Math.min(lowest, s.y - (s.shape.shape === 'box' ? s.shape.hy : s.shape.radius));
-    if (lowest < -0.02) return { ok: false, reason: 'below the ground' };
+    if (lowest < this.groundUnder(at.x) - 0.02) return { ok: false, reason: 'below the ground' };
     return this.physics.overlapsShapes(shapes) ? { ok: false, reason: 'overlaps something already in the world' } : { ok: true };
   }
 
@@ -796,6 +827,14 @@ export class World {
       const stripped = this.stripByHand();
       if (stripped.length > 0) change.strip = stripped;
     }
+    if (this.pendingTerrain.length > 0 && this.terra) {
+      const terra = this.terra;
+      const cell = { shape: 'box' as const, hx: 0.45, hy: 0.45 };
+      const occupied = (x: number, y: number): boolean => this.physics.overlappingBodies([{ x, y, shape: cell }]).length > 0;
+      for (const t of this.pendingTerrain) terra.paint(t.x, t.y, t.r, t.mat === ' ' ? 0 : (materialByChar(t.mat) ?? 0), occupied);
+      change.terrain = this.pendingTerrain;
+      this.pendingTerrain = [];
+    }
     // Smooth: after removals, so only robots whose scripts are here to skip are logged (and nothing changes the
     // runners again before scripts run).
     if (this.pendingSkip.size > 0) {
@@ -832,9 +871,14 @@ export class World {
     this.runGuns();
     this.runLasers();
     this.runCannons();
+    this.runDrills();
     this.weaponBodies = undefined;
     this.grapples.run(this.gh());
     this.damagePhase();
+    if (this.terra) {
+      const t = this.terra.settle();
+      if (t) this.events.push({ tick: this.tickCount, robot: 0, kind: 'terrain', carved: t.carved, filled: t.filled });
+    }
     this.fadeDebris();
     this.removeFallen();
     for (const c of this.controllers.values()) c.endTick();
@@ -1307,6 +1351,18 @@ export class World {
     this.pendingStrip.push({ robot: robotId, parts: [...ids] });
   }
 
+  /**
+   * Terrain: the sandbox's brush. On the next tick, every terrain cell within `r` m of (x, y) is made the material whose
+   * char is `mat`, or dug out for ' ' (never bedrock; never filled where a robot is). Logged for replays. A world
+   * without a terrain grid ignores it.
+   */
+  editTerrain(x: number, y: number, r: number, mat: string): void {
+    if (!this.terra) return;
+    if (![x, y, r].every(Number.isFinite) || !(r > 0) || r > 20) throw new Error(`a terrain edit needs a finite spot and a radius from 0 to 20 m, got (${x}, ${y}) r ${r}`);
+    if (mat !== ' ' && materialByChar(mat) === undefined) throw new Error(`"${mat}" is no terrain material (a space digs)`);
+    this.pendingTerrain.push({ x, y, r, mat });
+  }
+
   /** The waiting strips; returns what was taken off, robot by robot. */
   private stripByHand(): { robot: number; parts: string[] }[] {
     const out: { robot: number; parts: string[] }[] = [];
@@ -1364,7 +1420,10 @@ export class World {
    * like solid ground; pieces fell for 100 km. A robot only part way under, on the edge, stays.
    */
   private removeFallen(): void {
-    for (const robot of this.robots.filter((r) => isUnderground(this.physics, r))) {
+    // Terrain: in a terrain world a robot in a tunnel is under y 0 and still in the world; gone only once
+    // wholly under the grid's floor (nothing gets there but over the slab's edge).
+    const floor = this.terra ? this.terra.floor + UNDER_SURFACE : UNDER_SURFACE;
+    for (const robot of this.robots.filter((r) => isUnderground(this.physics, r, floor))) {
       this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'fell', name: robot.name, team: robot.team, core: robot.primaryCoreId !== undefined, ...(robot.brokeFrom !== undefined ? { brokeFrom: robot.brokeFrom } : {}), ...(robot.scope !== undefined ? { scope: robot.scope } : {}) });
       this.removeRobot(robot);
     }
@@ -2178,7 +2237,13 @@ export class World {
         holders.push(robot);
       }
     }
-    const fx = blastEffects({ x: b.x, y: b.y }, b.spec, cells, this.physics.terrainBoxes());
+    const terra = this.terra;
+    const fx = blastEffects({ x: b.x, y: b.y }, b.spec, cells, this.physics.terrainBoxes(), terra ? (ax, ay, bx, by) => terra.cover(ax, ay, bx, by) : undefined);
+    // Terrain: the blast carves the cells around it, or a dirt bomb's fills the air around it.
+    if (terra && b.spec.fill) {
+      const cell = { shape: 'box' as const, hx: 0.45, hy: 0.45 };
+      terra.paint(b.x, b.y, b.spec.fill.radius, materialIndex(b.spec.fill.material), (x, y) => this.physics.overlappingBodies([{ x, y, shape: cell }]).length > 0);
+    } else if (terra) terra.blast(b.x, b.y, b.spec.radius, b.spec.damage);
     // A part takes the damage of its worst hit cell, and the push of all its cells together, applied at its origin cell
     // (so an off-center hit on a big part does not turn it; fine for now).
     const damage = targets.map(() => 0);
@@ -2319,6 +2384,11 @@ export class World {
   }
 
   /** M14: how many ticks a robot's lasers have burned, and the damage they did. Reporting only. */
+  /** Terrain: ticks a robot's drills ground a part of another robot, and the damage they did (report only, not hashed). */
+  drillStats(robot: number): { ticks: number; damage: number } {
+    return { ...(this.drillHits.get(robot) ?? { ticks: 0, damage: 0 }) };
+  }
+
   laserStats(robot: number): { ticks: number; damage: number } {
     return { ...(this.burns.get(robot) ?? { ticks: 0, damage: 0 }) };
   }
@@ -2495,6 +2565,84 @@ export class World {
   }
 
   /**
+   * Terrain, right after the physics step: every drill granted energy this tick (`part.drill`) grinds what is
+   * just past its tip, across its width: each terrain grid cell there takes `terrainDps * dt` times its grant (times
+   * the material's `drill`), and the first part of another robot on each of two lines out of the tip takes
+   * `partDps * dt` times its grant (times its `beamDamage`: armor takes a quarter). A wreck grinds nothing.
+   */
+  private runDrills(): void {
+    let bodies: Map<BodyId, Robot> | undefined;
+    for (const robot of this.robots) {
+      for (const part of partLists(robot).drills) {
+        const spec = part.def.drill;
+        const p = part.drill ?? 0;
+        const m = spec && p > 0 && part.health > 0 && this.controllers.has(robot.id) ? this.muzzle(robot, part) : undefined;
+        if (!spec || !m) {
+          part.biting = 0;
+          continue;
+        }
+        let bit = false;
+        const terra = this.terra;
+        if (terra) {
+          const g = terra.grid;
+          // The cells within `reach` of the drill's face (a segment across its tip, its width less a cell), ahead of
+          // it: a rounded bite, so a drill pitched down eats the ground under its nose too. Never wider than the drill
+          // (cell centers within half its width of its middle line): a wider bore lets what follows it sink a cell at
+          // a time.
+          const half = Math.max(0, spec.width / 2 - 0.5);
+          const span = half + spec.reach;
+          const cells: number[] = [];
+          const i0 = Math.max(0, Math.floor(m.x - span - g.x0));
+          const i1 = Math.min(g.w - 1, Math.floor(m.x + span - g.x0));
+          const j0 = Math.max(0, Math.floor(m.y - span - g.y0));
+          const j1 = Math.min(g.h - 1, Math.floor(m.y + span - g.y0));
+          for (let j = j0; j <= j1; j++) {
+            for (let i = i0; i <= i1; i++) {
+              const k = j * g.w + i;
+              if (g.mat[k] === 0) continue;
+              const rx = g.x0 + i + 0.5 - m.x;
+              const ry = g.y0 + j + 0.5 - m.y;
+              const along = rx * m.dx + ry * m.dy;
+              if (along < -1.5) continue;
+              const lat = -rx * m.dy + ry * m.dx;
+              if (Math.abs(lat) > spec.width / 2) continue;
+              const off = Math.max(0, Math.abs(lat) - half);
+              if (along * along + off * off <= spec.reach * spec.reach || (along <= spec.reach && off === 0)) cells.push(k);
+            }
+          }
+          for (const k of cells) if (terra.damage(k, spec.terrainDps * this.dt * p, 'drill') > 0) bit = true;
+        }
+        // Parts: the nearest part of another robot on any of three lines out of the tip, across its width. It grinds
+        // one part at a time, through in `partSeconds` at full power whatever the part (Logan: about the same time to
+        // get through any part, armor included), so staying on is what counts.
+        bodies ??= this.bodyOwners();
+        const own = bodies;
+        let target: PartInstance | undefined;
+        let near = Infinity;
+        const side = Math.max(0, spec.width / 2 - 0.5);
+        for (const off of [-side, 0, side]) {
+          const h = this.physics.castRay(m.x - m.dy * off - m.dx * 0.1, m.y + m.dx * off - m.dy * 0.1, m.dx, m.dy, spec.reach + 0.1, (b) => own.get(b) === robot);
+          const other = h ? own.get(h.body) : undefined;
+          const t = h?.owner === undefined ? undefined : other?.parts.get(h.owner);
+          if (!h || !t || t.health <= 0 || !(h.distance < near)) continue;
+          near = h.distance;
+          target = t;
+        }
+        if (target) {
+          const dmg = Math.min(target.health, (target.def.health / spec.partSeconds) * this.dt * p);
+          target.health -= dmg;
+          const stats = this.drillHits.get(robot.id) ?? { ticks: 0, damage: 0 };
+          stats.ticks++;
+          stats.damage += dmg;
+          this.drillHits.set(robot.id, stats);
+          bit = true;
+        }
+        part.biting = bit ? 1 : 0;
+      }
+    }
+  }
+
+  /**
    * M15: moves every bolt one tick. A bolt sweeps parallel lines across its width (no more than `BOLT_LANE` apart, one
    * line when it has no width) and meets the colliders on any of them nearest first: a part loses what health it has,
    * up to what the bolt has left (no `shellDamage`: nothing softens a bolt), and the bolt carries on with the rest;
@@ -2551,6 +2699,11 @@ export class World {
         const part = h.owner === undefined ? undefined : robot?.parts.get(h.owner);
         if (!robot || !part) {
           stopped = h.distance;
+          // Terrain: a terrain grid's cell takes what the bolt has left.
+          if (!robot && this.terra) {
+            const d = Math.max(0, h.distance - back);
+            this.terra.damageAt(b.x + dx * d, b.y + dy * d, dx, dy, b.left, 'shell');
+          }
           break;
         }
         // A part already at 0 this tick (its collider goes in the damage phase) is not there any more.
@@ -2638,6 +2791,8 @@ export class World {
     const hitPart = hit.owner === undefined ? undefined : hitRobot?.parts.get(hit.owner);
     if (!hitRobot || !hitPart) {
       beam.side = SIGHT.terrain;
+      // Terrain: the beam bores into a terrain grid's cell.
+      if (!hitRobot && this.terra) this.terra.damageAt(x2, y2, m.dx, m.dy, spec.dps * this.dt * power * powInt(0.5, smoke), 'beam');
       return undefined;
     }
     beam.side = this.sideOf(robot, hitRobot);
@@ -2763,6 +2918,8 @@ export class World {
   private shellHit(sh: Shell, robot: Robot | undefined, owner: string | undefined, dx: number, dy: number): void {
     const part = owner === undefined ? undefined : robot?.parts.get(owner);
     // Terrain, or a part already destroyed this tick (its collider goes in the damage phase): the shell just stops.
+    // Terrain: a terrain grid's cell takes the shell's damage.
+    if (!robot && this.terra) this.terra.damageAt(sh.x, sh.y, dx, dy, sh.damage, 'shell');
     if (!robot || !part || part.health <= 0) return;
     const damage = sh.damage * (part.def.shellDamage ?? 1);
     // A shell is a hard knock: an armed part with an impact fuze (a warhead) goes off at once (Logan, after Gate 12).
@@ -4023,6 +4180,8 @@ export class World {
     const sensors = this.workingSensors(robot);
     if (sensors.length === 0) return { sensors: false, contacts: [] };
     const terrain = this.terrainBoxes();
+    const terra = this.terra;
+    const blocked = terra ? (ax: number, ay: number, bx: number, by: number): boolean => terra.blocks(ax, ay, bx, by) : undefined;
     const coreId = robot.primaryCoreId ?? robot.rootId;
     const from = this.poseOf(robot, coreId);
     const lit = this.burningDecoys();
@@ -4043,7 +4202,7 @@ export class World {
         const dist = hypot(d.pos.x - from.x, d.pos.y - from.y);
         if (dist >= best) continue;
         const hid = bubbles ? jamNear(bubbles, d.pos) : undefined;
-        const b = seenBy(sensors, d.pos, hid, terrain, clouds);
+        const b = seenBy(sensors, d.pos, hid, terrain, clouds, blocked);
         if (b.length === 0) continue;
         at = d;
         by = b;
@@ -4053,7 +4212,7 @@ export class World {
         // Batch: a robot whose reference point is inside a jammer's bubble is hidden from every sensor outside it.
         // Titans: but for a sensor within the bubble's `near` of it.
         const hid = bubbles ? jamNear(bubbles, ref.pos) : undefined;
-        by = seenBy(sensors, ref.pos, hid, terrain, clouds);
+        by = seenBy(sensors, ref.pos, hid, terrain, clouds, blocked);
         if (by.length === 0) continue;
       }
       const pos = at ? at.pos : ref.pos;
@@ -4483,6 +4642,8 @@ export class World {
     this.physics.hashInto(h);
     // Energy shapes the future: the sandbox switch and what every container holds.
     h.addInt(this.unlimited ? 1 : 0);
+    // Terrain: only a world with a terrain grid adds anything.
+    this.terra?.hashInto(h);
     for (const robot of this.robots) for (const part of robot.parts.values()) if (part.stored !== undefined) h.addF64(part.stored);
     // Which scripts run (and which crashed) shapes the future too.
     for (const [id, runner] of this.runners) {
@@ -5178,10 +5339,10 @@ function poolContainers(robot: Robot, chunk: number): Container[] {
 }
 
 /** The ids of the sensors that see the point through any jam, in sensor order (an empty list read only for its length). */
-function seenBy(sensors: readonly SensorPose[], p: { x: number; y: number }, hid: number | undefined, terrain: readonly TerrainBox[], clouds: readonly SmokeCloud[]): string[] {
+function seenBy(sensors: readonly SensorPose[], p: { x: number; y: number }, hid: number | undefined, terrain: readonly TerrainBox[], clouds: readonly SmokeCloud[], blocked?: (ax: number, ay: number, bx: number, by: number) => boolean): string[] {
   let by: string[] | undefined;
   for (const s of sensors) {
-    if (!throughJam(s, p, hid) || !sees(s, p, terrain, clouds)) continue;
+    if (!throughJam(s, p, hid) || !sees(s, p, terrain, clouds, blocked)) continue;
     if (by === undefined) by = [];
     by.push(s.id);
   }

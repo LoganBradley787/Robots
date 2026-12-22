@@ -1,4 +1,5 @@
 import { isFace } from './faces';
+import { MATERIAL_LIST } from '../terrain/materials';
 import { GUN_OUTPUTS } from '../weapons/shells';
 import { keyProblem } from '../control/keys';
 import { cupFootprint, defaultSize } from './footprint';
@@ -66,7 +67,7 @@ function join(path: string, key: string): string {
 
 const DEF_KEYS = [
   'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage',
-  'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags',
+  'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'drill', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags',
 ] as const;
 
 /** `crash.hardness`: a positive finite number no sum of shares can overflow, with what the scale means in the error. */
@@ -279,6 +280,13 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
     if (def.powerDraw <= 0) r.fail('laser', 'a laser needs a "powerDraw" above 0 (what it costs while it burns)');
     def.laser = { dps: r.positive(l, 'dps', 'laser'), range };
   } else if (def.behavior === 'laser') r.fail('behavior', 'the laser behavior needs a "laser" block (dps and range)');
+  if (o.drill !== undefined) {
+    const d = r.obj(o.drill, 'drill', ['terrainDps', 'partSeconds', 'reach', 'width']);
+    if (def.acts === undefined) r.fail('drill', 'a drill needs "acts" (the way it grinds)');
+    if (def.behavior !== 'drill') r.fail('drill', 'a drill needs "behavior": "drill" (it draws its energy through it)');
+    if (!def.inputs.some((c) => c.name === 'on')) r.fail('drill', 'a drill must have an "on" input');
+    def.drill = { terrainDps: r.positive(d, 'terrainDps', 'drill'), partSeconds: r.positive(d, 'partSeconds', 'drill'), reach: r.positive(d, 'reach', 'drill'), width: r.positive(d, 'width', 'drill') };
+  } else if (def.behavior === 'drill') r.fail('behavior', 'the drill behavior needs a "drill" block (terrainDps, partSeconds, reach, width)');
   if (o.cannon !== undefined) {
     const c = r.obj(o.cannon, 'cannon', ['charge', 'hold', 'dead', 'damage', 'speed', 'width', 'life', 'range', 'recoil', 'backfire']);
     if (def.acts === undefined) r.fail('cannon', 'a cannon needs "acts" (the way it fires)');
@@ -411,10 +419,20 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
 }
 
 function explodeSpec(r: Reader, v: unknown, path: string): ExplodeSpec {
-  const eo = r.obj(v, path, ['radius', 'damage', 'pushRadius', 'push', 'lift']);
+  const eo = r.obj(v, path, ['radius', 'damage', 'pushRadius', 'push', 'lift', 'fill']);
   const lift = eo.lift === undefined ? 0 : r.num(eo, 'lift', path);
   if (lift < 0) r.fail(`${path}.lift`, 'must not be negative');
-  return { radius: r.positive(eo, 'radius', path), damage: r.positive(eo, 'damage', path), pushRadius: r.positive(eo, 'pushRadius', path), push: r.positive(eo, 'push', path), lift };
+  const spec: ExplodeSpec = { radius: r.positive(eo, 'radius', path), damage: r.positive(eo, 'damage', path), pushRadius: r.positive(eo, 'pushRadius', path), push: r.positive(eo, 'push', path), lift };
+  if (eo.fill !== undefined) {
+    const fo = r.obj(eo.fill, `${path}.fill`, ['material', 'radius']);
+    const material = r.str(fo, 'material', `${path}.fill`);
+    const m = MATERIAL_LIST.find((x) => x.id === material);
+    if (!m || m.drill === 0) r.fail(`${path}.fill.material`, `must be a terrain material that can be dug (${MATERIAL_LIST.filter((x) => x.drill > 0).map((x) => x.id).join(', ')}), got "${material}"`);
+    const radius = r.num(fo, 'radius', `${path}.fill`);
+    if (!(radius > 0 && radius <= 12)) r.fail(`${path}.fill.radius`, 'must be more than 0 and at most 12');
+    spec.fill = { material, radius };
+  }
+  return spec;
 }
 
 function sprite(r: Reader, v: unknown): SpriteSpec {

@@ -1,4 +1,4 @@
-import { InputLog, type LoggedTick, type RobotMove, type RobotStrip } from './InputLog';
+import { InputLog, type LoggedTick, type RobotMove, type RobotStrip, type TerrainEdit } from './InputLog';
 import type { RobotInput } from '../control/types';
 import { parseWorldFile, type WorldFile } from '../world/WorldFile';
 import { World, type SpawnRecord } from '../world/World';
@@ -73,6 +73,16 @@ function stripList(v: unknown, path: string): RobotStrip[] {
   });
 }
 
+function terrainEdits(v: unknown, path: string): TerrainEdit[] {
+  if (!Array.isArray(v)) throw new ReplayError(`${path} must be a list of terrain edits`);
+  return v.map((m, j) => {
+    const o = obj(m, `${path}[${j}]`);
+    for (const k of ['x', 'y', 'r'] as const) if (typeof o[k] !== 'number' || !Number.isFinite(o[k])) throw new ReplayError(`${path}[${j}].${k} must be a number`);
+    if (typeof o.mat !== 'string' || o.mat.length !== 1) throw new ReplayError(`${path}[${j}].mat must be one character (a material's, or a space to dig)`);
+    return { x: o.x as number, y: o.y as number, r: o.r as number, mat: o.mat };
+  });
+}
+
 function strings(v: unknown, path: string): string[] {
   if (!Array.isArray(v) || !v.every((s) => typeof s === 'string')) throw new ReplayError(`${path} must be a list of key names`);
   return v as string[];
@@ -112,6 +122,7 @@ export function parseReplay(raw: unknown): ReplayFile {
     }
     const moves = world?.move === undefined ? undefined : moveList(world.move, `inputs[${i}].world.move`);
     const strips = world?.strip === undefined ? undefined : stripList(world.strip, `inputs[${i}].world.strip`);
+    const edits = world?.terrain === undefined ? undefined : terrainEdits(world.terrain, `inputs[${i}].world.terrain`);
     return {
       ...(world
         ? {
@@ -123,6 +134,7 @@ export function parseReplay(raw: unknown): ReplayFile {
               ...(world.noSmokeOrJam === undefined ? {} : { noSmokeOrJam: world.noSmokeOrJam as boolean }),
               ...(moves ? { move: moves } : {}),
               ...(strips ? { strip: strips } : {}),
+              ...(edits ? { terrain: edits } : {}),
             },
           }
         : {}),
@@ -184,6 +196,7 @@ export class ReplayPlayer {
     // Before the removals: a robot moved and then removed by hand was moved first.
     for (const m of change?.move ?? []) world.moveRobot(m.robot, m.x, m.y, m.angle);
     for (const s of change?.strip ?? []) world.stripParts(s.robot, s.parts);
+    for (const t of change?.terrain ?? []) world.editTerrain(t.x, t.y, t.r, t.mat);
     if (change?.remove) world.removeRobots(change.remove);
     if (change?.skip) world.skipScripts(change.skip);
     return this.log.inputsAt(world.tick);

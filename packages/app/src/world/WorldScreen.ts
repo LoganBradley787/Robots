@@ -18,6 +18,8 @@ import { BoltsView } from '../render/BoltsView';
 import { SmokeView } from '../render/SmokeView';
 import { RopesView } from '../render/RopesView';
 import { buildTerrainView } from '../render/TerrainView';
+import { GridTerrainView } from '../render/GridTerrainView';
+import { MATERIALS } from '@robots/sim-core';
 import { buildGridView } from '../render/GridView';
 import { TERRAIN } from '../render/assetKeys';
 import type { GameTextures } from '../render/assets';
@@ -59,6 +61,9 @@ const makesRepairs = (sc: ScriptSpec): boolean => {
   }
   return v;
 };
+
+/** The terrain brush's radius it starts at, m (the bar's Brush menu picks others). */
+const BRUSH_RADIUS = 1.6;
 
 const HELP = 'wheel zoom   drag pan   click a robot to control it (yours) or watch it (any)   (time controls in the panel above, the rest on the bar below)';
 
@@ -116,6 +121,10 @@ export interface WorldView {
   moving: boolean;
   /** Whether a click or a drag takes the parts under it off a robot (the bar's Strip button). */
   stripping: boolean;
+  /** Terrain: the brush armed (' ' digs, a material's char fills), null when none; undefined with no terrain grid. */
+  brush?: string | null;
+  /** The brush's radius, m. */
+  brushRadius: number;
   /** M16: robots per team, for the Sandbox menu's Remove all rows; teams with none are left out. */
   teams: { team: number; count: number }[];
   /** M16: Remove far away's distance (meters from the camera's center), and how many robots are past it now. */
@@ -150,6 +159,7 @@ export class WorldScreen {
   /** One view per robot, by robot id. Rebuilt when the robot is (damage, a split), dropped when it is gone. */
   private views = new Map<number, RobotView>();
   private readonly effects = new Effects();
+  private readonly gridTerrain = new GridTerrainView();
   /** M15: the world's sound. It only listens. */
   readonly sound: SoundScene;
   private readonly shells = new ShellsView();
@@ -218,6 +228,10 @@ export class WorldScreen {
    * tick (outlined until then, and not asked twice).
    */
   private stripArmed = false;
+  /** Terrain: the brush (Dig, or Fill with a material's char), while armed; and the drag painting now. */
+  private brush: string | undefined;
+  private brushRadius = BRUSH_RADIUS;
+  private brushDrag: { pointerId: number; last: { x: number; y: number } } | undefined;
   private stripHover: { robot: number; part: string } | undefined;
   private stripDrag: { pointerId: number; robot?: number; last: { x: number; y: number } } | undefined;
   private readonly stripAsked = new Map<number, Set<string>>();
@@ -278,13 +292,19 @@ export class WorldScreen {
     renderer.world.addChildAt(this.outline, renderer.world.getChildIndex(this.bolts.root) + 1);
     renderer.backdrop.addChild(
       this.grid,
-      buildTerrainView(file, {
-        ground: textures.alias(TERRAIN.ground),
-        groundTop: textures.alias(TERRAIN.groundTop),
-        block: textures.alias(TERRAIN.block),
-      }),
+      buildTerrainView(
+        file,
+        {
+          ground: textures.alias(TERRAIN.ground),
+          groundTop: textures.alias(TERRAIN.groundTop),
+          block: textures.alias(TERRAIN.block),
+        },
+        world.terra ? { x0: world.terra.grid.x0, x1: world.terra.grid.x1 } : undefined,
+      ),
+      this.gridTerrain.root,
       this.scale,
     );
+    this.gridTerrain.bind(world.terra);
   }
 
   /**
@@ -353,7 +373,7 @@ export class WorldScreen {
    * and Clear robots removes them. Returns how many were placed.
    */
   stress(raw: unknown, team: number, grid: StressGrid, offsetX = 0): number {
-    const placed = placeGrid({ x: this.cam.x + offsetX }, grid, (x) => surfaceAt(this.file, x), (at) => {
+    const placed = placeGrid({ x: this.cam.x + offsetX }, grid, (x) => this.world.terra?.grid.surfaceAt(x) ?? surfaceAt(this.file, x), (at) => {
       if (!this.world.canPlace(raw, at).ok) return false;
       this.world.spawnBlueprint(raw, at, { team });
       return true;
@@ -368,6 +388,7 @@ export class WorldScreen {
     const next = await World.create({ seed: 1, arena: this.arena, ...(this.scriptHost ? { scripts: this.scriptHost } : {}) }, this.file);
     this.world.dispose();
     this.world = next;
+    this.gridTerrain.bind(next.terra);
     next.watchScripts(this.watch);
     this.costs.clear();
     this.scheduler.clear();
@@ -385,6 +406,7 @@ export class WorldScreen {
     this.held = undefined;
     this.moveArmed = false;
     this.stopStripping();
+    this.stopBrush();
     this.outlineOf = undefined;
     this.eventCursor = 0;
     next.setUnlimitedEnergy(this.unlimitedWanted);
@@ -487,6 +509,7 @@ export class WorldScreen {
     this.cancelPlacing();
     this.stopMoving();
     this.stopStripping();
+    this.stopBrush();
     this.removeArmed = true;
   }
 
@@ -508,6 +531,7 @@ export class WorldScreen {
     this.cancelPlacing();
     this.stopRemoving();
     this.stopStripping();
+    this.stopBrush();
     this.moveArmed = true;
   }
 
@@ -593,6 +617,7 @@ export class WorldScreen {
       this.stopStripping();
       return;
     }
+    this.stopBrush();
     this.cancelPlacing();
     this.stopRemoving();
     this.stopMoving();
@@ -604,6 +629,42 @@ export class WorldScreen {
     this.stripHover = undefined;
     this.stripDrag = undefined;
     this.stripAsked.clear();
+  }
+
+  get brushMaterial(): string | undefined {
+    return this.brush;
+  }
+
+  /** Arms the terrain brush with a material (' ' digs), or disarms it when that one is armed already. */
+  toggleBrush(mat: string): void {
+    if (this.brush === mat || !this.world.terra) {
+      this.stopBrush();
+      return;
+    }
+    this.cancelPlacing();
+    this.stopRemoving();
+    this.stopMoving();
+    this.stopStripping();
+    this.brush = mat;
+  }
+
+  /** The brush's radius from now on, m (between 0.5 and 10). */
+  setBrushRadius(r: number): void {
+    this.brushRadius = Math.max(0.5, Math.min(10, r));
+  }
+
+  stopBrush(): void {
+    this.brush = undefined;
+    this.brushDrag = undefined;
+  }
+
+  /** Paints the brush along a drag from its last point to a screen point, a stroke every half radius. */
+  private paintTo(sx: number, sy: number): void {
+    const d = this.brushDrag;
+    if (!d || this.brush === undefined) return;
+    const p = screenToWorld(this.cam, sx, sy, this.renderer.screenWidth, this.renderer.screenHeight);
+    for (const q of pointsAlong(d.last, p, this.brushRadius / 2)) this.world.editTerrain(q.x, q.y, this.brushRadius, this.brush);
+    d.last = p;
   }
 
   /** The part a strip would take at a world point on a robot, never its core; undefined over none. */
@@ -665,6 +726,12 @@ export class WorldScreen {
   private drawOutline(alpha: number): void {
     const g = this.outline;
     g.clear();
+    if (this.brush !== undefined && this.pointer) {
+      const p = toScreen(screenToWorld(this.cam, this.pointer.sx, this.pointer.sy, this.renderer.screenWidth, this.renderer.screenHeight));
+      const color = this.brush === ' ' ? 0xff9a3c : 0x9ad06a;
+      g.circle(p.x, p.y, this.brushRadius * PIXELS_PER_METER).stroke({ color, width: 2 / this.cam.zoom, alpha: 0.9 });
+      return;
+    }
     if (this.stripArmed) {
       this.drawStripMarks(alpha);
       return;
@@ -927,6 +994,7 @@ export class WorldScreen {
     this.stopRemoving();
     this.stopMoving();
     this.stopStripping();
+    this.stopBrush();
     this.placing = { ghost: this.makeGhost(raw, registry), source: raw, registry, ok: false };
     this.cam = setFollow(this.cam, false);
   }
@@ -1051,6 +1119,17 @@ export class WorldScreen {
       this.stopStripping();
       return;
     }
+    if (this.brush !== undefined && e.button === 2) {
+      this.stopBrush();
+      return;
+    }
+    if (this.brush !== undefined && e.button === 0) {
+      const p = screenToWorld(this.cam, sx, sy, this.renderer.screenWidth, this.renderer.screenHeight);
+      this.brushDrag = { pointerId: e.pointerId, last: p };
+      this.world.editTerrain(p.x, p.y, this.brushRadius, this.brush);
+      this.pointer = { sx, sy };
+      return;
+    }
     if (this.stripArmed && e.button === 0) {
       const p = screenToWorld(this.cam, sx, sy, this.renderer.screenWidth, this.renderer.screenHeight);
       const robot = this.robotAt(sx, sy);
@@ -1097,6 +1176,7 @@ export class WorldScreen {
     if (this.removeArmed || (this.moveArmed && !this.held)) this.hoverId = this.robotAt(sx, sy)?.id;
     if (this.held) this.aimHeld(sx, sy);
     if (this.stripDrag && e.pointerId === this.stripDrag.pointerId) this.dragStrip(sx, sy);
+    if (this.brushDrag && e.pointerId === this.brushDrag.pointerId) this.paintTo(sx, sy);
     if (this.stripArmed) this.aimStrip();
     if (!this.dragging || e.pointerId !== this.dragging.id) return;
     this.cam = panByPixels(this.cam, e.clientX - this.dragging.x, e.clientY - this.dragging.y);
@@ -1112,6 +1192,10 @@ export class WorldScreen {
 
   /** A click (not a drag) on a robot takes control of it, or with the remove cursor armed removes it (M16). */
   onPointerUp(e: PointerEvent, sx: number, sy: number): void {
+    if (this.brushDrag && e.pointerId === this.brushDrag.pointerId) {
+      this.brushDrag = undefined;
+      return;
+    }
     if (this.stripDrag && e.pointerId === this.stripDrag.pointerId) {
       this.stripDrag = undefined;
       return;
@@ -1260,6 +1344,7 @@ export class WorldScreen {
     if (this.scale.visible) this.scale.update(this.cam, this.renderer.screenWidth, this.file.ground.width);
     if (this.renderer.sky.renderable) positionSky(this.renderer.sky, this.cam, this.renderer.screenWidth, this.renderer.screenHeight);
     applyCamera(this.renderer.world, this.cam, this.renderer.screenWidth, this.renderer.screenHeight);
+    this.gridTerrain.draw(this.cam, this.renderer.screenWidth, this.renderer.screenHeight, performance.now());
     // The robot under the remove cursor, found again now the robots and the camera have moved: the outline is always
     // the robot a click takes (a click finds it the same way, with this camera).
     if (this.removeArmed || (this.moveArmed && !this.held)) this.hoverId = this.pointer ? this.robotAt(this.pointer.sx, this.pointer.sy)?.id : undefined;
@@ -1306,6 +1391,8 @@ export class WorldScreen {
           ? [`MOVING ${name(heldRobot)}: click to put it down as it is   Q and E turn it 15 degrees, with Shift 90   Esc or right click puts it back   ${this.held.plan?.fits === false ? 'no room here: it would be in the ground or another robot' : 'fits here'}`]
           : this.moveArmed
             ? [`MOVE: click a robot to pick it up; it comes up upright and the world pauses   Esc or right click stops   ${hovered ? name(hovered) : 'point at a robot'}`]
+            : this.brush !== undefined
+              ? [`${this.brush === ' ' ? 'DIG' : `FILL (${MATERIALS.find((m) => m?.char === this.brush)?.id ?? this.brush})`}: click or drag on the ground to ${this.brush === ' ' ? 'dig it out (never bedrock; what is over it stays up)' : 'fill air with dirt (never over a robot; it stays where you put it)'}   middle drag moves the view   Esc or right click stops   logged in replays`]
             : this.stripArmed
               ? [`STRIP: click a part, or drag across a robot, to take parts off it (never its core)   middle drag moves the view   Esc or right click stops   ${this.stripHoverText(name)}`]
               : [];
@@ -1326,6 +1413,8 @@ export class WorldScreen {
       removing: this.removeArmed,
       moving: this.moveArmed,
       stripping: this.stripArmed,
+      brush: this.world.terra ? (this.brush ?? null) : undefined,
+      brushRadius: this.brushRadius,
       teams: teamCounts(present),
       far: { distance: this.farDistance, count: this.farCount(present, ticks > 0) },
       readoutOpen: this.readoutOpen,
@@ -1354,9 +1443,26 @@ export class WorldScreen {
       if (ev) this.sound.event(ev, this.world);
       const notice = ev && eventNotice(ev, who, this.focusId);
       if (notice) this.onNotice?.(notice);
-      if (ev?.kind === 'explosion') this.effects.explosion(ev.x, ev.y, ev.radius);
+      if (ev?.kind === 'explosion') {
+        this.effects.explosion(ev.x, ev.y, ev.radius);
+        this.gridTerrain.scorchAt(ev.x, ev.y, ev.radius);
+      }
       if (ev?.kind === 'decoupled') this.effects.spark(ev.x, ev.y);
       if (ev?.kind === 'shellHit') this.effects.hit(ev.x, ev.y);
+      // Terrain: cells that crumbled puff dust in their color (a few a frame at most).
+      if (ev?.kind === 'terrain') {
+        const step = Math.max(1, Math.floor(ev.carved.length / 3 / 12)) * 3;
+        for (let k = 0; k + 2 < ev.carved.length; k += step) {
+          const m = MATERIALS[ev.carved[k + 2] as number];
+          this.effects.dirt(ev.carved[k] as number, ev.carved[k + 1] as number, m ? parseInt(m.color.slice(1), 16) : 0x8a6440);
+        }
+        // Cells filled (the brush, a dirt bomb): a puff where the earth lands.
+        const fstep = Math.max(1, Math.floor(ev.filled.length / 3 / 10)) * 3;
+        for (let k = 0; k + 2 < ev.filled.length; k += fstep) {
+          const m = MATERIALS[ev.filled[k + 2] as number];
+          this.effects.dirt(ev.filled[k] as number, ev.filled[k + 1] as number, m ? parseInt(m.color.slice(1), 16) : 0x8a6440);
+        }
+      }
       // M15: charged guns. A ring of light at the barrel on firing (and a jolt of the camera for the cannon), a
       // blue-white burst where a bolt takes a part, a grey-blue puff on a backfire.
       if (ev?.kind === 'cannonFire' || ev?.kind === 'cannonBackfire') {

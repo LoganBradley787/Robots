@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSyn
 import { dirname, join } from 'node:path';
 import type { Plugin } from 'vite';
 import { gitBuild } from '../../cli/src/gitBuild.ts';
-import { BLUEPRINTS, handleBlueprintRequest, handleShelfRequest, REPLAYS, type FileStore, type StoreOptions } from '../src/storage/blueprintHandler.ts';
+import { BLUEPRINTS, handleBlueprintRequest, handleShelfRequest, REPLAYS, WORLDS, type FileStore, type StoreOptions } from '../src/storage/blueprintHandler.ts';
 
 /** Serves a folder of JSON files at `route` during `vite dev`. The handler rejects any name that could escape it. */
 function jsonFileStore(dir: string, route: string, opts: StoreOptions): Plugin {
@@ -51,6 +51,11 @@ export function blueprintStore(dir: string): Plugin {
  */
 export function replayStore(dir: string): Plugin {
   return jsonFileStore(dir, '/api/replays', { ...REPLAYS, stamp: () => gitBuild(dirname(dir)) });
+}
+
+/** `worlds/` at /api/worlds: Save terrain writes here, `?world=name` reads. */
+export function worldStore(dir: string): Plugin {
+  return jsonFileStore(dir, '/api/worlds', WORLDS);
 }
 
 /** `behaviors/` at /api/behaviors (M16): the shelf of shared behaviors, read only. Read from disk on every ask, so a file an agent just wrote is there. */

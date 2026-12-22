@@ -1,7 +1,7 @@
 import { nearestNames } from '@robots/sim-core';
 
 /** What `run` and `determinism` both read: where and how the robot is deployed, and what happens during the run. */
-const RUN_FLAGS = ['world', 'seconds', 'seed', 'x', 'y', 'keys', 'unlimited', 'no-smoke-jam', 'team', 'flip', 'rot', 'drop'] as const;
+const RUN_FLAGS = ['world', 'terrain', 'seconds', 'seed', 'x', 'y', 'keys', 'unlimited', 'no-smoke-jam', 'team', 'flip', 'rot', 'drop'] as const;
 
 /**
  * Every flag each command reads (review T3). A flag that is not listed for its command is refused, so a misspelled
@@ -12,6 +12,7 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   run: [...RUN_FLAGS, 'json'],
   determinism: RUN_FLAGS,
   show: [],
+  terrain: ['save', 'force'],
   validate: [],
   parts: ['json'],
   replay: ['json'],
@@ -20,9 +21,9 @@ export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   mirror: ['axis', 'save', 'force'],
   bench: ['n', 'seconds', 'json'],
   hashes: ['seconds', 'save', 'against', 'engine'],
-  duel: ['ya', 'yb', 'seed', 'seconds', 'world', 'bounds', 'no-smoke-jam', 'add', 'engine', 'json'],
-  flash: ['ya', 'yb', 'seed', 'seconds', 'world', 'bounds', 'no-smoke-jam', 'add', 'engine', 'json', 'share', 'every', 'logs', 'window'],
-  tournament: ['seeds', 'seconds', 'workers', 'jobs', 'out', 'only', 'world', 'bounds', 'speed-seconds', 'add', 'engine', 'check-every', 'fresh'],
+  duel: ['ya', 'yb', 'x', 'seed', 'seconds', 'world', 'terrain', 'bounds', 'no-smoke-jam', 'add', 'engine', 'json'],
+  flash: ['ya', 'yb', 'x', 'seed', 'seconds', 'world', 'terrain', 'bounds', 'no-smoke-jam', 'add', 'engine', 'json', 'share', 'every', 'logs', 'window'],
+  tournament: ['seeds', 'seconds', 'workers', 'jobs', 'out', 'only', 'world', 'terrain', 'bounds', 'speed-seconds', 'add', 'engine', 'check-every', 'fresh'],
 };
 
 const dashed = (names: readonly string[]): string => (names.length === 0 ? 'no flags' : names.map((n) => `--${n}`).join(', '));

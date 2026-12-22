@@ -76,6 +76,25 @@ export class Effects {
     }
   }
 
+  /** A terrain cell crumbled: a puff and a few grains in its material's color. */
+  dirt(x: number, y: number, color: number, big = false): void {
+    const p = toScreen({ x, y });
+    const r = (big ? 1.2 : 0.55) * PIXELS_PER_METER;
+    this.add(p, 0.6, (g, t) => {
+      const k = t / 0.6;
+      g.circle(0, -r * 0.3 * k, r * (0.5 + 0.7 * k)).fill({ color: DUST, alpha: 0.45 * (1 - k) });
+    });
+    for (let i = 0; i < (big ? 8 : 3); i++) {
+      const vx = (Math.random() - 0.5) * 3 * r;
+      const vy = -(0.3 + Math.random()) * 2 * r;
+      const life = 0.4 + Math.random() * 0.4;
+      const size = 2 + Math.random() * 3;
+      this.add(p, life, (g, t) => {
+        g.rect(vx * t - size / 2, vy * t + 9 * r * t * t - size / 2, size, size).fill({ color, alpha: 1 - t / life });
+      });
+    }
+  }
+
   /** A decoupler fired: a quick spark at its release face. */
   spark(x: number, y: number): void {
     const p = toScreen({ x, y });

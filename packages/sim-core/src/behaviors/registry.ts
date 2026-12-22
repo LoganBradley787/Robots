@@ -14,6 +14,7 @@ import { fin } from './fin';
 import { piston } from './piston';
 import { laser } from './laser';
 import { cannon } from './cannon';
+import { drill } from './drill';
 
 export interface BehaviorContext {
   physics: PhysicsWorld;
@@ -97,4 +98,5 @@ export const BEHAVIORS: ReadonlyMap<string, Behavior> = new Map<string, Behavior
   ['piston', piston],
   ['laser', laser],
   ['cannon', cannon],
+  ['drill', drill],
 ]);

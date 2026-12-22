@@ -1,4 +1,5 @@
-import { parseKeyTimeline, parseWorldFile, TimelineError, type KeyPress, type World, type WorldFile } from '@robots/sim-core';
+import { parseKeyTimeline, parseRecipe, parseWorldFile, TimelineError, withTerrain, type KeyPress, type World, type WorldFile } from '@robots/sim-core';
+import { terrainCommand } from './commands/terrain';
 import { gitBuild } from './gitBuild';
 import { BLUEPRINT_DIR, DEFAULT_WORLD, loadBlueprintFile, readBlueprint, readJson, REPO_ROOT, resolveBlueprint, resolveReplay, resolveUserPath } from './blueprintFiles';
 import { formatReport, InvalidBlueprint, runSim } from './commands/run';
@@ -17,7 +18,7 @@ import { parseTeam } from './spawnSpec';
 import { parseDrop } from './drops';
 import { flagProblem } from './flags';
 import { bench, BENCH_SCENES, formatBench, type BenchScene } from './commands/bench';
-import { duel, DuelStopped, formatDuel, parseAdd, SpawnRefused, type Bounds, type DuelAdd, type DuelEntry, type DuelReport } from './commands/duel';
+import { DEFAULT_BOUNDS, defaultDuelWorld, duel, DuelStopped, formatDuel, parseAdd, SpawnRefused, type Bounds, type DuelAdd, type DuelEntry, type DuelReport } from './commands/duel';
 import { createV8Host } from './v8Host';
 import { FLASH_DEFAULTS, FlashWatch, flashStats, formatFlash, type FlashOptions } from './commands/flash';
 import { cachedDuels } from './commands/duelCache';
@@ -68,11 +69,17 @@ commands
   mirror <bp> [--axis <half cells>] [--save <name>] [--force]
                      print the blueprint flipped left to right (x becomes axis - x; the default axis keeps it
                      in place). --save works as for place
-  duel <a> <b> [--ya <m>] [--yb <m>] [--seed <n>] [--seconds <n>] [--world <path>] [--bounds <x>,<y>] [--no-smoke-jam]
+  terrain show <recipe>   print an ASCII thumbnail of a terrain (1 character per 8 by 4 m) and its
+                     materials. A recipe is flat[:w<width m>][:d<depth m>] (default flat = flat:w2000:d40):
+                     flat dirt you can dig, its top at y 0, bedrock under it. Cells never fall.
+                     terrain save <recipe> --save <name> writes worlds/<name>.json with the grid baked in.
+                     run, determinism, duel, flash and tournament take --terrain <recipe> (the world with
+                     that dirt band in place of the plain ground there)
+  duel <a> <b> [--ya <m>] [--yb <m>] [--x <m>] [--seed <n>] [--seconds <n>] [--world <path>] [--bounds <x>,<y>] [--no-smoke-jam]
                      [--add <bp>@<x>[,<y>][,team=<a|b|0|1>][,at=<s>][,flip=<0|1>]] [--engine quickjs|v8] [--json]
                      a match between two robots that run themselves (the rules: tournaments/README.md), in
                      worlds/arena.json: <a> with its main core at x -400 on team 0, <b> at x 400 on team 1 and
-                     flipped, every script on, no keys. --ya and --yb are the main cores' heights (default: on
+                     flipped, every script on, no keys (--x 150: at -150 and 150 instead). --ya and --yb are the main cores' heights (default: on
                      the ground; at most 150; one too low for the robot, like 0, puts it on the ground). A side
                      loses when its main core is destroyed, or goes out of bounds: past x -1000 or 1000 or above
                      y 250 (--bounds 800,200 for others, --bounds off for none: then, without --world, the
@@ -195,9 +202,12 @@ function keysFlag(flags: Map<string, string>): KeyPress[] | undefined {
   return parseKeyTimeline(raw.trim().endsWith('.json') ? readJson(resolveUserPath(raw.trim())) : raw);
 }
 
-function loadWorld(flags: Map<string, string>): WorldFile {
+function loadWorld(flags: Map<string, string>, base?: () => WorldFile): WorldFile {
   const p = flags.get('world');
-  return parseWorldFile(readJson(p === undefined ? DEFAULT_WORLD : resolveUserPath(p)));
+  const file = p === undefined && base ? base() : parseWorldFile(readJson(p === undefined ? DEFAULT_WORLD : resolveUserPath(p)));
+  // Terrain: `--terrain flat` generates a terrain band into the world and bakes it in.
+  const t = flags.get('terrain');
+  return t === undefined ? file : withTerrain(file, t);
 }
 
 async function main(): Promise<number> {
@@ -242,6 +252,7 @@ async function main(): Promise<number> {
   if (command === 'duel') return duelCommand(positional, flags, adds);
   if (command === 'flash') return duelCommand(positional, flags, adds, true);
   if (command === 'tournament') return tournamentCommand(positional, flags, adds);
+  if (command === 'terrain') return terrainCommand(positional.slice(1), flags);
   if (!['run', 'show', 'validate', 'determinism'].includes(command)) {
     console.log(USAGE);
     return 2;
@@ -393,7 +404,7 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
   const engine = engineFlag(flags, 'v8');
   if (engine === null) return 2;
   try {
-    const opts = { seed: seedFlag(flags), seconds, ...(flags.has('world') ? { file: loadWorld(flags) } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(add.length > 0 ? { add } : {}) };
+    const opts = { seed: seedFlag(flags), seconds, ...(flags.has('world') || flags.has('terrain') ? { file: loadWorld(flags, () => parseWorldFile(defaultDuelWorld(bounds ?? DEFAULT_BOUNDS))) } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(add.length > 0 ? { add } : {}), ...(flags.has('x') ? { x: numberFlag(flags, 'x', 400) } : {}) };
     const a = entry(aArg, 'ya');
     const b = entry(bArg, 'yb');
     const fo: FlashOptions = { share: numberFlag(flags, 'share', FLASH_DEFAULTS.share), every: numberFlag(flags, 'every', FLASH_DEFAULTS.every), window: numberFlag(flags, 'window', FLASH_DEFAULTS.window ?? 300) };
@@ -497,6 +508,15 @@ async function tournamentCommand(positional: string[], flags: Map<string, string
   // Read here so a bad world file stops the run before any duel; the duels get its full path.
   const world = flags.has('world') ? resolveUserPath(flags.get('world') ?? '') : undefined;
   if (world !== undefined) loadWorld(flags);
+  const terrain = flags.get('terrain');
+  if (terrain !== undefined) {
+    try {
+      parseRecipe(terrain);
+    } catch (e) {
+      console.error(`--terrain ${terrain}: ${e instanceof Error ? e.message : String(e)}`);
+      return 2;
+    }
+  }
   const bounds = boundsFlag(flags);
   if (bounds === null) return 2;
   // Checked here so a bad one stops the run before any duel; every duel gets the same text.
@@ -513,7 +533,7 @@ async function tournamentCommand(positional: string[], flags: Map<string, string
     console.error(`--check-every must be a whole number, 0 for no check; got ${flags.get('check-every') ?? ''}`);
     return 2;
   }
-  const opts = { seeds, seconds, jobs, ...(engine !== undefined ? { engine } : {}), ...(engine === 'v8' ? { checkEvery } : {}), ...(speedSeconds !== undefined ? { speedSeconds } : {}), ...(only !== undefined ? { only } : {}), ...(world !== undefined ? { world } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(adds.length > 0 ? { add: [...adds] } : {}) };
+  const opts = { seeds, seconds, jobs, ...(engine !== undefined ? { engine } : {}), ...(engine === 'v8' ? { checkEvery } : {}), ...(speedSeconds !== undefined ? { speedSeconds } : {}), ...(only !== undefined ? { only } : {}), ...(world !== undefined ? { world } : {}), ...(terrain !== undefined ? { terrain } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(adds.length > 0 ? { add: [...adds] } : {}) };
   const pool = new DuelPool(jobs);
   let result;
   try {
