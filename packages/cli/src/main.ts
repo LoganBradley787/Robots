@@ -68,7 +68,7 @@ commands
   mirror <bp> [--axis <half cells>] [--save <name>] [--force]
                      print the blueprint flipped left to right (x becomes axis - x; the default axis keeps it
                      in place). --save works as for place
-  duel <a> <b> [--ya <m>] [--yb <m>] [--seed <n>] [--seconds <n>] [--world <path>] [--bounds <x>,<y>] [--no-smoke-jam]
+  duel <a> <b> [--ya <m>] [--yb <m>] [--seed <n>] [--seconds <n>] [--world <path>] [--bounds <x>,<y>] [--no-smoke-jam] [--heat]
                      [--add <bp>@<x>[,<y>][,team=<a|b|0|1>][,at=<s>][,flip=<0|1>]] [--engine quickjs|v8] [--json]
                      a match between two robots that run themselves (the rules: tournaments/README.md), in
                      worlds/arena.json: <a> with its main core at x -400 on team 0, <b> at x 400 on team 1 and
@@ -133,6 +133,9 @@ flags (for run and determinism unless a command lists its own; a flag a command 
   --keys <timeline>  keys to press, in seconds from the start: "d:0-3, a:3.5-4, w:5" (w:5 is a tap),
                      or a .json file like [{ "key": "d", "down": 0, "up": 3 }]
   --unlimited        unlimited energy from the start
+  --heat             the world rule Heat from the start: lasers and guns warm as they work and slow past half
+                     full (a laser's beam weakens, a gun fires slower), down to nothing when full; radiators on
+                     the robot cool them (also for duel and flash). run prints its weapons' heat every second
   --no-smoke-jam     the Sandbox rule "Smoke and jammers do nothing" from the start: smoke clouds and jammers
                      still go off, but blind, hide and weaken nothing (also for duel)
   --team <team>      the robot's team: yours (0, the default), enemy (1), or a number
@@ -145,7 +148,7 @@ flags (for run and determinism unless a command lists its own; a flag a command 
   --json             print the run report as json`;
 
 /** Flags that never take a value, so `--json run` does not swallow the command. */
-const BOOLEAN_FLAGS = new Set(['json', 'unlimited', 'no-smoke-jam', 'mirror', 'force', 'help', 'flip', 'logs']);
+const BOOLEAN_FLAGS = new Set(['json', 'unlimited', 'no-smoke-jam', 'heat', 'mirror', 'force', 'help', 'flip', 'logs']);
 
 function parseArgs(argv: string[]): { positional: string[]; flags: Map<string, string>; drops: string[]; adds: string[] } {
   const flags = new Map<string, string>();
@@ -291,7 +294,7 @@ async function main(): Promise<number> {
     if (d.t < 0) throw new Error(`--drop ${d.name}: the time must not be negative`);
     if (d.t >= seconds) console.error(`warning: --drop ${d.name} at ${d.t} s is after the run ends (${seconds} s), so it never lands`);
   }
-  const opts = { seconds, seed, ...(team !== 0 ? { team } : {}), ...(at ? { at } : {}), ...(keys ? { keys } : {}), ...(flags.has('unlimited') ? { unlimited: true } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(drops.length > 0 ? { drops } : {}) };
+  const opts = { seconds, seed, ...(team !== 0 ? { team } : {}), ...(at ? { at } : {}), ...(keys ? { keys } : {}), ...(flags.has('unlimited') ? { unlimited: true } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(flags.has('heat') ? { heat: true } : {}), ...(drops.length > 0 ? { drops } : {}) };
 
   try {
     if (command === 'run') {
@@ -393,7 +396,7 @@ async function duelCommand(positional: string[], flags: Map<string, string>, add
   const engine = engineFlag(flags, 'v8');
   if (engine === null) return 2;
   try {
-    const opts = { seed: seedFlag(flags), seconds, ...(flags.has('world') ? { file: loadWorld(flags) } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(add.length > 0 ? { add } : {}) };
+    const opts = { seed: seedFlag(flags), seconds, ...(flags.has('world') ? { file: loadWorld(flags) } : {}), ...(bounds !== undefined ? { bounds } : {}), ...(flags.has('no-smoke-jam') ? { noSmokeOrJam: true } : {}), ...(flags.has('heat') ? { heat: true } : {}), ...(add.length > 0 ? { add } : {}) };
     const a = entry(aArg, 'ya');
     const b = entry(bArg, 'yb');
     const fo: FlashOptions = { share: numberFlag(flags, 'share', FLASH_DEFAULTS.share), every: numberFlag(flags, 'every', FLASH_DEFAULTS.every), window: numberFlag(flags, 'window', FLASH_DEFAULTS.window ?? 300) };

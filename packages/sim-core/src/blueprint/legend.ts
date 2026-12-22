@@ -50,6 +50,11 @@ export const DEFAULT_LEGEND: Readonly<Record<string, LegendEntry>> = {
   Lzv: { part: 'laser', rot: 180 },
   'Lz<': { part: 'laser', rot: 90 },
   'Lz>': { part: 'laser', rot: 270 },
+  // Radiators (Heat): the arrow is the open side its fins face.
+  'Hr^': { part: 'radiator', rot: 0 },
+  Hrv: { part: 'radiator', rot: 180 },
+  'Hr<': { part: 'radiator', rot: 90 },
+  'Hr>': { part: 'radiator', rot: 270 },
   'Cn^': { part: 'cannon', rot: 0 },
   Cnv: { part: 'cannon', rot: 180 },
   'Cn<': { part: 'cannon', rot: 90 },

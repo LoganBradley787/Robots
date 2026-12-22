@@ -66,7 +66,7 @@ function join(path: string, key: string): string {
 
 const DEF_KEYS = [
   'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage',
-  'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags',
+  'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'heat', 'radiator', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags',
 ] as const;
 
 /** `crash.hardness`: a positive finite number no sum of shares can overflow, with what the scale means in the error. */
@@ -279,6 +279,24 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
     if (def.powerDraw <= 0) r.fail('laser', 'a laser needs a "powerDraw" above 0 (what it costs while it burns)');
     def.laser = { dps: r.positive(l, 'dps', 'laser'), range };
   } else if (def.behavior === 'laser') r.fail('behavior', 'the laser behavior needs a "laser" block (dps and range)');
+  if (o.heat !== undefined) {
+    const hb = r.obj(o.heat, 'heat', ['hold', 'make', 'shot', 'shed']);
+    const make = hb.make === undefined ? 0 : r.num(hb, 'make', 'heat');
+    const shot = hb.shot === undefined ? 0 : r.num(hb, 'shot', 'heat');
+    if (make < 0) r.fail('heat.make', 'must not be negative (watts of heat at full output)');
+    if (shot < 0) r.fail('heat.shot', 'must not be negative (joules of heat a shot)');
+    if (make === 0 && shot === 0) r.fail('heat', 'needs "make" (watts at full output, for a laser) or "shot" (joules a shot, for a gun) above 0');
+    if (make > 0 && def.laser === undefined) r.fail('heat.make', 'only a laser warms by its output ("make"); a gun warms by "shot"');
+    if (shot > 0 && def.gun === undefined) r.fail('heat.shot', 'only a gun warms by the shot ("shot"); a laser warms by "make"');
+    const shed = r.num(hb, 'shed', 'heat');
+    if (shed < 0) r.fail('heat.shed', 'must not be negative (watts it sheds itself when full)');
+    def.heat = { hold: r.positive(hb, 'hold', 'heat'), make, shot, shed };
+  }
+  if (o.radiator !== undefined) {
+    const rb = r.obj(o.radiator, 'radiator', ['shed']);
+    if (def.acts === undefined) r.fail('radiator', 'a radiator needs "acts" (its open side, which must face out of the robot)');
+    def.radiator = { shed: r.positive(rb, 'shed', 'radiator') };
+  }
   if (o.cannon !== undefined) {
     const c = r.obj(o.cannon, 'cannon', ['charge', 'hold', 'dead', 'damage', 'speed', 'width', 'life', 'range', 'recoil', 'backfire']);
     if (def.acts === undefined) r.fail('cannon', 'a cannon needs "acts" (the way it fires)');

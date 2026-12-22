@@ -1,0 +1,18 @@
+{
+  "id": "radiator",
+  "name": "Radiator",
+  "category": "Energy",
+  "about": "With the Heat rule on, cools every hot laser and gun on its robot, turrets too. Its fins must face open air. Fragile.",
+  "footprint": [{ "x": 0, "y": 0, "faces": ["S"] }],
+  "mass": 0.5,
+  "health": 15,
+  "build": 0.4,
+  "juice": 3,
+  "symmetry": 4,
+  "inputs": [],
+  "outputs": [],
+  "powerDraw": 0,
+  "acts": "N",
+  "radiator": { "shed": 600 },
+  "sprite": { "frame": "part.radiator" }
+}

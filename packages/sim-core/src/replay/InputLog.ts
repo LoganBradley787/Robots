@@ -14,6 +14,8 @@ export interface WorldChange {
   skip?: number[];
   /** The sandbox rule that turns off what smoke clouds and jammers do to sensors (and clouds to beams). */
   noSmokeOrJam?: boolean;
+  /** World rule Heat turned on or off (`world/heat.ts`). */
+  heat?: boolean;
   /**
    * Robots picked up and put down by hand (the sandbox's Move), in the order it was done, before this tick: each one's
    * reference body (its core's, else its first) put at (x, y) turned to `angle`, standing still (`World.moveRobot`).
