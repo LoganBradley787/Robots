@@ -33,6 +33,7 @@ import { buildSeconds, hollowAt, recipePlacement, recipeStats, scopeBase } from 
 import { footprintMiddle, partMass } from '../parts/footprint';
 import { rebuildRobot, type BodyMotion } from '../assembly/rebuild';
 import { blastEffects, hotBlast, type BlastCell } from '../damage/explosion';
+import { hashStatus } from '../damage/status';
 import { faceDir, opposite, rotateCell, rotateFace } from '../parts/faces';
 import type { ExplodeSpec, Face, JammerSpec, PartDef } from '../parts/types';
 import type { BodyGroup, PartInstance, Robot } from './Robot';
@@ -4518,6 +4519,8 @@ export class World {
         if (part.burnt !== undefined) h.addF64(part.burnt);
         // A sensor's power last tick decides what its scripts see next (M8). Other parts add nothing.
         if (part.sensing !== undefined) h.addInt(part.sensing ? 1 : 0);
+        // Conditions (`damage/status.ts`): limp's sputter, an ion hit. A part never in one adds nothing.
+        if (part.status !== undefined) hashStatus(h, part.status);
         // Whether a part that needs arming is armed (M10). Other parts add nothing.
         if (part.armed !== undefined) h.addInt(part.armed ? 2 : 3);
         // A fabricator's grip, build, and count (M12). Other parts add nothing.
