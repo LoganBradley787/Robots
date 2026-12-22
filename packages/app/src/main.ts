@@ -354,6 +354,7 @@ async function boot(): Promise<void> {
     toggleUnlimitedEnergy: () => worldScreen.toggleUnlimitedEnergy(),
     toggleSmooth: () => worldScreen.toggleSmooth(),
     toggleNoSmokeOrJam: () => worldScreen.toggleNoSmokeOrJam(),
+    toggleLimp: () => worldScreen.toggleLimp(),
     toggleDeployTeam: () => worldScreen.toggleDeployTeam(),
     toggleMute: () => worldScreen.sound.set({ muted: !worldScreen.sound.settings.muted }),
     setVolume: (volume) => worldScreen.sound.set({ volume }),
@@ -692,6 +693,9 @@ async function boot(): Promise<void> {
   };
   // The app opens in the builder; a duel goes straight to the world, paused, to load there.
   setMode(duel.length === 2 || replay ? { mode: 'world', paused: true, pausedBeforeBuilder: true } : toggleMode(modes));
+  // The world rule Limping: off unless `?limp=1` (or the Sandbox menu). A replay starts it off: its own log turns it on
+  // if it was made with it.
+  if (!replay && ['1', 'on', 'true'].includes((query.get('limp') ?? '').trim())) worldScreen.setLimp(true);
   if (loading && replay) {
     const card = loading;
     const { file, commit } = replay;

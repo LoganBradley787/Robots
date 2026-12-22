@@ -37,6 +37,8 @@ export interface WorldActions {
   toggleSmooth(): void;
   /** The Sandbox rule that turns off what smoke clouds and jammers do to sensors. */
   toggleNoSmokeOrJam(): void;
+  /** The world rule Limping: hurt parts work worse, smoke and sputter. */
+  toggleLimp(): void;
   toggleDeployTeam(): void;
   /** M15: sound off and on, its volume (0 to 1), and whether far sounds arrive late. */
   toggleMute(): void;
@@ -111,9 +113,18 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
           </>
         )}
       </BarMenu>
-      <BarMenu label="Sandbox" title="Energy, stress test, clearing up, replays" align="right">
+      <BarMenu label="Sandbox" title="World rules (Limping, energy), stress test, clearing up, replays" align="right">
         {(close) => (
           <>
+            <div class="mi-head">World rules</div>
+            <Row
+              label="Limping"
+              state={onOff(v.limp)}
+              on={v.limp}
+              onPick={actions.toggleLimp}
+              title="Hurt parts work worse from the first hit: propellers and thrusters push less and sputter below half health, wheels, gyros and rotators lose torque, guns spray, lasers burn weaker, sensors see less far, damaged batteries leak. Hurt parts smoke."
+            />
+            <div class="mi-note">Hurt parts get weaker, smoke and sputter</div>
             <Row label="Unlimited energy" state={onOff(v.unlimitedEnergy)} on={v.unlimitedEnergy} onPick={actions.toggleUnlimitedEnergy} title="Every part gets all the energy it asks for, and nothing drains" />
             <Row
               label="Smooth: slow scripts may skip ticks"
