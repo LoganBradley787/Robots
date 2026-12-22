@@ -11,6 +11,7 @@ const dive = param('dive', 0.3, { min: 0.05, max: 1.1 }); // rad down while goin
 const under = param('under', 3, { min: 0, max: 30 }); // m under its start height it blows at
 const turn = param('turn', 0.06, { min: 0.005, max: 2 }); // rad/s the bore bends at most
 const trim = param('trim', 0.1, { min: -0.3, max: 0.3 }); // rad nose up it runs level at
+const bore = param('bore', 5, { min: 0.5, max: 10 }); // m/s it pushes at underground (at 3 its tunnel broke into the burrow's foxhole from the side and the burrow lasered it down the tunnel; 5 and 6 won from 60 to 250 m)
 
 function setup() {
   state.top = self.pos.y;
@@ -73,7 +74,7 @@ function tick() {
     if (time - state.at > 0.5) set('charge', 'detonate', 1);
     return;
   }
-  push(2, dir);
+  push(bore, dir);
   set('drill', 'on', 1);
   set('smoke', 'on', 0);
   // Down to `depth` at `dive`, level there, and in the last stretch come up at `dive` toward `under` m below the
