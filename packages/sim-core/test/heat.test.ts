@@ -46,7 +46,7 @@ describe('heat (world rule)', () => {
     expect(DEFAULT_LEGEND['Hr^']).toEqual({ part: 'radiator', rot: 0 });
     expect(DEFAULT_LEGEND['Hr<']).toEqual({ part: 'radiator', rot: 90 });
     expect(defaultRegistry().get('laser').heat).toEqual({ hold: 4000, make: 1200, shot: 0, shed: 300 });
-    expect(defaultRegistry().get('gun').heat).toEqual({ hold: 3000, make: 0, shot: 40, shed: 150 });
+    expect(defaultRegistry().get('gun').heat).toEqual({ hold: 4000, make: 0, shot: 40, shed: 300 });
   });
 
   it('the parser checks the heat and radiator blocks with errors that say what is wrong', () => {
@@ -146,8 +146,8 @@ describe('heat (world rule)', () => {
     const cold = await shots(false);
     const hot = await shots(true);
     expect(cold).toBeGreaterThan(190);
-    expect(hot).toBeLessThan(cold * 0.6);
-    expect(hot).toBeGreaterThan(cold * 0.25);
+    expect(hot).toBeLessThan(cold * 0.85);
+    expect(hot).toBeGreaterThan(cold * 0.45);
   });
 
   it('the validator warns about a radiator whose fins face its own part', () => {

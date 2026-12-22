@@ -19,7 +19,7 @@
   "busy": ["fire"],
   "powerDraw": 0,
   "acts": "N",
-  "heat": { "hold": 3000, "shot": 40, "shed": 150 },
+  "heat": { "hold": 4000, "shot": 40, "shed": 300 },
   "gun": { "speed": 300, "damage": 5, "rate": 10, "life": 1, "recoil": 2, "range": 100, "spread": 1.5 },
   "sprite": { "frame": "part.gun" }
 }
