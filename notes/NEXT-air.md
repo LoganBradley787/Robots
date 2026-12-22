@@ -89,6 +89,7 @@ Branch `next/air`, from main 88405283. No weather, no ramjet, turbine, windmill,
 
 - **Unchanged for every robot without a wing, parachute or balloon.** `packages/cli/test/golden.test.ts` and `hashes.test.ts` (33 tests, 31 golden scenes) pass unchanged. `packages/sim-core/test/determinism.test.ts` passes. The bench hashes match main (battle ca94edbf, big c7ad3193, debris a9b642aa).
 - **Changed on purpose: anything with a fin** (only the tech missile and the two tech-fab drones that build it), because the fin is now the wing. No golden has a fin.
+- Full suites at the end (`--maxWorkers=2`): sim-core 154 files, 1485 tests; cli 18 files, 235 tests; app 46 files, 437 tests. All pass. tsc is clean in sim-core, cli and app.
 - Lists (not hashes) updated: partDefs palette and health map, validate's known-parts message, cli parts rows and texts.
 - New tests:
   - `sim-core/test/fin.test.ts`, rewritten for the wing: the lift curve, stall, symmetric both ways, the force formula, spin, deflect, the guard, plus the old world tests (all pass).
