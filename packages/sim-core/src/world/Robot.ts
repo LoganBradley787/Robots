@@ -24,7 +24,7 @@ export interface PartInstance {
    * A core's messages from other cores (M8), oldest first, at most 16: its scripts see those sent before this tick,
    * then they are gone. A dormant core keeps them until it wakes. `data` is the JSON text.
    */
-  inbox?: { from: string; tick: number; data: string }[];
+  inbox?: { from: string; tick: number; data: string; robot?: number }[];
   /**
    * M10: for a part whose def has `arming`, whether it is armed (set by the blueprint's `armed`, or for good once its
    * `arm` input goes above 0.5). Undefined for other parts. Unarmed, it does not explode, its fuze is off, and a

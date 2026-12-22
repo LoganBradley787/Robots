@@ -236,6 +236,20 @@ export const PRELUDE = String.raw`
     wbuf[2 * wcount + 1] = value;
     wcount++;
   };
+  // Remote (04, Remote control): drive(id, target, channel, value) is a set() on '@<id>/<target>', which the world
+  // hands to robot id's remote core when this robot has a radio link to it. remotes() lists the remote teammates in reach.
+  var setOwn = globalThis.set;
+  globalThis.drive = function (id, target, channel, value) { setOwn('@' + Number(id) + '/' + String(target), channel, value); };
+  globalThis.remotes = function () {
+    var r = repairCall('remotes');
+    var out = [];
+    if (r === null || typeof r !== 'object') return out;
+    var n = r.n;
+    for (var i = 0, k = 0; i < r.s.length; i++, k += 12) {
+      out[i] = { id: n[k], name: r.s[i], pos: { x: n[k + 1], y: n[k + 2] }, vel: { x: n[k + 3], y: n[k + 4] }, angle: n[k + 5], angVel: n[k + 6], mass: n[k + 7], energy: { stored: n[k + 8], capacity: n[k + 9] }, parts: n[k + 10], age: n[k + 11] };
+    }
+    return out;
+  };
   // The first part, in parts order, of that type or with that tag that has the value: looked up in the parts kept per
   // type and tag (below), not by walking every part. A part's in and out cannot be replaced, so reading them off the
   // part is reading the real ones.

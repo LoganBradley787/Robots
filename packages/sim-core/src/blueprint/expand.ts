@@ -3,7 +3,7 @@ import type { Rotation } from '../parts/types';
 import { DEFAULT_LEGEND } from './legend';
 import type { Binding, BindingMode, Blueprint, CoreControls, Issue, LegendEntry, PlacedPart, Recipe, ScriptSpec } from './types';
 
-const TOP_KEYS = ['format', 'name', 'kind', 'grid', 'legend', 'parts', 'bindings', 'scripts', 'primaryCore', 'corePriority', 'autoControls', 'cores', 'recipes', 'modules'];
+const TOP_KEYS = ['format', 'name', 'kind', 'grid', 'legend', 'parts', 'bindings', 'scripts', 'primaryCore', 'corePriority', 'autoControls', 'remote', 'cores', 'recipes', 'modules'];
 const MODES: readonly BindingMode[] = ['hold', 'toggle', 'pulse', 'script'];
 
 type Obj = Record<string, unknown>;
@@ -66,6 +66,9 @@ export function expandBlueprint(raw: unknown): { blueprint?: Blueprint; issues: 
   if (raw.autoControls !== undefined && typeof raw.autoControls !== 'boolean') {
     err('BAD_FORMAT', 'autoControls must be true or false', { path: 'autoControls' });
   }
+  if (raw.remote !== undefined && typeof raw.remote !== 'boolean') {
+    err('BAD_FORMAT', 'remote must be true or false', { path: 'remote' });
+  }
   if (issues.length > 0) return { issues };
 
   const parts: PlacedPart[] = [];
@@ -85,6 +88,7 @@ export function expandBlueprint(raw: unknown): { blueprint?: Blueprint; issues: 
   if (raw.primaryCore !== undefined) blueprint.primaryCore = raw.primaryCore as string;
   if (raw.corePriority !== undefined) blueprint.corePriority = raw.corePriority as string[];
   if (raw.autoControls === false) blueprint.autoControls = false;
+  if (raw.remote === true) blueprint.remote = true;
   if (cores.length > 0) blueprint.cores = cores;
   if (recipes.length > 0) blueprint.recipes = recipes;
   if (modules.length > 0) blueprint.modules = modules;
@@ -304,7 +308,7 @@ function expandParts(raw: unknown, parts: PlacedPart[], err: Err): void {
 function readCores(raw: unknown, err: Err): CoreControls[] {
   if (raw === undefined) return [];
   if (!isObj(raw)) {
-    err('BAD_FORMAT', 'cores must be an object of core part id to { bindings, scripts, scope, autoControls }', { path: 'cores' });
+    err('BAD_FORMAT', 'cores must be an object of core part id to { bindings, scripts, scope, autoControls, remote }', { path: 'cores' });
     return [];
   }
   const out: CoreControls[] = [];
@@ -314,9 +318,9 @@ function readCores(raw: unknown, err: Err): CoreControls[] {
       err('BAD_FORMAT', `${path} must be an object like { "bindings": [], "scripts": [] }`, { path });
       continue;
     }
-    const extra = unknownKeys(entry, ['scope', 'bindings', 'scripts', 'autoControls']);
+    const extra = unknownKeys(entry, ['scope', 'bindings', 'scripts', 'autoControls', 'remote']);
     if (extra.length > 0) {
-      err('BAD_FORMAT', `${path} has unknown field '${extra[0]}' (expected scope, bindings, scripts, autoControls)`, { path });
+      err('BAD_FORMAT', `${path} has unknown field '${extra[0]}' (expected scope, bindings, scripts, autoControls, remote)`, { path });
       continue;
     }
     if (entry.scope !== undefined && !isNonEmptyString(entry.scope)) {
@@ -327,9 +331,14 @@ function readCores(raw: unknown, err: Err): CoreControls[] {
       err('BAD_FORMAT', `${path}.autoControls must be true or false`, { path: `${path}.autoControls` });
       continue;
     }
+    if (entry.remote !== undefined && typeof entry.remote !== 'boolean') {
+      err('BAD_FORMAT', `${path}.remote must be true or false`, { path: `${path}.remote` });
+      continue;
+    }
     const c: CoreControls = { core, bindings: readBindings(entry.bindings, err, `${path}.bindings`), scripts: readScripts(entry.scripts, err, `${path}.scripts`) };
     if (entry.scope !== undefined) c.scope = entry.scope as string;
     if (entry.autoControls === false) c.autoControls = false;
+    if (entry.remote === true) c.remote = true;
     out.push(c);
   }
   return out;
