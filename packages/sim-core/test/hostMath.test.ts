@@ -28,7 +28,8 @@ describe('host Math in sim-core', () => {
     for (const file of files(SRC)) {
       // The prelude is one string the script engine runs (QuickJS, or V8 in the CLI's experiment): its Math is the
       // sandbox's, the same one every blueprint script calls, not the host's (p.mid turns a part's center, 2026-12-01).
-      if (relative(SRC, file) === join('script', 'prelude.ts')) continue;
+      // The V8 host's realm setup (`script/v8.ts`) is text run in the script's realm too, and puts QuickJS's Math there.
+      if (relative(SRC, file) === join('script', 'prelude.ts') || relative(SRC, file) === join('script', 'v8.ts')) continue;
       const lines = code(readFileSync(file, 'utf8')).split('\n');
       lines.forEach((line, i) => {
         const where = `${relative(SRC, file)}:${i + 1}`;
