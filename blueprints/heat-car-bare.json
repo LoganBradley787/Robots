@@ -1,0 +1,51 @@
+{
+  "format": 1,
+  "name": "heat-car-bare",
+  "grid": [
+    ". . F t l = . . . . .",
+    ". F F . F F . . . . .",
+    ". rc Z O F F F F A A A",
+    ". rc Z Z C Z Z F A A A",
+    ". Z Z Z Z Z Z F A A A",
+    ". w . . w . . w . . w"
+  ],
+  "legend": {
+    "w": {
+      "part": "wheel",
+      "rot": 0,
+      "tags": [
+        "drive"
+      ],
+      "auto": false
+    },
+    "t": {
+      "part": "rotator",
+      "rot": 270,
+      "tags": [
+        "turn"
+      ],
+      "auto": false
+    },
+    "l": {
+      "part": "laser",
+      "rot": 270,
+      "tags": [
+        "fire"
+      ]
+    }
+  },
+  "scripts": [
+    {
+      "id": "drive",
+      "source": {
+        "file": "heat-car-bare.drive.js"
+      }
+    },
+    {
+      "id": "aim",
+      "source": {
+        "file": "heat-car-bare.aim.js"
+      }
+    }
+  ]
+}

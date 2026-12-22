@@ -5,7 +5,7 @@
   "about": "With the Heat rule on, cools every hot laser and gun on its robot, turrets too. Its fins must face open air. Fragile.",
   "footprint": [{ "x": 0, "y": 0, "faces": ["S"] }],
   "mass": 0.5,
-  "health": 15,
+  "health": 30,
   "build": 0.4,
   "juice": 3,
   "symmetry": 4,
