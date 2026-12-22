@@ -43,10 +43,37 @@ export const LOAD_SMOOTH = 0.25;
 /** Seconds a robot's seams settle after it appears (deployed, built, or broken off): solved and shown, nothing tires or snaps. */
 export const SETTLE = 1;
 /**
- * What a face holds, N, per point of a part's full health, when its def has no `bond`. A frame (60) holds 30 kN, an
- * armor plate (250) 125 kN, a booster (25) 12.5 kN. A single face resists bending of a sixth of that, N m.
+ * What a face holds, N, per point of a part's full health, when its def has no `bond`. A frame (60) holds 90 kN, an
+ * armor plate (250) 375 kN, a booster (25) 37.5 kN, a propeller (15) 22.5 kN. A single face resists bending of a sixth
+ * of that, N m (a frame: 15 kN m, 37 boosters' push a meter out). At 500 most titans shed parts in their first ram
+ * (Anvil kept half its parts in 30 s); at 1500 Anvil fights as it does without the rule, and only thin parts far
+ * out under big engines go (`notes/NEXT-stress.md`).
  */
-export const STRENGTH_PER_HEALTH = 500;
+export const STRENGTH_PER_HEALTH = 1500;
+/**
+ * Seconds a contact's push is spread over before it loads seams. The physics meets bodies as perfectly rigid, so a ram
+ * or a landing is all delivered in one tick (a ram between titans read 250 kN on one armor seam); real hulls give and
+ * spread it. A contact impulse J reads as a push of J / CONTACT_SPREAD fading over about that long; a steady contact
+ * (standing on the ground) reads in full.
+ */
+export const CONTACT_SPREAD = 0.5;
+
+/** One tick of contacts: this tick's (`kx`, `ky`) into the spread push (`hx`, `hy`), which joins the tick's forces. */
+export function spreadContacts(g: GroupGraph, dt: number): void {
+  const a = dt >= CONTACT_SPREAD ? 1 : dt / CONTACT_SPREAD;
+  const { kx, ky, hx, hy, fx, fy } = g;
+  for (let i = 0; i < kx.length; i++) {
+    const x = (hx[i] as number) + ((kx[i] as number) - (hx[i] as number)) * a;
+    const y = (hy[i] as number) + ((ky[i] as number) - (hy[i] as number)) * a;
+    hx[i] = x;
+    hy[i] = y;
+    fx[i] = (fx[i] as number) + x;
+    fy[i] = (fy[i] as number) + y;
+    kx[i] = 0;
+    ky[i] = 0;
+  }
+}
+
 /** Solves at least between remaking a group's sweep plans after parts are gone (0.5 s at STRIDE 3). */
 export const REPLAN = 10;
 /** Solve every this many ticks, with the forces of those ticks averaged (a titan's cells are many). */
@@ -130,6 +157,11 @@ export interface GroupGraph {
   /** Outside forces since the last solve, per cell (world frame, N; filled by the World, reset after each solve). */
   fx: Float64Array;
   fy: Float64Array;
+  /** Contact forces this tick (`kx`, `ky`) and as spread over CONTACT_SPREAD (`hx`, `hy`), per cell, world frame (`spreadContacts`). */
+  kx: Float64Array;
+  ky: Float64Array;
+  hx: Float64Array;
+  hy: Float64Array;
 }
 
 /** Cells in layers (rows or columns) and the faces between neighboring layers, for one direction of cut. */
@@ -320,7 +352,7 @@ function buildGroup(group: number, nodes: PartInstance[]): GroupGraph {
   const ffv = Int32Array.from(fv);
   const ffh = Uint8Array.from(fh);
   const sweeps: [SweepLayout, SweepLayout] = [layout(true, cx, cy, ffu, ffh), layout(false, cx, cy, ffu, ffh)];
-  return { group, nodes, px, py, mass, bonds, cx, cy, cnode: Int32Array.from(cnodes), cmass: Float64Array.from(cmass), nodeCells, cellAt, idNode, fu: ffu, fv: ffv, fh: ffh, fbond: Int32Array.from(fbond), falive: new Uint8Array(fbond.length).fill(1), gone: new Uint8Array(n), stale: false, planAge: 0, sweeps, fx: new Float64Array(nc), fy: new Float64Array(nc) };
+  return { group, nodes, px, py, mass, bonds, cx, cy, cnode: Int32Array.from(cnodes), cmass: Float64Array.from(cmass), nodeCells, cellAt, idNode, fu: ffu, fv: ffv, fh: ffh, fbond: Int32Array.from(fbond), falive: new Uint8Array(fbond.length).fill(1), gone: new Uint8Array(n), stale: false, planAge: 0, sweeps, fx: new Float64Array(nc), fy: new Float64Array(nc), kx: new Float64Array(nc), ky: new Float64Array(nc), hx: new Float64Array(nc), hy: new Float64Array(nc) };
 }
 
 /** Lays out cells by row (horizontal lines) or by column (vertical lines). */

@@ -47,9 +47,9 @@ describe('structure (stress)', () => {
     const { r } = await spawned(['F F F F F C F F F F F']);
     const ratios = hangBy(r, 'core@5,0');
     // Moment at the root: 5 frames of 1 kg at 0.5 to 4.5 m, 12.5 m kg g; a 1 m face holds bending at a sixth of its
-    // pull, so the pull at its edge is 6 M. Shear is the 5 frames' weight. The seam holds 25 kN (the core's 50 health).
+    // pull, so the pull at its edge is 6 M. Shear is the 5 frames' weight. The seam holds what the core does (50 health).
     const M = 12.5 * 9.81;
-    expect(ratios.get('core@5,0|frame@6,0')!).toBeCloseTo(Math.hypot(6 * M, 5 * 9.81) / 25000, 6);
+    expect(ratios.get('core@5,0|frame@6,0')!).toBeCloseTo(Math.hypot(6 * M, 5 * 9.81) / (50 * STRENGTH_PER_HEALTH), 6);
     expect(ratios.get('core@5,0|frame@6,0')!).toBeGreaterThan(2 * ratios.get('frame@8,0|frame@9,0')!);
   });
 
@@ -69,6 +69,26 @@ describe('structure (stress)', () => {
     expect(strengthOf(frame)).toBe(30 * STRENGTH_PER_HEALTH);
   });
 
+  it('a wing that holds its engines whole gives way at the root once the root part is shot down', async () => {
+    const w = await World.create({ seed: 1 }, flat);
+    const r = w.spawnBlueprint(onAuto('stress-wing'), { x: -100, y: 30 });
+    const solve = (): number => {
+      const g = buildGraph(r).groups[0]!;
+      // The tip boosters at half throttle (200 N each, up), free flight.
+      g.nodes.forEach((p, i) => {
+        if (p.def.id === 'booster') g.fy[g.nodeCells[i]![0]!] = 200;
+      });
+      solveGroup(g, { w: 0, gravity: -9.81, cos: 1, sin: 0, dt: 1, ticks: 1 });
+      return g.bonds.find((b) => b.a.id === 'frame@12,1' && b.b.id === 'frame@13,1')!.ratio;
+    };
+    const whole = solve();
+    expect(whole).toBeLessThan(1);
+    r.parts.get('frame@12,1')!.health = 15; // a quarter of its 60
+    expect(solve()).toBeCloseTo(whole * 4, 6);
+    expect(solve()).toBeGreaterThan(1);
+    w.dispose();
+  });
+
   it('fatigue grows as the fourth power past the rating, and not at all at or under it', () => {
     expect(fatigueStep(1, 1)).toBe(0);
     expect(fatigueStep(0.5, 1)).toBe(0);
@@ -82,11 +102,11 @@ describe('structure (stress)', () => {
       w.setStructure(true);
       const r = w.spawnBlueprint(onAuto(name), { x: -100, y: 30 });
       w.step([{ robot: r.id, pressed: ['w'], released: [] }]);
-      for (let t = 0; t < 420; t++) w.step();
+      for (let t = 0; t < 900; t++) w.step();
       return { snaps: w.events.flatMap((e) => (e.kind === 'snap' ? [`${e.tick} ${e.a}|${e.b}`] : [])), hash: w.hash(), robots: w.robots.length };
     };
     const a = await run('stress-wing');
-    expect(a.snaps.map((s) => s.split(' ')[1]).sort()).toEqual(['frame@12,1|frame@13,1', 'frame@7,1|frame@8,1']);
+    expect(a.snaps.map((s) => s.split(' ')[1]).sort()).toEqual(['frame@12,1|frame@13,1', 'frame@17,1|frame@18,1']);
     expect(a.robots).toBeGreaterThan(1);
     expect(await run('stress-wing')).toEqual(a);
     expect((await run('stress-wing-braced')).snaps).toEqual([]);
@@ -140,7 +160,7 @@ describe('structure (stress)', () => {
   it('turning the rule on is logged, so a replay through JSON plays the same way, snaps included', async () => {
     const w = await World.create({ seed: 1 }, flat);
     const r = w.spawnBlueprint(onAuto('stress-wing'), { x: -100, y: 30 });
-    for (let i = 0; i < 440; i++) {
+    for (let i = 0; i < 900; i++) {
       if (i === 20) w.setStructure(true);
       w.step(i === 10 ? [{ robot: r.id, pressed: ['w'], released: [] }] : []);
     }

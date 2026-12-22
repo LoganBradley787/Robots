@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "name": "stress-hawk",
+  "kind": "yours",
+  "grid": [
+    ".  .  .  .  .  .  .  .  .  .  .  .  .  .  .  G  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .",
+    "F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F",
+    "k  k  k  k  k  k  k  k  .  .  .  .  .  Z  A  A  A  Z  .  .  .  .  .  k  k  k  k  k  k  k  k",
+    ".  .  .  .  .  .  .  .  .  .  .  .  .  A  A  C  A  A  .  .  .  .  .  .  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  .  .  .  .  .  .  .  A  A  A  .  .  .  .  .  .  .  .  .  .  .  .  .  ."
+  ],
+  "legend": {
+    "k": {
+      "part": "booster",
+      "rot": 0,
+      "auto": false,
+      "tags": [
+        "tip"
+      ]
+    }
+  },
+  "scripts": [
+    {
+      "id": "hover",
+      "source": {
+        "file": "stress-hawk.hover.js"
+      }
+    }
+  ]
+}

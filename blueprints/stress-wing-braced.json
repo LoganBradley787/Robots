@@ -3,9 +3,9 @@
   "name": "stress-wing-braced",
   "kind": "yours",
   "grid": [
-    ".  .  .  .  .  .  .  .  .  p  G  p  .  .  .  .  .  .  .  .  .",
-    "F  F  F  F  F  F  F  F  F  F  C  F  F  F  F  F  F  F  F  F  F",
-    "k  k  k  k  F  F  F  F  Z  A  A  A  Z  F  F  F  F  k  k  k  k"
+    ".  .  .  .  .  .  .  .  .  .  .  .  .  .  p  G  p  .  .  .  .  .  .  .  .  .  .  .  .  .  .",
+    "F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  C  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F",
+    "k  k  k  k  k  k  k  k  F  F  F  F  F  Z  A  A  A  Z  F  F  F  F  F  k  k  k  k  k  k  k  k"
   ],
   "legend": {
     "p": {

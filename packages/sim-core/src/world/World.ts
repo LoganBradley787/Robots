@@ -49,7 +49,7 @@ import { Grapples, type GrappleHost } from './grapple';
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
 import { busyTicks, jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
-import { buildGraph, carryLoads, cellKey, fatigueStep, MAX_SNAPS, pruneGone, SETTLE, SNAP_NOW, solveGroup, STRIDE, type Bond, type GroupGraph, type RobotGraph } from '../structure/structure';
+import { buildGraph, carryLoads, cellKey, fatigueStep, MAX_SNAPS, pruneGone, SETTLE, SNAP_NOW, solveGroup, spreadContacts, STRIDE, type Bond, type GroupGraph, type RobotGraph } from '../structure/structure';
 
 export interface SpawnRecord {
   tick: number;
@@ -4403,11 +4403,12 @@ export class World {
           if (!o) continue;
           const node = ownerId !== undefined ? (o.gg.idNode.get(ownerId) ?? -1) : -1;
           const i = cellAt(o, ct.px, ct.py, node);
-          o.gg.fx[i] = (o.gg.fx[i] as number) + sign * ct.jx * inv;
-          o.gg.fy[i] = (o.gg.fy[i] as number) + sign * ct.jy * inv;
+          o.gg.kx[i] = (o.gg.kx[i] as number) + sign * ct.jx * inv;
+          o.gg.ky[i] = (o.gg.ky[i] as number) + sign * ct.jy * inv;
         }
       }
     }
+    for (const o of byBody.values()) spreadContacts(o.gg, this.dt);
     for (const robot of this.robots) {
       const graph = this.graphs.get(robot);
       if (!graph) continue;

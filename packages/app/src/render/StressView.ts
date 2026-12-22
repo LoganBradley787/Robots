@@ -165,7 +165,7 @@ export function xrayLegend(): Container {
   for (let i = 0; i < steps; i++) g.rect((i * w) / steps, 0, w / steps + 0.5, h).fill(loadColor((1.6 * i) / steps));
   root.addChild(g);
   const style = { fontFamily: 'monospace', fontSize: 11, fill: 0xe8eef5 };
-  const title = new Text({ text: 'X-ray  [/]   seam load / rating', style });
+  const title = new Text({ text: 'X-ray  [/]   seam load / what it holds', style });
   title.position.set(0, -20);
   root.addChild(title);
   for (const [r, label] of [[0, '0%'], [0.65, '65%'], [1, '100%'], [1.5, '150%+']] as const) {
@@ -185,11 +185,11 @@ export function xrayLegend(): Container {
 export function seamText(s: SeamUnderPointer): string {
   const pct = Math.round(100 * s.ratio);
   const kn = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)} kN` : `${Math.round(n)} N`);
-  // Fatigue per second at this load (as the sim grows it): 0.05 * ratio^4.
+  // Fatigue per second at this load (as the sim grows it): 0.05 * ratio^4, and none at or under 100%.
   const r2 = s.ratio * s.ratio;
-  const rate = 0.05 * r2 * r2;
+  const rate = s.ratio > 1 ? 0.05 * r2 * r2 : 0;
   const left = rate > 0 ? (1 - s.fatigue) / rate : Infinity;
   const when = s.ratio > 2.5 ? 'snapping now' : left < 3600 ? `snaps in about ${left < 10 ? left.toFixed(1) : Math.round(left)} s at this load` : 'holds at this load';
   const state = s.fatigue > 0.6 ? 'cracked' : s.fatigue > 0.25 ? 'cracking' : 'sound';
-  return `${s.a} to ${s.b}\nload ${kn(s.load)} of ${kn(s.rating)} (${pct}%)\nfatigue ${Math.round(100 * s.fatigue)}%, ${state}\n${when}`;
+  return `${s.a} to ${s.b}\nworst face ${kn(s.load)} of the ${kn(s.rating)} it holds (${pct}%)\nfatigue ${Math.round(100 * s.fatigue)}%, ${state}\n${when}`;
 }

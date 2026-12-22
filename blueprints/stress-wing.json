@@ -3,9 +3,9 @@
   "name": "stress-wing",
   "kind": "yours",
   "grid": [
-    ".  .  .  .  .  .  .  .  .  p  G  p  .  .  .  .  .  .  .  .  .",
-    "F  F  F  F  F  F  F  F  F  F  C  F  F  F  F  F  F  F  F  F  F",
-    "k  k  k  k  .  .  .  .  Z  A  A  A  Z  .  .  .  .  k  k  k  k"
+    ".  .  .  .  .  .  .  .  .  .  .  .  .  .  p  G  p  .  .  .  .  .  .  .  .  .  .  .  .  .  .",
+    "F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  C  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F",
+    "k  k  k  k  k  k  k  k  .  .  .  .  .  Z  A  A  A  Z  .  .  .  .  .  k  k  k  k  k  k  k  k"
   ],
   "legend": {
     "p": {
