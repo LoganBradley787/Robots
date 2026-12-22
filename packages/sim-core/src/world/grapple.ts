@@ -129,6 +129,8 @@ export interface RopeView {
   pull: number;
   /** Points from the grapple to the end, x and y in turn. */
   pts: number[];
+  /** The same points a tick ago, for drawing between ticks. */
+  prev: number[];
   mode: LineMode;
   /** Pull over strength, 0 to 1. */
   strain: number;
@@ -347,7 +349,7 @@ export class Grapples {
       this.drape(host, line, a.x, a.y, bx, by);
     }
     const hazards = host.hazards();
-    if (hazards.length > 0) for (const line of [...this.lines]) for (const h of hazards) this.burn(host, line, h);
+    if (hazards.length > 0) for (const line of [...this.lines]) this.burnAll(host, line, hazards);
   }
 
   /** Throws the sticky end out of the barrel at `speed`, plus the grapple's own speed. */
@@ -568,23 +570,43 @@ export class Grapples {
     }
   }
 
-  /** A shell's path or a beam that passes within `THICK` of the rope burns it once, where it passes nearest. */
-  private burn(host: GrappleHost, line: Line, h: RopeHazard): void {
-    if (!this.lines.includes(line)) return;
-    let best = THICK * THICK;
-    let at = -1;
-    let ax = 0;
-    let ay = 0;
-    for (let i = 0; i < ROPE_POINTS - 1; i++) {
-      const r = segDist2(h.x1, h.y1, h.x2, h.y2, line.px[i] as number, line.py[i] as number, line.px[i + 1] as number, line.py[i + 1] as number);
-      if (r.d2 > best) continue;
-      best = r.d2;
-      at = i;
-      ax = r.x;
-      ay = r.y;
+  /**
+   * Each shell's path or beam this tick that passes within `THICK` of the rope burns it once, where it passes nearest.
+   * Only those whose box meets the rope's are looked at closely: a titan fight has hundreds of shells a tick.
+   */
+  private burnAll(host: GrappleHost, line: Line, hazards: readonly RopeHazard[]): void {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < ROPE_POINTS; i++) {
+      const x = line.px[i] as number;
+      const y = line.py[i] as number;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     }
-    if (at < 0) return;
-    this.hurt(host, line, h.damage, ax, ay);
+    minX -= THICK;
+    minY -= THICK;
+    maxX += THICK;
+    maxY += THICK;
+    for (const h of hazards) {
+      if (line.mode === 'home') return;
+      if (Math.max(h.x1, h.x2) < minX || Math.min(h.x1, h.x2) > maxX || Math.max(h.y1, h.y2) < minY || Math.min(h.y1, h.y2) > maxY) continue;
+      let best = THICK * THICK;
+      let at = -1;
+      for (let i = 0; i < ROPE_POINTS - 1; i++) {
+        const d2 = segDist2(h.x1, h.y1, h.x2, h.y2, line.px[i] as number, line.py[i] as number, line.px[i + 1] as number, line.py[i + 1] as number);
+        if (d2 > best) continue;
+        best = d2;
+        at = i;
+      }
+      if (at < 0) continue;
+      // Where it burns: the nearest point of that link to the shot (worked out again, once, for the cut).
+      segDist2(h.x1, h.y1, h.x2, h.y2, line.px[at] as number, line.py[at] as number, line.px[at + 1] as number, line.py[at + 1] as number);
+      this.hurt(host, line, h.damage, NEAR.x, NEAR.y);
+    }
   }
 
   /** A blast at (`x`, `y`): a rope with a point within `radius` takes `damage`, cut nearest the middle of the blast. */
@@ -650,8 +672,12 @@ export class Grapples {
     for (const line of this.lines) {
       const spec = line.grapple.def.grapple;
       const pts: number[] = [];
-      for (let i = 0; i < ROPE_POINTS; i++) pts.push(line.px[i] as number, line.py[i] as number);
-      out.push({ robot: line.robot, part: line.grapple.id, length: line.length, pull: line.pull, pts, mode: line.mode, strain: spec ? Math.min(1, line.pull / spec.strength) : 0, health: spec ? Math.max(0, line.health / spec.rope) : 1 });
+      const prev: number[] = [];
+      for (let i = 0; i < ROPE_POINTS; i++) {
+        pts.push(line.px[i] as number, line.py[i] as number);
+        prev.push(line.qx[i] as number, line.qy[i] as number);
+      }
+      out.push({ robot: line.robot, part: line.grapple.id, length: line.length, pull: line.pull, pts, prev, mode: line.mode, strain: spec ? Math.min(1, line.pull / spec.strength) : 0, health: spec ? Math.max(0, line.health / spec.rope) : 1 });
     }
     return out;
   }
@@ -694,8 +720,11 @@ export class Grapples {
   }
 }
 
-/** Squared distance between segments p1-p2 and p3-p4, and the point on the second nearest the first. */
-function segDist2(x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, x4: number, y4: number): { d2: number; x: number; y: number } {
+/** Where the last `segDist2` found the second segment nearest the first. */
+const NEAR = { x: 0, y: 0 };
+
+/** Squared distance between segments p1-p2 and p3-p4; the point on the second nearest the first goes in `NEAR`. */
+function segDist2(x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, x4: number, y4: number): number {
   const ux = x2 - x1;
   const uy = y2 - y1;
   const vx = x4 - x3;
@@ -734,7 +763,9 @@ function segDist2(x1: number, y1: number, x2: number, y2: number, x3: number, y3
   const cy = y1 + uy * s;
   const qx = x3 + vx * t;
   const qy = y3 + vy * t;
-  return { d2: (cx - qx) * (cx - qx) + (cy - qy) * (cy - qy), x: qx, y: qy };
+  NEAR.x = qx;
+  NEAR.y = qy;
+  return (cx - qx) * (cx - qx) + (cy - qy) * (cy - qy);
 }
 
 function clamp01(v: number): number {

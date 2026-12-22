@@ -94,7 +94,9 @@ describe('parts', () => {
     expect(text('radio')).toMatch(/shares what its robot's own sensors see with every robot of its team that has a working radio within 1500 m/);
     expect(text('jammer')).toMatch(/jams for 5 s and is then spent and gone; while it jams, within 30 m of the pod a sensor sees nothing/);
     expect(text('smoke')).toMatch(/releases a cloud 12 m in radius where it is and is used up/);
-    expect(text('grapple')).toMatch(/casts a hook 60 m out of its N face and ties a rope to the first thing it hits/);
+    expect(text('grapple')).toMatch(/throws a sticky end out of its N face at 70 m\/s/);
+    expect(text('grapple')).toMatch(/sticks to the first thing it touches/);
+    expect(text('grapple')).toMatch(/pulls at most 30000 N; stretched over 1 m past its length .* it snaps; it has 30 health of its own/);
     expect(text('grapple')).toMatch(/reel \(-1 to 1, positive pulls in\) shortens it up to 5 m\/s/);
     expect(text('flare')).toMatch(/burns 2 s and is gone; while it burns, every sensor that sees it takes it for the robot/);
   });

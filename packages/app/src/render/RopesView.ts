@@ -8,21 +8,24 @@ const SHADOW = 0x2a2218;
 const STICKY = 0x9fe05a;
 
 /**
- * Grapple ropes, drawn fresh every frame along the simulated rope's points, from the grapple's barrel to its sticky
- * end. A rope under load glows from pale toward orange as its pull nears its strength; one burnt by shots or beams is
- * drawn thinner. The sticky end is a small green blob (no hook). Read-only: nothing here touches the simulation.
+ * Grapple ropes, drawn fresh every frame along the simulated rope's points (between the last two ticks, as robots
+ * are), from the grapple's barrel to its sticky end. A rope under load glows from pale toward orange as its pull nears
+ * its strength; one burnt by shots or beams is drawn thinner. The sticky end is a small green blob (no hook).
+ * Read-only: nothing here touches the simulation.
  */
 export class RopesView {
   readonly root = new Graphics();
 
-  draw(ropes: readonly RopeView[]): void {
+  /** `alpha`: how far the frame is from the last tick to the next (0 to 1), as the robots are drawn. */
+  draw(ropes: readonly RopeView[], alpha = 1): void {
     const g = this.root;
     g.clear();
     for (const r of ropes) {
       const n = r.pts.length / 2;
       if (n < 2) continue;
       const pts: { x: number; y: number }[] = [];
-      for (let i = 0; i < n; i++) pts.push(toScreen({ x: r.pts[2 * i] as number, y: r.pts[2 * i + 1] as number }));
+      const at = (k: number): number => (r.prev[k] as number) + ((r.pts[k] as number) - (r.prev[k] as number)) * alpha;
+      for (let i = 0; i < n; i++) pts.push(toScreen({ x: at(2 * i), y: at(2 * i + 1) }));
       const line = (): void => {
         g.moveTo((pts[0] as { x: number }).x, (pts[0] as { y: number }).y);
         for (let i = 1; i < n; i++) g.lineTo((pts[i] as { x: number }).x, (pts[i] as { y: number }).y);
