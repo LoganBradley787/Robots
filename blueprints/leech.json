@@ -1,0 +1,59 @@
+{
+  "format": 1,
+  "name": "leech",
+  "kind": "piece",
+  "grid": [
+    "l  l  r  r",
+    "F  C  G  F",
+    "Z  Z  O  Z",
+    ".  .  d  .",
+    ".  .  .  ."
+  ],
+  "legend": {
+    "l": {
+      "part": "propeller",
+      "tags": [
+        "props",
+        "lprop"
+      ],
+      "auto": false
+    },
+    "r": {
+      "part": "propeller",
+      "tags": [
+        "props",
+        "rprop"
+      ],
+      "auto": false
+    },
+    "G": {
+      "part": "gyro",
+      "tags": [
+        "stab"
+      ],
+      "auto": false
+    },
+    "O": {
+      "part": "radar",
+      "tags": [
+        "radar"
+      ]
+    },
+    "d": {
+      "part": "drill",
+      "rot": 180,
+      "tags": [
+        "drill"
+      ],
+      "auto": false
+    }
+  },
+  "scripts": [
+    {
+      "id": "leech",
+      "source": {
+        "file": "leech.leech.js"
+      }
+    }
+  ]
+}

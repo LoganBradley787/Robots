@@ -88,6 +88,10 @@ export interface PartInstance {
   cooldown?: number;
   /** M14: the share of its energy a laser was granted this tick (0 when it is not firing). Hashed for lasers. */
   beam?: number;
+  /** Terrain: how hard a drill grinds this tick (its `on` times its grant), 0 when off. */
+  drill?: number;
+  /** Terrain: 1 when a drill ground something last tick, else 0 (its `biting` output). */
+  biting?: number;
   /** M14: the part a laser burned last tick, as `robot:part` (empty when none), so a new target logs `laserBurn` once. Hashed for lasers. */
   burning?: string;
   /**

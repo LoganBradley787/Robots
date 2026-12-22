@@ -1,0 +1,6 @@
+{
+  "materials": [
+    { "id": "dirt", "char": ".", "health": 60, "shellDamage": 1, "beamDamage": 0.1, "blastDamage": 1.5, "drill": 1, "friction": 0.6, "color": "#7a5634" },
+    { "id": "bedrock", "char": "B", "health": 1, "shellDamage": 0, "beamDamage": 0, "blastDamage": 0, "drill": 0, "friction": 0.5, "color": "#2c2a2e" }
+  ]
+}

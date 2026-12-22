@@ -93,6 +93,8 @@ export interface StoreOptions {
 
 export const BLUEPRINTS: StoreOptions = { noun: 'blueprint', maxBytes: MAX_BODY_BYTES, pretty: true, scripts: true };
 export const REPLAYS: StoreOptions = { noun: 'replay', maxBytes: 20_000_000, pretty: false };
+/** Terrain: world files in `worlds/` (a terrain grid baked in run lengths can be large; one line). */
+export const WORLDS: StoreOptions = { noun: 'world', maxBytes: 20_000_000, pretty: false };
 /** A script file: a plain name, no path, ending in `.js`. */
 const SCRIPT_NAME = /^[a-z0-9][a-z0-9._-]*\.js$/;
 const MAX_SCRIPT_BYTES = 200_000;

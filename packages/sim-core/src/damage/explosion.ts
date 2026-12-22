@@ -38,7 +38,7 @@ const COVER_HALF = 0.45;
  * `pushRadius` is pushed with `push * (1 - d / pushRadius)` N s, away from a point `lift` below the center.
  * Pure and order independent.
  */
-export function blastEffects(center: { x: number; y: number }, spec: ExplodeSpec, cells: readonly BlastCell[], terrain: readonly BlastBox[]): BlastEffect {
+export function blastEffects(center: { x: number; y: number }, spec: ExplodeSpec, cells: readonly BlastCell[], terrain: readonly BlastBox[], cover?: (ax: number, ay: number, bx: number, by: number) => number): BlastEffect {
   const damage = cells.map(() => 0);
   const push = cells.map(() => ({ jx: 0, jy: 0 }));
   // Only cells near enough to block a line inside the radius can be cover.
@@ -69,6 +69,8 @@ export function blastEffects(center: { x: number; y: number }, spec: ExplodeSpec
         const t = terrain[q] as BlastBox;
         if (segmentHitsTurnedBox(center.x, center.y, c.x, c.y, t.x, t.y, t.hx, t.hy, tc[q] as number, ts[q] as number)) hits++;
       }
+      // Terrain: each run of terrain grid cells on the line is cover, as a terrain box is.
+      if (cover) hits += cover(center.x, center.y, c.x, c.y);
       damage[i] = spec.damage * (1 - d / spec.radius) * powInt(COVER_FACTOR, hits);
     }
     if (d < spec.pushRadius && d > 1e-9) {

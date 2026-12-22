@@ -34,17 +34,18 @@ function atRest(physics: PhysicsWorld, robot: Robot): boolean {
 /**
  * Whether every part of the robot is wholly under the ground's surface. Nothing can get there through the ground, so
  * it has left over the ground's edge and fallen past it. Every tick for every robot, so a body above the line settles
- * it at once and only a robot with all its bodies under it has its parts walked.
+ * it at once and only a robot with all its bodies under it has its parts walked. `floor` is the line (terrain
+ * proposal: a terrain world's is under its grid, so a robot in a tunnel stays).
  */
-export function isUnderground(physics: PhysicsWorld, robot: Robot): boolean {
+export function isUnderground(physics: PhysicsWorld, robot: Robot, floor = UNDER_SURFACE): boolean {
   if (robot.parts.size === 0) return false;
-  for (const g of robot.groups) if (physics.state(g.bodyId).y >= UNDER_SURFACE) return false;
+  for (const g of robot.groups) if (physics.state(g.bodyId).y >= floor) return false;
   for (const part of robot.parts.values()) {
     const g = robot.groups[part.group];
     if (!g) continue;
     const s = physics.state(g.bodyId);
     const { c, n } = physics.turn(g.bodyId);
-    if (s.y + n * part.localX + c * part.localY >= UNDER_SURFACE) return false;
+    if (s.y + n * part.localX + c * part.localY >= floor) return false;
   }
   return true;
 }

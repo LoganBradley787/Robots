@@ -60,6 +60,8 @@ export interface TournamentOptions {
   only?: string;
   /** A world file's path, in place of the arena. */
   world?: string;
+  /** Terrain: a terrain recipe for every duel's world (`--terrain flat`). */
+  terrain?: string;
   /** The bounds in place of the default; false for none. */
   bounds?: Bounds | false;
   /** `--add` texts, passed as they are to every duel (speed checks too). */
@@ -77,6 +79,7 @@ export interface TournamentResult {
   jobs: number;
   only?: string;
   world?: string;
+  terrain?: string;
   bounds?: Bounds | false;
   add?: string[];
   engine?: Engine;
@@ -87,7 +90,7 @@ export interface TournamentResult {
 }
 
 /** What one duel reads besides its robots. `trace` asks for the state hash after every tick (`tickHashes`). */
-export type MatchOptions = Pick<TournamentOptions, 'seconds' | 'world' | 'bounds' | 'add' | 'engine'> & { trace?: boolean };
+export type MatchOptions = Pick<TournamentOptions, 'seconds' | 'world' | 'terrain' | 'bounds' | 'add' | 'engine'> & { trace?: boolean };
 
 export type MatchRunner = (m: MatchSpec, opts: MatchOptions) => Promise<MatchResult>;
 
@@ -134,6 +137,7 @@ const CLI_DIR = fileURLToPath(new URL('../../', import.meta.url));
 export const childDuel: MatchRunner = (m, opts) => {
   const args = ['--import', 'tsx', MAIN, 'duel', m.a.name, m.b.name, '--seed', String(m.seed), '--seconds', String(opts.seconds), '--json'];
   if (opts.world !== undefined) args.push('--world', opts.world);
+  if (opts.terrain !== undefined) args.push('--terrain', opts.terrain);
   if (opts.bounds !== undefined) args.push('--bounds', opts.bounds === false ? 'off' : `${opts.bounds.x},${opts.bounds.y}`);
   for (const add of opts.add ?? []) args.push('--add', add);
   if (m.a.y !== undefined) args.push('--ya', String(m.a.y));
@@ -215,6 +219,7 @@ export async function runTournament(titans: readonly Titan[], opts: TournamentOp
     jobs: opts.jobs,
     ...(opts.only !== undefined ? { only: opts.only } : {}),
     ...(opts.world !== undefined ? { world: opts.world } : {}),
+    ...(opts.terrain !== undefined ? { terrain: opts.terrain } : {}),
     ...(opts.bounds !== undefined ? { bounds: opts.bounds } : {}),
     ...(opts.add !== undefined && opts.add.length > 0 ? { add: [...opts.add] } : {}),
     ...(opts.engine !== undefined ? { engine: opts.engine } : {}),
@@ -355,7 +360,7 @@ export function formatResults(result: TournamentResult): string {
   const lines = [
     '# Tournament results',
     '',
-    `${names.length} titans, seeds ${result.seeds.join(', ')}, up to ${result.seconds} s a match, ${result.matches.length} matches${result.only !== undefined ? ` (only those with ${result.only})` : ''}, ${result.jobs} at once${result.world !== undefined ? `, on ${result.world}` : ''}${result.add !== undefined ? `, with robots added (${result.add.map((a) => `--add ${a}`).join(' ')})` : ''}${result.engine === 'v8' ? `, scripts on V8 (experimental; ${[...result.speed, ...result.matches].filter((m) => m.engine !== 'v8').length} duels fell back to QuickJS)` : ''}. Took ${result.wallSeconds.toFixed(0)} s.`,
+    `${names.length} titans, seeds ${result.seeds.join(', ')}, up to ${result.seconds} s a match, ${result.matches.length} matches${result.only !== undefined ? ` (only those with ${result.only})` : ''}, ${result.jobs} at once${result.world !== undefined ? `, on ${result.world}` : ''}${result.terrain !== undefined ? `, terrain ${result.terrain}` : ''}${result.add !== undefined ? `, with robots added (${result.add.map((a) => `--add ${a}`).join(' ')})` : ''}${result.engine === 'v8' ? `, scripts on V8 (experimental; ${[...result.speed, ...result.matches].filter((m) => m.engine !== 'v8').length} duels fell back to QuickJS)` : ''}. Took ${result.wallSeconds.toFixed(0)} s.`,
     '',
     '## Ranking',
     '',

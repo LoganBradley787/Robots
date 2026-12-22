@@ -8,6 +8,22 @@ import { teamName } from '../world/deploySettings';
 import { FAR_DISTANCES, robotsText } from '../world/removal';
 import { Button, Popover, Slider } from './kit';
 
+/** The terrain brush's sizes (radius, m) in the Brush menu. */
+const BRUSH_SIZES = [
+  { label: 'Small', r: 0.6 },
+  { label: 'Medium', r: 1.6 },
+  { label: 'Large', r: 3 },
+  { label: 'Huge', r: 6 },
+] as const;
+/** Reloads the page on another terrain (or none), keeping the rest of the address (`?duel=` and its spots). */
+function goTerrain(recipe: string | undefined): void {
+  const q = new URLSearchParams(window.location.search);
+  if (recipe === undefined) q.delete('terrain');
+  else q.set('terrain', recipe);
+  const s = q.toString();
+  window.location.assign(`${window.location.pathname}${s ? `?${s}` : ''}`);
+}
+
 export interface WorldActions {
   worldTogglePause(): void;
   worldStep(): void;
@@ -26,6 +42,12 @@ export interface WorldActions {
   toggleMoving(): void;
   /** Arms or disarms the Strip cursor: a click or a drag takes the parts under it off a robot, never its core. */
   toggleStripping(): void;
+  /** Terrain: arms the terrain brush with a material's char (' ' digs), or disarms it. */
+  toggleBrush(mat: string): void;
+  /** The terrain brush's radius from now on, m. */
+  setBrushRadius(r: number): void;
+  /** Terrain: saves the ground as it is now into worlds/ (asks for a name). */
+  saveTerrain(): void;
   /** M16: removes every robot past Remove far away's distance from the camera, and picks that distance (meters). */
   removeFar(): void;
   setFarDistance(meters: number): void;
@@ -85,6 +107,7 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
       <Button class="strip" on={v.stripping} disabled={none && !v.stripping} onClick={actions.toggleStripping} title="Click a part, or drag across a robot, to take parts off it, never its core: as if shot away, but quietly, and its repair may make them again. Logged in replays. Esc, a right click or this button again stops.">
         Strip
       </Button>
+      {v.brush !== undefined && <BrushTools v={v} actions={actions} />}
       <BarMenu label="View" title="Camera, background, grid, debug and sound">
         {() => (
           <>
@@ -153,6 +176,8 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
               title="Robot scripts run on the browser's JavaScript engine instead of QuickJS: several times faster, the same results. Scripts it cannot vouch for (ones that catch errors, use eval or risky regular expressions) still run on QuickJS. Switching reloads the page."
             />
             <Row label="Smoke and jammers do nothing" state={onOff(v.noSmokeOrJam)} on={v.noSmokeOrJam} onPick={actions.toggleNoSmokeOrJam} title="Smoke pods and jammers still go off and show, but blind and hide nothing, and smoke no longer weakens lasers. Flares still fool sensors." />
+            <div class="mi-sep" />
+            <TerrainBlock save={v.brush !== undefined ? actions.saveTerrain : undefined} />
             <div class="mi-sep" />
             <div class="wblock" title="Drops a crowd of scripted robots around the middle of the screen, to see how the sim copes. Turn on Debug for the numbers, and Unlimited energy so the drones do not run dry and fall.">
               <div class="wb-head">Stress test</div>
@@ -256,6 +281,54 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
         )}
       </BarMenu>
     </div>
+  );
+}
+
+/** Terrain: the world's ground, plain or diggable dirt (`?terrain=flat`). Picking one reloads the page, robots cleared. */
+function TerrainBlock({ save }: { save: (() => void) | undefined }) {
+  const t = new URLSearchParams(window.location.search).get('terrain');
+  return (
+    <div class="wblock" title="The ground: plain, or flat dirt you can dig, blast and tunnel through (2 km wide, 40 m deep, bedrock under it; cells never fall). Picking one reloads the page (robots are cleared).">
+      <div class="wb-head">Ground{t ? `: dirt (${t})` : ': plain'}</div>
+      <div class="wb-line">
+        <span class="seg" role="radiogroup" aria-label="ground">
+          <button type="button" class={t ? '' : 'on'} role="radio" aria-checked={!t} title="The plain ground: nothing digs it" onClick={() => goTerrain(undefined)}>
+            plain
+          </button>
+          <button type="button" class={t ? 'on' : ''} role="radio" aria-checked={!!t} title="Flat dirt you can dig" onClick={() => goTerrain('flat')}>
+            dirt
+          </button>
+        </span>
+        {save && (
+          <Button small onClick={save} title="Saves the ground as it is now (dug, blasted, filled) into worlds/ as a world file: open it again with ?world=name, or fight on it with pnpm sim duel a b --world worlds/name.json">
+            Save ground
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Terrain: Dig, Fill with dirt, and the brush's size. */
+function BrushTools({ v, actions }: { v: { brush?: string | null; brushRadius: number }; actions: WorldActions }) {
+  return (
+    <>
+      <Button class="dig" on={v.brush === ' '} onClick={() => actions.toggleBrush(' ')} title="Click or drag on the ground to dig it out (never bedrock). What is over it stays up. Logged in replays. Esc, a right click or this button again stops.">
+        Dig
+      </Button>
+      <Button class="fill" on={v.brush === '.'} onClick={() => actions.toggleBrush('.')} title="Click or drag to fill air with dirt, never over a robot. It stays where you put it, in the air too. Logged in replays.">
+        Fill
+      </Button>
+      <BarMenu label="Brush" title="How big the brush is">
+        {() => (
+          <>
+            {BRUSH_SIZES.map((b) => (
+              <Row key={b.label} label={b.label} state={`${b.r * 2} m across`} on={Math.abs(v.brushRadius - b.r) < 1e-6} onPick={() => actions.setBrushRadius(b.r)} />
+            ))}
+          </>
+        )}
+      </BarMenu>
+    </>
   );
 }
 

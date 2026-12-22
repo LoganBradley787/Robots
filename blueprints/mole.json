@@ -1,0 +1,88 @@
+{
+  "format": 1,
+  "name": "mole",
+  "kind": "piece",
+  "grid": [
+    "tu td C  Z  K  sm nu nd Dr> .",
+    "K> Z  Z  Z  Z  G  rc nu .   ."
+  ],
+  "legend": {
+    "tu": {
+      "part": "booster",
+      "rot": 0,
+      "tags": [
+        "tailUp"
+      ],
+      "auto": false
+    },
+    "td": {
+      "part": "booster",
+      "rot": 180,
+      "tags": [
+        "tailDown"
+      ],
+      "auto": false
+    },
+    "nu": {
+      "part": "booster",
+      "rot": 0,
+      "tags": [
+        "noseUp"
+      ],
+      "auto": false
+    },
+    "nd": {
+      "part": "booster",
+      "rot": 180,
+      "tags": [
+        "noseDown"
+      ],
+      "auto": false
+    },
+    "Dr>": {
+      "part": "drill",
+      "rot": 270,
+      "tags": [
+        "drill"
+      ],
+      "auto": false
+    },
+    "G": {
+      "part": "gyro",
+      "tags": [
+        "gyro"
+      ],
+      "auto": false
+    },
+    "K": {
+      "part": "charge",
+      "tags": [
+        "charge"
+      ]
+    },
+    "K>": {
+      "part": "booster",
+      "rot": 270,
+      "tags": [
+        "push"
+      ],
+      "auto": false
+    },
+    "sm": {
+      "part": "smoke",
+      "tags": [
+        "smoke"
+      ],
+      "auto": false
+    }
+  },
+  "scripts": [
+    {
+      "id": "dig",
+      "enabled": true,
+      "source": {
+        "file": "mole.dig.js"
+      }
+    }
+  ]
+}

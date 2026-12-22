@@ -38,6 +38,8 @@ import cannon from './defs/cannon.json';
 import lance from './defs/lance.json';
 import heavyrotator from './defs/heavyrotator.json';
 import dockport from './defs/dockport.json';
+import drill from './defs/drill.json';
+import dirtbomb from './defs/dirtbomb.json';
 
 export class PartRegistry {
   private readonly defs = new Map<string, PartDef>();
@@ -108,6 +110,8 @@ const SHIPPED: Array<[string, unknown]> = [
   ['smallreactor.json', smallreactor],
   ['ioncannon.json', ioncannon],
   ['dockport.json', dockport],
+  ['drill.json', drill],
+  ['dirtbomb.json', dirtbomb],
 ];
 
 let shipped: PartRegistry | null = null;

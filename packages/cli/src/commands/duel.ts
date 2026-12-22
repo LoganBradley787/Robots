@@ -60,7 +60,7 @@ export interface DuelOptions {
   sampleEverySeconds?: number;
   /** More robots (`--add`), placed for side a or b; they never decide the match. */
   add?: readonly DuelAdd[];
-  /** Tests: half the distance between the main cores in place of DUEL_X. */
+  /** Half the distance between the main cores in place of DUEL_X (`--x`: terrain fights up close). */
   x?: number;
   /** Called after every tick: a reason ends the duel there with an error (`DuelStopped`). The pool's heartbeat, and a V8 run gone unsure. */
   stop?: (world: World) => string | undefined;
@@ -213,6 +213,8 @@ export interface DuelReport {
   timing: { avgMs: number; p95Ms: number; worstMs: number; scriptMs: number; restMs: number; callsPerTick: number };
   /** Per script file, the most one call used (`timedHost`), busiest first. Absent from reports kept before it. */
   scriptPeaks?: ScriptPeak[];
+  /** On a terrain grid: its recipe (a label) and what the fight did to it. Absent on flat ground. */
+  terrain?: { recipe: string; cellsLost: number; cellsFilled: number; remeshes: number };
   finalHash: string;
 }
 
@@ -372,6 +374,13 @@ function spawnSpot(world: World, entry: Pick<DuelEntry, 'name' | 'y'>, raw: unkn
 /** The lowest core height at x the world takes the blueprint at, from its lowest part resting on the ground up 1 m. */
 function groundSpot(world: World, name: string, raw: unknown, x: number): { x: number; y: number } {
   const rest = restingY(world, raw);
+  // On a terrain grid the ground at x is wherever the land is: the lowest spot from a little under its surface up.
+  if (world.terra) {
+    const top = world.terra.grid.surfaceAt(x) ?? 0;
+    const r = world.lowestPlace(raw, x, { from: Math.round((rest + top - 2) * 100) / 100, to: rest + top + 60 });
+    if (r.ok) return { x, y: Math.round(r.y * 100) / 100 };
+    throw new SpawnRefused(`${name} cannot spawn on the terrain with its core at x ${x}: ${r.reason}`);
+  }
   let reason = '';
   // The placing check wants a little air under a part, so try a few heights from touching the ground up.
   for (let lift = 0; lift <= 1; lift += 0.05) {
@@ -540,6 +549,7 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
         callsPerTick: scripts.calls / run,
       },
       scriptPeaks: clock.peaks(),
+      ...(world.terra ? { terrain: { recipe: world.file.terrain?.recipe ?? 'hand drawn', ...world.terra.stats } } : {}),
       finalHash: world.hash(),
     };
   } finally {
@@ -649,6 +659,7 @@ export function formatDuel(r: DuelReport): string {
   lines.push(`length: ${f(r.length)} s (${r.ticks} ticks)${r.length < r.seconds ? `, stopped ${GRACE_SECONDS} s after the first loss` : ''}`);
   const t = r.timing;
   lines.push(`time per tick on this machine: ${f(t.avgMs)} ms average, ${f(t.p95Ms)} ms 95th percentile, ${f(t.worstMs)} ms worst (scripts ${f(t.scriptMs)}, the rest ${f(t.restMs)}, ${t.callsPerTick.toFixed(1)} script calls per tick)`);
+  if (r.terrain) lines.push(`terrain: ${r.terrain.recipe}, ${r.terrain.cellsLost} cells blown or dug away, ${r.terrain.cellsFilled} filled, ${r.terrain.remeshes} chunk remeshes`);
   lines.push(`hash: ${r.finalHash}`);
   return lines.join('\n');
 }

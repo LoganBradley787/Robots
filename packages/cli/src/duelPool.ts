@@ -2,10 +2,10 @@ import { availableParallelism } from 'node:os';
 import { basename } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import variant from '@jitl/quickjs-wasmfile-release-sync';
-import { createQuickJsHost, parseWorldFile, type ScriptHost } from '@robots/sim-core';
+import { createQuickJsHost, parseWorldFile, withTerrain, type ScriptHost } from '@robots/sim-core';
 import { createV8Host } from './v8Host';
 import { loadBlueprintFile, readJson, resolveUserPath } from './blueprintFiles';
-import { duel, parseAdd, type DuelEntry } from './commands/duel';
+import { DEFAULT_BOUNDS, defaultDuelWorld, duel, parseAdd, type DuelEntry } from './commands/duel';
 import type { MatchOptions, MatchResult, MatchRunner, MatchSpec } from './commands/tournament';
 
 /** What a duel reads besides its two robots: the same as `childDuel` passes on the command line (and `trace`). */
@@ -41,7 +41,7 @@ export async function duelHere(m: MatchSpec, opts: MatchOptions, host?: ScriptHo
       const report = await duel(entry(m.a), entry(m.b), {
         seed: m.seed,
         seconds: opts.seconds,
-        ...(opts.world !== undefined ? { file: parseWorldFile(readJson(resolveUserPath(opts.world))) } : {}),
+        ...(opts.world !== undefined || opts.terrain !== undefined ? { file: matchWorld(opts) } : {}),
         ...(opts.bounds !== undefined ? { bounds: opts.bounds } : {}),
         ...(add.length > 0 ? { add } : {}),
         stop,
@@ -120,7 +120,7 @@ export class DuelPool {
   readonly run: MatchRunner = (m, opts) =>
     new Promise((done) => {
       if (this.closed) throw new Error('the duel pool is closed');
-      this.queue.push({ job: { id: this.nextId++, m, opts: { seconds: opts.seconds, ...(opts.world !== undefined ? { world: opts.world } : {}), ...(opts.bounds !== undefined ? { bounds: opts.bounds } : {}), ...(opts.add !== undefined ? { add: [...opts.add] } : {}), ...(opts.engine !== undefined ? { engine: opts.engine } : {}), ...(opts.trace === true ? { trace: true } : {}) } }, done });
+      this.queue.push({ job: { id: this.nextId++, m, opts: { seconds: opts.seconds, ...(opts.world !== undefined ? { world: opts.world } : {}), ...(opts.terrain !== undefined ? { terrain: opts.terrain } : {}), ...(opts.bounds !== undefined ? { bounds: opts.bounds } : {}), ...(opts.add !== undefined ? { add: [...opts.add] } : {}), ...(opts.engine !== undefined ? { engine: opts.engine } : {}), ...(opts.trace === true ? { trace: true } : {}) } }, done });
       this.pump();
     });
 
@@ -222,4 +222,10 @@ export async function runDuels(jobs: readonly { m: MatchSpec; opts: MatchOptions
   } finally {
     await pool.close();
   }
+}
+
+/** The world a match is on: its world file or the duel's arena, with its terrain recipe when one is given (`--terrain`). */
+function matchWorld(opts: MatchOptions) {
+  const file = parseWorldFile(opts.world !== undefined ? readJson(resolveUserPath(opts.world)) : defaultDuelWorld(opts.bounds ?? DEFAULT_BOUNDS));
+  return opts.terrain !== undefined ? withTerrain(file, opts.terrain) : file;
 }

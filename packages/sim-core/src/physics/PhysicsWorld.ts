@@ -289,6 +289,11 @@ export class PhysicsWorld {
    * on a dynamic body (it moves). Shared: nothing may write to it.
    */
   private terrainKept: TerrainBox[] | undefined;
+  /**
+   * Terrain: colliders of a terrain grid's chunks (`addTerrainBox`). Left out of `terrainBoxes`:
+   * the grid answers sight and blast cover itself (`terrain/ray.ts`), so thousands of them cost nothing there.
+   */
+  private readonly gridColliders = new Set<number>();
   /** Colliders that are several cells (`addCellBox`): which part each cell is. A collider is here or in `owners`. */
   private readonly boxes = new Map<number, CellBox>();
   /**
@@ -420,7 +425,7 @@ export class PhysicsWorld {
     this.helpers.delete(id);
     const body = this.body(id);
     // A collider with no owner going takes the terrain with it.
-    for (const handle of this.collidersAt.get(id) ?? []) if (!this.owners.has(handle) && !this.boxes.has(handle)) this.terrainKept = undefined;
+    for (const handle of this.collidersAt.get(id) ?? []) if (!this.owners.has(handle) && !this.boxes.has(handle) && !this.gridColliders.has(handle)) this.terrainKept = undefined;
     for (const handle of this.owned.get(id)?.handles ?? []) {
       const owner = this.owners.get(handle);
       if (owner !== undefined) {
@@ -439,6 +444,7 @@ export class PhysicsWorld {
     for (const handle of this.collidersAt.get(id) ?? []) {
       this.colliderBody.delete(handle);
       this.movingTerrain.delete(handle);
+      this.gridColliders.delete(handle);
     }
     this.collidersAt.delete(id);
     this.limbs.delete(id);
@@ -671,7 +677,7 @@ export class PhysicsWorld {
     if (this.terrainKept) return this.terrainKept;
     const out: TerrainBox[] = [];
     this.world.forEachCollider((c) => {
-      if (this.owners.has(c.handle) || this.boxes.has(c.handle) || !(c.shape instanceof RAPIER.Cuboid)) return;
+      if (this.owners.has(c.handle) || this.boxes.has(c.handle) || this.gridColliders.has(c.handle) || !(c.shape instanceof RAPIER.Cuboid)) return;
       const t = c.translation();
       const h = c.shape.halfExtents;
       out.push({ x: t.x, y: t.y, hx: h.x, hy: h.y, angle: c.rotation() });
@@ -1561,6 +1567,19 @@ export class PhysicsWorld {
     this.noteCollider(id, handle);
     this.terrainKept = undefined;
     return id;
+  }
+
+  /**
+   * Terrain: a box of terrain cells on a fixed chunk body of a terrain grid, centered at (`cx`, `cy`) in the body's frame, with no owner. `mass` 0 on a fixed body. Not in `terrainBoxes`.
+   */
+  addTerrainBox(bodyId: BodyId, cx: number, cy: number, hx: number, hy: number, friction: number, mass: number): void {
+    let desc = RAPIER.ColliderDesc.cuboid(hx, hy).setTranslation(cx, cy).setFriction(friction);
+    if (mass > 0) desc = desc.setMass(mass);
+    const collider = this.makeCollider(desc, this.body(bodyId), `b${hx},${hy}`);
+    this.readings.delete(bodyId);
+    this.fresh.push({ handle: collider.handle, r: hx + hy, x: NaN, y: NaN });
+    this.noteCollider(bodyId, collider.handle);
+    this.gridColliders.add(collider.handle);
   }
 
   createDynamicBox(cx: number, cy: number, w: number, h: number, mass: number, angle = 0): BodyId {

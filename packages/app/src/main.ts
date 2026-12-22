@@ -1,6 +1,6 @@
 import { render, h } from 'preact';
 import { Sprite, UPDATE_PRIORITY } from 'pixi.js';
-import { addTagToParts, allScripts, createQuickJsHost, expandBlueprint, inArena, MATCH_ARENA, nearestNames, orientRaw, partWorldPose, placePart, setPartsAuto, setPartsArmed, setPartsMakes, setPartsSize, blankBlueprint, defaultRegistry, parseReplay, parseWorldFile, removeTagFromParts, ReplayPlayer, staticStats, toFileJson, type Binding, type Blueprint, type ReplayFile, type ScriptSpec } from '@robots/sim-core';
+import { addTagToParts, allScripts, createQuickJsHost, expandBlueprint, inArena, MATCH_ARENA, nearestNames, orientRaw, partWorldPose, placePart, setPartsAuto, setPartsArmed, setPartsMakes, setPartsSize, blankBlueprint, defaultRegistry, parseReplay, parseWorldFile, withTerrain, bakeTerrain, removeTagFromParts, ReplayPlayer, staticStats, toFileJson, type Binding, type Blueprint, type ReplayFile, type ScriptSpec, type WorldFile } from '@robots/sim-core';
 import './ui/styles.css';
 import quickjsBrowser from '@jitl/quickjs-singlefile-browser-release-sync';
 import { addScript, cleanScriptId, renameScript, updateScript } from './builder/scripts';
@@ -39,7 +39,7 @@ import { DocumentController } from './builder/document';
 import { ask, notify } from './ui/dialogs';
 import { showLoading, type LoadingCard } from './ui/loadingCard';
 import type { AppActions } from './ui/App';
-import { deleteBlueprintFile, listBlueprints, loadBlueprintFile, loadReplayFile, loadScriptFile, loadShelfFiles, replayFileName, saveBlueprintFile, saveReplayFile, saveScriptFile, setBlueprintKind } from './storage/blueprintApi';
+import { deleteBlueprintFile, listBlueprints, loadBlueprintFile, loadReplayFile, loadScriptFile, loadShelfFiles, loadWorldFile, replayFileName, saveBlueprintFile, saveReplayFile, saveScriptFile, saveWorldFile, setBlueprintKind } from './storage/blueprintApi';
 
 /** The duel's loading card (`?duel=`), kept here so a failed boot can say so on it. */
 let loading: LoadingCard | undefined;
@@ -63,6 +63,33 @@ async function boot(): Promise<void> {
   // world file, seed and arena). Once over, the world runs on live. A replay that cannot be read is said on the card.
   const replayName = (query.get('replay') ?? '').trim().replace(/\.json$/, '');
   let replay: { file: ReplayFile; commit?: string } | undefined;
+  // `?terrain=flat`: the world (sandbox or duel) gets a generated terrain grid, as
+  // `pnpm sim duel --terrain flat` does. A recipe that cannot be read says so on the page and plays flat.
+  const terrainRecipe = (query.get('terrain') ?? '').trim();
+  const terrainWorld = (file: WorldFile): WorldFile => {
+    if (terrainRecipe === '') return file;
+    try {
+      return withTerrain(file, terrainRecipe);
+    } catch (e) {
+      console.error(e);
+      window.alert(`?terrain=${terrainRecipe}: ${e instanceof Error ? e.message : String(e)}. Playing on flat ground.`);
+      return file;
+    }
+  };
+  // `?world=name`: a world file saved in worlds/ (Save terrain) in place of the flat ground or the
+  // duel's arena. `?terrain=` on top of it replaces its terrain.
+  const worldName = (query.get('world') ?? '').trim().replace(/\.json$/, '');
+  let savedWorld: WorldFile | undefined;
+  if (worldName !== '') {
+    try {
+      const raw = await loadWorldFile(`${worldName}.json`);
+      if (raw === undefined) window.alert(`?world=${worldName}: there is no worlds/${worldName}.json. Playing on the usual ground.`);
+      else savedWorld = parseWorldFile(raw);
+    } catch (e) {
+      console.error(e);
+      window.alert(`?world=${worldName}: ${e instanceof Error ? e.message : String(e)}. Playing on the usual ground.`);
+    }
+  }
   if (query.has('replay')) {
     loading = showLoading(`Loading replay ${replayName}`);
     await loading.step('Reading the replay');
@@ -102,7 +129,7 @@ async function boot(): Promise<void> {
   // A duel's scripts read the same edge as `pnpm sim duel` gives them (the global `arena`); a plain sandbox has none.
   const worldScreen = replay
     ? await WorldScreen.create(renderer, textures, replay.file.world, hud, scriptHost, scriptClock, replay.file.arena ?? null, replay.file.seed)
-    : await WorldScreen.create(renderer, textures, parseWorldFile(duel.length === 2 ? arenaJson : flatJson), hud, scriptHost, scriptClock, duel.length === 2 ? MATCH_ARENA : null);
+    : await WorldScreen.create(renderer, textures, terrainWorld(savedWorld ?? parseWorldFile(duel.length === 2 ? arenaJson : flatJson)), hud, scriptHost, scriptClock, duel.length === 2 ? MATCH_ARENA : null);
 
   const registry = defaultRegistry();
   // The hotbar and the recent row live in the browser (M16). A browser with storage switched off just forgets them.
@@ -430,6 +457,28 @@ async function boot(): Promise<void> {
     toggleRemoving: () => worldScreen.toggleRemoving(),
     toggleMoving: () => worldScreen.toggleMoving(),
     toggleStripping: () => worldScreen.toggleStripping(),
+    toggleBrush: (mat) => worldScreen.toggleBrush(mat),
+    setBrushRadius: (r) => worldScreen.setBrushRadius(r),
+    saveTerrain: () => {
+      const w = worldScreen.world;
+      if (!w.terra) return;
+      const name = window.prompt('Save the ground as it is now into worlds/ as (letters, digits and dashes):', `terrain-${(w.file.terrain?.recipe ?? 'drawn').replace(/[^a-z0-9]+/g, '-')}`)?.trim();
+      if (!name) return;
+      if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) {
+        notify(store, `"${name}" is not a world name: use lowercase letters, digits and dashes.`);
+        return;
+      }
+      if (name === 'flat' || name === 'arena') {
+        notify(store, `worlds/${name}.json is one of the built-in worlds: pick another name.`);
+        return;
+      }
+      const go = async (): Promise<void> => {
+        if ((await loadWorldFile(`${name}.json`)) !== undefined && !window.confirm(`worlds/${name}.json exists. Replace it?`)) return;
+        await saveWorldFile(`${name}.json`, { ...bakeTerrain(w.file, w.terra?.grid), name });
+        notify(store, `Saved worlds/${name}.json: open it with ?world=${name}, or fight on it with pnpm sim duel a b --world worlds/${name}.json`);
+      };
+      go().catch((e: unknown) => notify(store, `Could not save worlds/${name}.json: ${e instanceof Error ? e.message : String(e)}`));
+    },
     removeFar: () => {
       const n = worldScreen.removeFar();
       notify(store, n === 0 ? 'Nothing is that far from the camera.' : `Removed ${robotsText(n)} far from the camera.`);
@@ -937,6 +986,10 @@ async function boot(): Promise<void> {
     }
     if (modes.mode === 'world' && e.code === 'Escape' && worldScreen.isRemoving) {
       worldScreen.stopRemoving();
+      return;
+    }
+    if (modes.mode === 'world' && e.code === 'Escape' && worldScreen.brushMaterial !== undefined) {
+      worldScreen.stopBrush();
       return;
     }
     if (modes.mode === 'world' && e.code === 'Escape' && worldScreen.isStripping) {

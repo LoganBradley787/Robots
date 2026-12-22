@@ -69,6 +69,18 @@ export async function saveReplayFile(file: string, json: unknown): Promise<void>
   await check(await fetch(`/api/replays/${file}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) }));
 }
 
+/** Terrain: a world file from `worlds/` (`?world=`), or undefined when there is none. */
+export async function loadWorldFile(file: string): Promise<unknown> {
+  const r = await fetch(`/api/worlds/${file}`);
+  if (r.status === 404) return undefined;
+  return (await check(r)).json();
+}
+
+/** Terrain: writes a world file into `worlds/` (Save terrain). */
+export async function saveWorldFile(file: string, json: unknown): Promise<void> {
+  await check(await fetch(`/api/worlds/${file}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) }));
+}
+
 /** `2026-09-23-1512-car.json`: sortable by time, named after the robot you were controlling. */
 export function replayFileName(now: Date, robot: string | undefined): string {
   const p = (n: number): string => String(n).padStart(2, '0');

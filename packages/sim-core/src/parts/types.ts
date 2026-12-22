@@ -106,6 +106,11 @@ export interface ExplodeSpec {
   pushRadius: number;
   push: number;
   lift: number;
+  /**
+   * Terrain: the blast fills air with this material out to `radius` m instead of carving (a dirt bomb), never over a
+   * robot. The cells stay where they are put, as all terrain does.
+   */
+  fill?: { material: string; radius: number };
 }
 
 /**
@@ -444,6 +449,13 @@ export interface PartDef {
   laser?: LaserSpec;
   /** M15: the part is a charged gun. It needs `acts`, the `cannon` behavior, a `fire` input, the gun's sight outputs, and `charged`. */
   cannon?: CannonSpec;
+  /**
+   * Terrain: the part is a drill. It needs `acts`, the `drill` behavior and an `on` input. While on it grinds the
+   * terrain cells within `reach` m of its tip's face (`width` m across) at `terrainDps` (times each material's `drill`),
+   * and the nearest part of another robot in front of its tip through in `partSeconds` at full power, whatever the
+   * part (armor included): it takes the part's full health over that time.
+   */
+  drill?: { terrainDps: number; partSeconds: number; reach: number; width: number };
   /** Batch: the part is a solar panel. It needs `acts`. */
   solar?: SolarSpec;
   /** The part is a reactor. It needs a `push` input and `heat` and `load` outputs. */

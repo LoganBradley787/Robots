@@ -28,6 +28,16 @@ export interface WorldChange {
    * and is lost to its robot, so its repair may make it again. A scene that starts a robot damaged.
    */
   strip?: RobotStrip[];
+  /** Terrain: cells painted by hand (the sandbox's Dig and Fill brushes), in the order done (`World.editTerrain`). */
+  terrain?: TerrainEdit[];
+}
+
+/** One stroke of the terrain brush: cells within `r` of (x, y) made `mat`, a material's char, or ' ' to dig. */
+export interface TerrainEdit {
+  x: number;
+  y: number;
+  r: number;
+  mat: string;
 }
 
 /** Parts taken off one robot by hand (`WorldChange.strip`), by part id. */
@@ -45,7 +55,7 @@ export interface RobotMove {
 }
 
 function cloneChange(w: WorldChange): WorldChange {
-  return { ...w, ...(w.remove ? { remove: [...w.remove] } : {}), ...(w.skip ? { skip: [...w.skip] } : {}), ...(w.move ? { move: w.move.map((m) => ({ ...m })) } : {}), ...(w.strip ? { strip: w.strip.map((s) => ({ robot: s.robot, parts: [...s.parts] })) } : {}) };
+  return { ...w, ...(w.remove ? { remove: [...w.remove] } : {}), ...(w.skip ? { skip: [...w.skip] } : {}), ...(w.move ? { move: w.move.map((m) => ({ ...m })) } : {}), ...(w.strip ? { strip: w.strip.map((s) => ({ robot: s.robot, parts: [...s.parts] })) } : {}), ...(w.terrain ? { terrain: w.terrain.map((t) => ({ ...t })) } : {}) };
 }
 
 export interface LoggedTick {

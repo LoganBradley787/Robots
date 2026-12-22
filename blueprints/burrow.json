@@ -1,0 +1,72 @@
+{
+  "format": 1,
+  "name": "burrow",
+  "kind": "piece",
+  "grid": [
+    "= d  c  A  A  O  A  A  a  b  =",
+    ". .  .  A  Z  C  Z  A  .  .  .",
+    ". .  .  F  Z  G  rc F  .  .  .",
+    ". .  .  F  F  F  F  F  .  .  .",
+    ". .  .  .  dr .  dr .  dr .  .",
+    ". .  .  .  .  .  .  .  .  .  ."
+  ],
+  "legend": {
+    "a": {
+      "part": "rotator",
+      "rot": 270,
+      "tags": [
+        "laser-turret1",
+        "laser-turret1.rot"
+      ],
+      "auto": false
+    },
+    "b": {
+      "part": "laser",
+      "rot": 270,
+      "tags": [
+        "laser-turret1",
+        "laser-turret1.laser"
+      ]
+    },
+    "c": {
+      "part": "rotator",
+      "rot": 90,
+      "tags": [
+        "laser-turret2",
+        "laser-turret2.rot"
+      ],
+      "auto": false
+    },
+    "d": {
+      "part": "laser",
+      "rot": 90,
+      "tags": [
+        "laser-turret2",
+        "laser-turret2.laser"
+      ]
+    },
+    "dr": {
+      "part": "drill",
+      "rot": 180,
+      "tags": [
+        "drill"
+      ],
+      "auto": false
+    }
+  },
+  "primaryCore": "core@5,4",
+  "scripts": [
+    {
+      "id": "turrets",
+      "source": {
+        "file": "burrow.turrets.js"
+      }
+    },
+    {
+      "id": "dig",
+      "source": {
+        "file": "burrow.dig.js"
+      }
+    }
+  ]
+}
