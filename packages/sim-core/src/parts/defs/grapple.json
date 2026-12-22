@@ -21,6 +21,6 @@
   "busy": ["fire", "reel", "hooked"],
   "powerDraw": 0,
   "acts": "N",
-  "grapple": { "speed": 45, "reelSpeed": 5, "minLength": 1, "maxLength": 60, "strength": 30000, "rope": 30, "snap": 1 },
+  "grapple": { "speed": 70, "reelSpeed": 5, "minLength": 1, "maxLength": 60, "strength": 30000, "rope": 30, "snap": 1 },
   "sprite": { "frame": "part.grapple" }
 }

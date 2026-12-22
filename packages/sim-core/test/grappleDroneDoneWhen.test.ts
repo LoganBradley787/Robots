@@ -115,7 +115,8 @@ describe('grapple drone (Batch), done when', () => {
     for (let t = 0; t < 180; t++) w.step();
     expect(w.partOutput(me.id, DOWN, 'hooked')).toBe(0);
     w.step(press(me.id, 'f'));
-    for (let t = 0; t < 5; t++) w.step();
+    // The sticky end takes a few ticks to fly the 13 m down.
+    for (let t = 0; t < 30; t++) w.step();
     expect(w.partOutput(me.id, DOWN, 'hooked')).toBe(1);
     expect(w.events.filter((e) => e.kind === 'hooked')).toMatchObject([{ robot: me.id, part: DOWN, to: target.id }]);
     const before = w.partOutput(me.id, DOWN, 'length') ?? 0;
@@ -142,7 +143,7 @@ describe('grapple drone (Batch), done when', () => {
     for (let t = 0; t < 120; t++) w.step();
     // The left grapple sits 4 m under the core's row; nothing of the drone's is there, so nothing lines up.
     w.step(press(me.id, 'f'));
-    for (let t = 0; t < 5; t++) w.step();
+    for (let t = 0; t < 40; t++) w.step();
     expect(w.events.filter((e) => e.kind === 'hooked')).toEqual([]);
     w.dispose();
     const w2 = await World.create({ seed: 1, scripts: host }, flat);
@@ -151,7 +152,8 @@ describe('grapple drone (Batch), done when', () => {
     const target2 = w2.spawnBlueprint(blueprint('drone'), { x: -40, y: 27 }, { team: 1 });
     for (let t = 0; t < 120; t++) w2.step();
     w2.step(press(me2.id, 'f'));
-    for (let t = 0; t < 5; t++) w2.step();
+    // 26 m at 70 m/s, falling about 0.7 m on the way.
+    for (let t = 0; t < 40; t++) w2.step();
     const hooks = w2.events.filter((e) => e.kind === 'hooked');
     expect(hooks).toMatchObject([{ robot: me2.id, to: target2.id }]);
     w2.dispose();
