@@ -666,6 +666,39 @@ function drawLaser(): Canvas {
 }
 
 /**
+ * Drill (terrain): two cells wide, two tall. A mount foot and a geared housing on the bottom row (its S faces), and a
+ * steel cone bit with a spiral flute on the top row, its tip at the very top (it grinds what is past its N side).
+ */
+function drawDrill(): Canvas {
+  const W = 2 * CELL;
+  const H = 2 * CELL;
+  const cv = new Canvas(W, H);
+  const edge = hex('#111316');
+  const steel = hex('#9aa1aa');
+  // Mount foot across both cells and an orange housing with a gear ring.
+  plate(cv, 8, H - 12, W - 8, H - 1, hex('#6f747d'), OUTLINE, 2);
+  plate(cv, 10, H - 54, W - 10, H - 10, hex('#c46a1c'), hex('#5a2e0a'), 3);
+  for (const [x, y] of [[18, H - 46], [W - 18, H - 46], [18, H - 18], [W - 18, H - 18]] as const) rivet(cv, x, y, 2.6);
+  hazard(cv, rect(28, H - 24, W - 28, H - 15), 10);
+  // Collar where the bit turns.
+  plate(cv, 22, H - 66, W - 22, H - 52, hex('#4f5660'), edge, 2, 1);
+  // The bit: a cone from the collar to the tip, with dark spiral flutes and a light edge.
+  const cone = poly([[26, H - 64], [W - 26, H - 64], [W / 2 + 2, 2], [W / 2 - 2, 2]]);
+  cv.fill(cone, edge);
+  const inner = poly([[29, H - 66], [W - 29, H - 66], [W / 2 + 1, 6], [W / 2 - 1, 6]]);
+  cv.fill(inner, steel);
+  for (let k = 0; k < 6; k++) {
+    const y0 = H - 66 - k * 10;
+    cv.fill(inter(inner, seg(20, y0, W - 20, y0 - 14, 3.5)), hex('#3a3f47'));
+  }
+  cv.fill(inter(inner, rect(0, 0, W / 2 - 4, H)), WHITE, 0.18);
+  // A hot tip.
+  cv.fill(circle(W / 2, 5, 3), hex('#ffd27a'));
+  glow(cv, W / 2, 5, 12, hex('#ff9a3c'), 0.45);
+  return cv;
+}
+
+/**
  * Cannon (M15): two cells wide, four tall. A wide armored breech with a light blue charge core, a fat barrel banded
  * with coils that glow light blue between them, and a broad open mouth at the top (it fires up at rotation 0).
  */
@@ -1320,6 +1353,9 @@ function main(): void {
     { name: 'part.dockport', canvas: drawDockPort() },
     { name: 'part.warhead', canvas: drawWarhead() },
     { name: 'part.warhead.armed', canvas: drawWarhead(undefined, undefined, undefined, true) },
+    // Dirt bomb (terrain): the warhead in earth brown with a sandy band; it fills air with dirt where it bursts.
+    { name: 'part.dirtbomb', canvas: drawWarhead(hex('#7a5530'), hex('#3f2a14'), hex('#b8915a')) },
+    { name: 'part.dirtbomb.armed', canvas: drawWarhead(hex('#7a5530'), hex('#3f2a14'), hex('#b8915a'), true) },
     { name: 'part.gyro', canvas: drawGyro() },
     { name: 'part.rotator', canvas: drawRotator() },
     { name: 'part.heavyrotator', canvas: drawRotator(hex('#7d5a3a'), true) },
@@ -1343,6 +1379,7 @@ function main(): void {
     { name: 'part.laser', canvas: drawLaser() },
     { name: 'part.cannon', canvas: drawCannon() },
     { name: 'part.lance', canvas: drawLance() },
+    { name: 'part.drill', canvas: drawDrill() },
     { name: 'part.armorplate', canvas: drawArmorPlate() },
     { name: 'part.solar', canvas: drawSolar() },
     { name: 'part.reactor', canvas: drawReactor() },
