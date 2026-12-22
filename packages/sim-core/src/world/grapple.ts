@@ -120,6 +120,13 @@ interface End {
 
 /** The drawn rope as the app gets it. */
 export interface RopeView {
+  /** The grapple's robot and part. */
+  robot: number;
+  part: string;
+  /** Meters of rope out. */
+  length: number;
+  /** Pull in the last step, N. */
+  pull: number;
   /** Points from the grapple to the end, x and y in turn. */
   pts: number[];
   mode: LineMode;
@@ -644,7 +651,7 @@ export class Grapples {
       const spec = line.grapple.def.grapple;
       const pts: number[] = [];
       for (let i = 0; i < ROPE_POINTS; i++) pts.push(line.px[i] as number, line.py[i] as number);
-      out.push({ pts, mode: line.mode, strain: spec ? Math.min(1, line.pull / spec.strength) : 0, health: spec ? Math.max(0, line.health / spec.rope) : 1 });
+      out.push({ robot: line.robot, part: line.grapple.id, length: line.length, pull: line.pull, pts, mode: line.mode, strain: spec ? Math.min(1, line.pull / spec.strength) : 0, health: spec ? Math.max(0, line.health / spec.rope) : 1 });
     }
     return out;
   }
