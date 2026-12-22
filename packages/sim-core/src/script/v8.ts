@@ -465,6 +465,8 @@ export interface V8Env {
 
 /** QuickJS counts its budget in interrupt-handler calls, one every 10,000 poll points (`script-sandbox.md`). */
 const POLLS_PER_UNIT = 10_000;
+/** The share of its budget (in the guard's counts) past which a call may have been stopped on QuickJS. */
+const NEAR_SHARE = 1 / 8;
 /** Global code gets a few ticks' worth of budget (quickjs.ts, `COMPILE_BUDGET_TICKS`). */
 const COMPILE_BUDGET_TICKS = 4;
 
@@ -674,6 +676,9 @@ class V8Instance implements ScriptInstance {
         if (guard.tripped()) return { ok: false, error: budgetError(this.doubt) };
         const used = guard.used();
         if (used > this.peak) this.peak = used;
+        // QuickJS polls more often than the guard counts (taken branches too: about 3 to 1 on the titans' repair
+        // scripts), so a call this busy might have been stopped there. Nothing changes here; the run says so.
+        if (used > this.budget * NEAR_SHARE) this.doubt('a script came near its budget (QuickJS might have stopped it)');
       }
       this.sentExtras = frame.extras;
       const bin = this.bin;
