@@ -8,10 +8,11 @@
 //   warheads and set them off next to it. With no enemy seen they keep the wall.
 // - Keys: 1 ring, 2 wall, 3 attack, 4 hold where they are, 0 back to the timeline. X switches the nest's radio off
 //   and on (a binding, not this script): with it off the wasps lose their orders.
+// - Reads each wasp's parts over radio (scan of a linked remote teammate) when its part count changes, so a wasp
+//   that lost a propeller gets more throttle on the one it has left, and one with no warhead does not attack.
 // Formations live here, in the script: the engine only carries the orders.
 
 const lift = param('lift', 120, { min: 10, max: 1000 }); // N, one wasp propeller's full push
-const props = param('props', 2, { min: 1, max: 8 }); // propellers on a wasp
 const lean = param('lean', 0.6, { min: 0, max: 1.2 }); // radians, the most a wasp leans
 const ring = param('ring', 30, { min: 5, max: 200 }); // m, the ring's radius (more when many wasps need room)
 const height = param('height', 40, { min: 5, max: 200 }); // m over the nest of the ring's middle
@@ -25,17 +26,38 @@ function setup() {
   state.hold = {};
   state.attackFrom = -1;
   state.said = '';
+  state.kit = {};
+}
+
+/** What wasp w has, from scan() when its part count changed (at most 4 scans a tick): propellers and a warhead. */
+function kit(w, budget) {
+  const k = state.kit[w.id];
+  if (k !== undefined && k.parts === w.parts) return k;
+  // Out of scans this tick: what it had, or a whole wasp until it is looked at.
+  if (budget.left === 0) return k !== undefined ? k : { parts: -1, props: 2, warhead: true };
+  budget.left--;
+  const list = scan(w.id);
+  if (list === null) return k !== undefined ? k : { parts: -1, props: 2, warhead: true };
+  let props = 0;
+  let warhead = false;
+  for (const p of list) {
+    if (p.type === 'propeller') props++;
+    if (p.type === 'warhead') warhead = true;
+  }
+  const fresh = { parts: w.parts, props, warhead };
+  state.kit[w.id] = fresh;
+  return fresh;
 }
 
 /** Flies wasp w toward (gx, gy): a lean that gives the push it needs sideways, and the throttle that holds it up. */
-function fly(w, gx, gy, hard) {
+function fly(w, gx, gy, hard, props) {
   const k = hard ? 2 : 1;
   const ax = clamp(1.2 * k * (gx - w.pos.x) - 1.8 * w.vel.x, -8 * k, 8 * k);
   const ay = clamp(1.5 * k * (gy - w.pos.y) - 2 * w.vel.y, -6, 6 * k);
   const fy = ay + 9.81;
   const want = clamp(Math.atan2(-ax, Math.max(fy, 1)), -lean, lean);
   const thrust = (w.mass * fy) / Math.max(Math.cos(w.angle), 0.5);
-  drive(w.id, 'propeller', 'throttle', clamp(thrust / (props * lift), 0, 1));
+  drive(w.id, 'propeller', 'throttle', clamp(thrust / (Math.max(props, 1) * lift), 0, 1));
   drive(w.id, 'gyro', 'spin', clamp(-(6 * (want - w.angle) - 2 * w.angVel), -1, 1));
 }
 
@@ -94,23 +116,28 @@ function tick() {
     state.mode = mode;
     state.count = n;
   }
+  const budget = { left: 4 };
   for (let j = 0; j < n; j++) {
     const w = wasps[j];
+    const has = kit(w, budget);
     const i = state.slot[w.id] ?? j;
     if (state.hold[w.id] === undefined || mode !== 4) state.hold[w.id] = { x: w.pos.x, y: w.pos.y };
     if (mode === 1 || mode === 2) {
       const p = place(mode, i, n, home, r);
-      fly(w, p.x, p.y, false);
+      fly(w, p.x, p.y, false, has.props);
+    } else if (mode === 3 && !has.warhead) {
+      // Nothing to attack with: it waits over the nest.
+      fly(w, home.x + 3 * (i - n / 2), home.y, false, has.props);
     } else if (mode === 3) {
       // From a half ring over the target, each closing in at 6 m/s, 1.5 s after the one before it.
       const p = place(mode, i, n, home, r, enemy.pos);
-      fly(w, p.x, p.y, p.close < 12);
+      fly(w, p.x, p.y, p.close < 12, has.props);
       const d = Math.hypot(w.pos.x - enemy.pos.x, w.pos.y - enemy.pos.y);
       if (d < 25) drive(w.id, 'warhead', 'arm', 1);
       if (d < 3) drive(w.id, 'warhead', 'detonate', 1);
     } else {
       const h = state.hold[w.id];
-      fly(w, h.x, h.y, false);
+      fly(w, h.x, h.y, false, has.props);
     }
   }
 }

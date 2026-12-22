@@ -3165,6 +3165,12 @@ export class World {
     return out;
   }
 
+  /** Remote (2026-12-21): whether robot `id` is a remote teammate of `viewer` that it has a radio link to this tick. */
+  private linkedRemote(viewer: Robot, id: number): boolean {
+    const r = this.byId.get(id);
+    return r !== undefined && r !== viewer && r.team === viewer.team && isRemote(r) && this.linked(viewer, r);
+  }
+
   /**
    * Remote (2026-12-21): `remotes()`, the teammates' remote robots this robot has a radio link to, in robot order, as
    * one JSON text of numbers (REMOTE_FIELDS per robot) and their names, which the prelude turns into objects.
@@ -4288,7 +4294,8 @@ export class World {
 
   /** Everything `scan(id)` sees of a robot, and whose parts they are. */
   private scanned(viewer: Robot, id: number): { robot: Robot; list: ScannedPart[] } | null {
-    if (!this.seen.get(viewer.id)?.some((c) => c.id === id)) return null;
+    // Remote (2026-12-21): a remote teammate linked by radio reports its own parts, seen or not.
+    if (!this.seen.get(viewer.id)?.some((c) => c.id === id) && !this.linkedRemote(viewer, id)) return null;
     const decoy = this.seenDecoys.get(viewer.id)?.get(id);
     const r = decoy ? decoy.robot : this.byId.get(id);
     if (!r) return null;

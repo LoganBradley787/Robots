@@ -86,6 +86,16 @@ describe('remote control', () => {
     w.dispose();
   });
 
+  it('scan(id) of a linked remote teammate gives its parts, seen or not; out of reach it is null', async () => {
+    const w = await world();
+    const SCAN = "function tick() { if (frame === 3) for (const d of remotes()) log(JSON.stringify(scan(d.id).map(function (p) { return p.type; }))); if (frame === 3) log(String(scan(99) === null)); }";
+    const cmd = w.spawnBlueprint({ ...COMMANDER, scripts: [{ id: 'c', source: SCAN }] }, { x: 0, y: 300 });
+    w.spawnBlueprint(DRONE, { x: 100, y: 300 });
+    run(w, 5);
+    expect(logs(w, cmd)).toEqual([JSON.stringify(['core', 'radio', 'gyro']), 'true']);
+    w.dispose();
+  });
+
   it('is deterministic: two runs end in the same hash', async () => {
     const once = async (): Promise<string> => {
       const w = await world();
