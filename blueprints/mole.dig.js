@@ -92,13 +92,14 @@ function tick() {
   // Level: the bore is wider than the mole, which rests on its floor, so a level drill cuts under it and it sinks a
   // cell at a time. A little nose up (`trim`) keeps the drill's middle above the mole's, and the floor where it is.
   else to = clamp(trim + (deep - depth) * 0.1, -0.1, 0.25);
-  // Held up: rock it cannot get through fast, a bend it jams in, or the enemy's own parts in the way.
+  // Held up: a bend it jams in, or the enemy's own parts in the way.
   state.still = Math.abs(self.vel.x) + Math.abs(self.vel.y) < 0.3 ? state.still + dt : 0;
-  // Under the enemy, past it, or held up near it: blow it there.
+  // Under the enemy, past it, or held up right under it (within 4 m: held up 10 m short, the charge only killed the
+  // mole): blow it there. Its drill does most of the work by then; the charge finishes what is left.
   // Too deep to hurt it when right under it: keep climbing until up, held up, or well past.
   const low = deep > under + 3;
   const past = (state.tx - (self.pos.x + dir * mid)) * dir < -6;
-  if ((dx < 1.5 && !low) || (passed && !low) || past || (state.still > 2 && dx < 12)) {
+  if ((dx < 1.5 && !low) || (passed && !low) || past || (state.still > 2 && dx < 4)) {
     state.phase = 'blow';
     state.at = time;
     log('under the enemy at x ' + self.pos.x.toFixed(1) + ', depth ' + deep.toFixed(1));
