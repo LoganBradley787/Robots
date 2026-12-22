@@ -3,7 +3,7 @@
 // By hand (bindings): F throws the side rope, V throws the down rope, R reels in, T pays out, X lets go.
 // `plan` picks what it does by itself (0 nothing, the keys only):
 // - 1 hook: throws the side rope (again whenever it comes home empty), then reels in to `close` m and holds there.
-// - 2 anchor: throws the down rope into the ground, reels in or out to `short` m, then tries to fly off to the right at
+// - 2 anchor: throws the down rope into the ground once, reels in or out to `short` m, then tries to fly off to the right at
 //   `pullAt` s: the rope holds it and it swings round the anchor. It lets go at `freeAt` s and flies off.
 // - 3 lift: throws the down rope onto what is under it, reels in to `hang` m, then climbs `up` m with it.
 const plan = param('plan', 0, { min: 0, max: 3 });
@@ -55,8 +55,11 @@ function tick() {
     } else set('side', 'fire', time > 0.5 && get('side', 'ready') > 0.5 ? 1 : 0);
   } else if (plan === 2) {
     const hooked = get('down', 'hooked') > 0.5;
-    if (time < freeAt) set('down', 'fire', time > 0.5 && get('down', 'ready') > 0.5 ? 1 : 0);
-    else set('down', 'fire', 0);
+    // One throw: a rope cut or snapped is not thrown again.
+    const throwNow = !state.thrown && time > 0.5 && time < freeAt && get('down', 'ready') > 0.5;
+    if (throwNow) state.thrown = true;
+    set('down', 'fire', throwNow ? 1 : 0);
+    if (state.thrown && !hooked && state.said.hooked && !state.said.free) say('lost', 'the down rope is gone (cut or snapped): flying free');
     if (hooked) {
       say('hooked', `down rope stuck at ${get('down', 'length').toFixed(1)} m`);
       reelTo('down', short);
