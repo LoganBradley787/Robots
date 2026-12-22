@@ -14,7 +14,7 @@ Branch `next/terrain`, from `main` at 88405283. Started from `build/terrain` and
   - Bedrock takes nothing.
 - **What dirt does:** it blocks sight (sensors cannot see through it) and covers from blasts, as the old terrain boxes did. Wheels drive on it; a hole is a hole, a car drives into it.
 - **Dirt bombs fill.** The mud bomber's bombs fill a 3.5 m ball of air with dirt where they burst, never over a robot. The dirt stays there as tiles, in the air too.
-- **The look:** dirt tiles, lit on edges that face air, cracked when worn. Behind every cell that was ever dirt (dug, blown out, or a dirt bomb's lump shot away) you see the dark dirt it was cut from. Air that never held dirt shows the sky.
+- **The look:** dirt tiles, lit on edges that face air, cracked when worn. Hot chips fly where a drill grinds a part. Behind every cell that was ever dirt (dug, blown out, or a dirt bomb's lump shot away) you see the dark dirt it was cut from. Air that never held dirt shows the sky.
 - **Drill damage is time, not damage.** A drill grinds through any part of another robot in 0.25 s at full power, armor included: it takes the part's full health over that time (`partSeconds` in `drill.json`). It grinds one part at a time: the nearest part on its lines out of the tip, one line per meter of its width (4 for the drill), 2 m reach. Staying on is what counts.
 - **Sandbox brush:** on a dirt world the world bar gets Dig, Fill (dirt) and Brush (size). Logged in replays. The Sandbox menu has a Ground block (plain or dirt) and Save ground.
 
@@ -32,7 +32,7 @@ Branch `next/terrain`, from `main` at 88405283. Started from `build/terrain` and
 - **One part at a time.** One ray per meter of the bit's width, the nearest part wins. Otherwise a drill touching two parts would grind twice as fast, and "a part every 0.25 s" would not be true. (The prototype's two rays, and my first three, left a 1 m column under the bit's middle that was never ground; the leech sat on it.)
 - **Dark dirt behind every cell that was ever dirt.** Logan said "dark dirt background behind anything dug with earth above or beside it; open sky where nothing is above." In a flat world every dug cell has earth above or beside it, so "was ever dirt" gives that, with one rule and nothing to compute about columns. A crater open to the sky shows dark dirt behind it (the far side of the bowl, in 3D), not sky. The one odd case: a dirt bomb's lump in the air, shot away, leaves a dark patch in the sky where it was. I think that is right for "implicitly 3D", but say if you want sky there.
 - **Lasers barely dig (beam factor 0.1).** At 0.3 a laser dug a cell in 0.33 s, faster than the drill. Now a laser takes a second a cell: a burrow can be dug out, slowly.
-- **Mole kept its script**, with one new param (`bore`, the push underground, now 5 m/s; it was a fixed 2). No engine change for the mole.
+- **Mole kept its script**, with two changes and no engine change for it: a new param `bore` (its push underground, now 5 m/s; it was a fixed 2), and it blows its charge when held up only within 4 m of the enemy (it was 12 m: held up 10 m short, the charge killed only the mole).
 - **The demo drill robot is a drone (leech), not a car.** A car can only reach what is on the ground beside it and gets pushed off; a drone can sit on anything, and its weight presses the drill in. It is 4 m wide so it fits in its own 4 m bore and sinks into the hole it makes.
 
 ## What works
@@ -50,7 +50,7 @@ Branch `next/terrain`, from `main` at 88405283. Started from `build/terrain` and
 ## What is weak or broken
 
 - **The leech dies to anything that shoots.** It is a 27 kg drone with no armor: the truck, the gun drone and the laser tower kill it in 1 to 8 s. It shows the mechanic; it is not a fighter. It has only been tried on a target that sits still (the armored car); a target that drives off will shake it off, and it climbs and tries again.
-- **Mole under x 60 is a coin toss:** at x 30 and 50 it won, at x 40 and 55 it lost. Close up it is still diving when it arrives, and its tunnel breaks into the burrow's foxhole from the side, so the burrow sees down it and lasers it. Deeper tunnels (12, 16 m) were worse: it blew its own charge under itself.
+- **Mole under x 60 is unreliable:** 4 of 6 (x 30, 40, 45, 50 win; 35 and 55 lose). Close up it is still diving when it arrives, and its tunnel breaks into the burrow's foxhole from the side, so the burrow sees down it and lasers it. Deeper tunnels (12, 16 m) and a deeper aim under the target (5, 6 m) were worse.
 - **A drill grinds a big part as fast as a small one** (see design choices).
 - **Grapple hooks in the dirt let go when their chunk is remeshed** (any cell in that 32 by 32 chunk dug). The prototype rebound them; I dropped that, since the grapple is being replaced by the rope.
 - **Not checked:** a terrain hash across hopper machines; a long titan tournament on dirt; how titan pilots cope (they assume flat ground at y 0, which this is, so it should be fine); the Save ground button (kept from the prototype, not tried).
@@ -93,7 +93,7 @@ Stop it with `systemctl --user stop terrain-try`. Then (press Space to play; due
    - About 35 to 42 s: it reaches the burrow and grinds up into it from below. The burrow never sees it.
 2. **Leech (the drill drone):** http://100.91.244.73:5234/?duel=leech,armored-car&xa=-60&xb=-40
    - It climbs, flies over the car, and comes down drill first.
-   - Watch the car's armor go a part every quarter second, straight down through the roof.
+   - Watch the car's armor go a part every quarter second, straight down through the roof, chips flying at the bit. Its core goes at about 22 s.
    - Or in a sandbox: deploy `leech` in the air, then an `armored-car` on the enemy team nearby.
 3. **Mud bomber:** http://100.91.244.73:5234/?duel=mudbomber,car&terrain=flat&xa=-100&xb=100
    - From about 10 s, each pass leaves lumps of dirt where the bombs burst, some hanging in the air.
