@@ -30,7 +30,8 @@ export function saveScriptEngine(store: SettingsStore | undefined, engine: Scrip
 
 /** The perf readout's line about the engine: which one, how many scripts it runs, and when V8 may part from QuickJS. */
 export function engineLine(engine: ScriptEngine, v8?: { unsure: string | undefined; counts: { v8: number; quickjs: Record<string, number> } }): string {
-  if (engine === 'quickjs' || !v8) return 'scripts on QuickJS (Sandbox > Fast scripts for the browser engine)';
+  if (engine === 'quickjs') return 'scripts on QuickJS (Sandbox > Fast scripts for the browser engine)';
+  if (!v8) return 'scripts on QuickJS: this browser cannot run fast scripts (a removed frame stops running its code)';
   const handed = Object.values(v8.counts.quickjs).reduce((a, b) => a + b, 0);
   const why = Object.entries(v8.counts.quickjs).sort((a, b) => b[1] - a[1])[0];
   const parts = [`fast scripts: ${v8.counts.v8} on V8`];

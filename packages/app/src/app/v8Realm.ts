@@ -78,8 +78,28 @@ export function frameRealm(): V8Realm {
   };
 }
 
-/** The browser's V8 host: frames for realms, libm from its wasm, QuickJS for the scripts V8 hands over, the guard on. */
-export async function createBrowserV8Host(): Promise<V8Host> {
+/**
+ * Whether this browser runs a realm's code once its frame is gone (Chromium does; one that drops a removed frame's
+ * code, as Firefox may, cannot have fast scripts).
+ */
+export function realmsWork(): boolean {
+  try {
+    const realm = frameRealm();
+    const add = realm.run('(function (a, b) { var s = 0; for (var i = 0; i < 3; i++) s += a * b; return s; })', 'probe.js', true) as (a: number, b: number) => number;
+    realm.close?.();
+    const later = realm.run('(function () { return 7; })', 'probe.js', true) as () => number;
+    return add(2, 3) === 18 && later() === 7 && (realm.global as { top?: unknown }).top === null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The browser's V8 host: frames for realms, libm from its wasm, QuickJS for the scripts V8 hands over, the guard on.
+ * Undefined in a browser where removed frames do not keep running (`realmsWork`): scripts stay on QuickJS there.
+ */
+export async function createBrowserV8Host(): Promise<V8Host | undefined> {
+  if (!realmsWork()) return undefined;
   const [quick, syntax, bytes] = await Promise.all([createQuickJsHost(quickjsBrowser), createQuickJsSyntaxCheck(quickjsBrowser), fetch(libmUrl).then((r) => r.arrayBuffer())]);
   const { instance } = await WebAssembly.instantiate(bytes, {});
   const libm = libmFrom(instance.exports as Record<string, unknown>);

@@ -95,6 +95,7 @@ async function boot(): Promise<void> {
     }
   };
   const engine = loadScriptEngine(query, settingsStore());
+  // Undefined when this browser cannot have them (v8Realm.ts, realmsWork): QuickJS then, and the readout says so.
   const v8 = engine === 'v8' ? await createBrowserV8Host() : undefined;
   const { host: scriptHost, clock: scriptClock } = timedHost(v8 ?? (await createQuickJsHost(quickjsBrowser)));
   scriptClock.engine = () => engineLine(engine, v8);
