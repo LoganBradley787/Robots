@@ -43,6 +43,8 @@ export interface RunReport {
   samples: RobotSample[];
   /** M7 (Gate 6): each aiming joint's angle in degrees at every sample, same order as `samples`; absent without any. */
   aims?: Record<string, number>[];
+  /** Every grapple rope out at each sample, as text. */
+  ropes?: string[][];
   final: RobotSample;
   drive: DriveMetrics;
   energy: { used: number; remaining: number; capacity: number; ranDryAt?: number };
@@ -109,6 +111,7 @@ export async function runSim(file: WorldFile, blueprint: unknown, opts: RunOptio
     const every = Math.max(1, Math.round((opts.sampleEverySeconds ?? 1) / world.dt));
     const samples: RobotSample[] = [];
     const aims: Record<string, number>[] = [];
+    const ropes: string[][] = [];
     const drive = new DriveTracker();
     const tracer = new Tracer(world, robot, opts.keys ?? [], Math.max(1, Math.round(0.1 / world.dt)));
     let last = sampleRobot(world, robot);
@@ -137,6 +140,7 @@ export async function runSim(file: WorldFile, blueprint: unknown, opts: RunOptio
       if (world.tick % every === 0) {
         samples.push(last);
         aims.push(aimsOf(world, robot));
+        ropes.push(ropesOf(world));
       }
     }
     return {
@@ -159,6 +163,7 @@ export async function runSim(file: WorldFile, blueprint: unknown, opts: RunOptio
       ...cannonsOf(world),
       ...impactsOf(world),
       ...(aims.some((a) => Object.keys(a).length > 0) ? { aims } : {}),
+      ...(ropes.some((r) => r.length > 0) ? { ropes } : {}),
       finalHash: world.hash(),
       timing: { avgMs: ticks > 0 ? totalMs / ticks : 0, worstMs },
       ...traced(tracer, file),
@@ -166,6 +171,16 @@ export async function runSim(file: WorldFile, blueprint: unknown, opts: RunOptio
   } finally {
     world.dispose();
   }
+}
+
+/** Every grapple rope out: whose, what it is doing, how long, its pull, its lowest point, and its health. */
+function ropesOf(world: SimWorld): string[] {
+  return world.liveRopes().map((r) => {
+    let low = Infinity;
+    for (let i = 1; i < r.pts.length; i += 2) low = Math.min(low, r.pts[i] as number);
+    const n = r.pts.length;
+    return `rope ${r.part} (robot ${r.robot}) ${r.mode} ${f(r.length, 1)} m, pull ${f(r.pull, 0)} N, end (${f(r.pts[n - 2] as number, 1)}, ${f(r.pts[n - 1] as number, 1)}), lowest y ${f(low, 2)}, health ${f(r.health * 100, 0)}%`;
+  });
 }
 
 /**
@@ -209,6 +224,7 @@ export function formatReport(r: RunReport): string {
   r.samples.forEach((s, i) => {
     const a = Object.entries(r.aims?.[i] ?? {});
     lines.push(formatSample(s) + (a.length > 0 ? `  aim ${a.map(([id, deg]) => `${id} ${f(deg, 1)}`).join(', ')}` : ''));
+    for (const rope of r.ropes?.[i] ?? []) lines.push(`          ${rope}`);
   });
   const fin = r.final;
   lines.push(formatDrive(r.drive));

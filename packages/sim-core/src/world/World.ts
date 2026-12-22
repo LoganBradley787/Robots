@@ -45,7 +45,7 @@ import { compareText } from '../replay/compareText';
 import { WIND_ACT } from '../behaviors/cannon';
 import type { Binding, Blueprint, CoreControls, PlacedPart, ScriptSpec } from '../blueprint/types';
 import { scopedView } from '../control/target';
-import { Grapples, type GrappleHost } from './grapple';
+import { Grapples, type GrappleHost, type RopeHazard, type RopeView } from './grapple';
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
 import { busyTicks, jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
@@ -121,10 +121,15 @@ export type WorldEvent =
    * that fall as a piece of their own with no core in charge (`PartInstance.loose`).
    */
   | { tick: number; robot: number; kind: 'copyLoose'; part: string; scope: string }
-  /** Batch: a grapple's hook caught something (`to` is the robot it caught, 0 for the ground or a loose body) and tied a rope of `length` meters. */
+  /** A grapple's sticky end stuck to something (`to` is the robot it stuck to, 0 for the ground or a loose body) and tied a rope of `length` meters. */
   | { tick: number; robot: number; kind: 'hooked'; part: string; to: number; length: number }
-  /** Batch: a grapple's rope is gone: released on purpose, or lost (either end's part was destroyed). */
-  | { tick: number; robot: number; kind: 'unhooked'; part: string; why: 'released' | 'lost' }
+  /**
+   * A grapple's tied rope stopped holding: let go on purpose, lost (its far end's part was destroyed, or the grapple
+   * itself), cut (shot, burnt or blown through), or snapped (stretched past its `snap` by a pull over its strength).
+   */
+  | { tick: number; robot: number; kind: 'unhooked'; part: string; why: 'released' | 'lost' | 'cut' | 'snapped' }
+  /** A grapple's rope (tied or flying) was cut at `x`, `y`. */
+  | { tick: number; robot: number; kind: 'ropeCut'; part: string; x: number; y: number }
   /** M13: a shell from robot `by` hit `part` of `robot` at `x`, `y`, taking `damage` off it. */
   | { tick: number; robot: number; kind: 'shellHit'; part: string; partType: string; by: number; x: number; y: number; damage: number }
   /** M15: a charged gun (`part`) of `robot` fired its bolt from `x`, `y`. */
@@ -543,9 +548,11 @@ export class World {
   private clouds: SmokeCloud[] = [];
   /** M13: robots that grew parts this tick, whose new guns get their aim before scripts next run. Derived. */
   private readonly unprimed = new Set<Robot>();
-  /** Batch: grapple ropes and held triggers. Simulation state, hashed when present. */
+  /** Grapple ropes. Simulation state, hashed when present. */
   private readonly grapples = new Grapples();
   private grappleHost?: GrappleHost;
+  /** Shell paths and beams of this tick that can burn a rope: gathered only while a rope is out. Not simulation state. */
+  private ropeHazards: RopeHazard[] = [];
   private repairHost?: RepairHost;
   /** M14: every laser beam of the last tick, for drawing and reports. Not simulation state. */
   private beams: Beam[] = [];
@@ -843,6 +850,7 @@ export class World {
     this.grapples.sync(this.gh());
     this.physics.step();
     this.weaponBodies = undefined;
+    if (this.ropeHazards.length > 0) this.ropeHazards = [];
     this.runGuns();
     this.runLasers();
     this.runCannons();
@@ -2160,6 +2168,7 @@ export class World {
 
   /** One blast: damage and push every part cell of every robot near it (`damage/explosion`). Terrain is immune. */
   private applyBlast(b: QueuedBlast, hurt?: Set<Robot>): void {
+    if (this.grapples.active) this.grapples.blast(this.gh(), b.x, b.y, b.spec.radius, b.spec.damage);
     const reach = Math.max(b.spec.radius, b.spec.pushRadius) + 1;
     const targets: PartInstance[] = [];
     const cells: BlastCell[] = [];
@@ -2299,6 +2308,7 @@ export class World {
     return (this.grappleHost ??= {
       physics: this.physics,
       dt: this.dt,
+      gravityY: this.gravityY,
       robots: this.robots,
       events: this.events,
       get tick() {
@@ -2307,12 +2317,13 @@ export class World {
       controlled: (robot) => this.controllers.has(robot.id),
       input: (robot, part, name) => this.channels.get(robot.id)?.get(part.id)?.get(name) ?? 0,
       muzzle: (robot, part) => this.muzzle(robot, part),
+      hazards: () => this.ropeHazards,
     });
   }
 
-  /** Batch: every grapple rope's two ends in the world, for drawing. Read only. */
-  liveRopes(): { x1: number; y1: number; x2: number; y2: number; taut: boolean }[] {
-    return this.grapples.segments(this.gh());
+  /** Every grapple rope out (flying, tied, or coming home), as points to draw. Read only. */
+  liveRopes(): RopeView[] {
+    return this.grapples.views();
   }
 
   /** M13: shells in flight, oldest first, for drawing. Read only. */
@@ -2645,6 +2656,8 @@ export class World {
     for (const c of this.blockingClouds()) if (smokeBlocks(c, m.x, m.y, x2, y2)) smoke++;
     const beam: Beam = { robot: robot.id, laser: part.id, x1: m.x, y1: m.y, x2, y2, power, smoke, side: SIGHT.nothing };
     this.beams.push(beam);
+    // A beam passes through a rope (it is thin) and burns it on the way.
+    if (this.grapples.active) this.ropeHazards.push({ x1: m.x, y1: m.y, x2, y2, damage: spec.dps * this.dt * power * powInt(0.5, smoke) });
     const stats = this.burns.get(robot.id) ?? { ticks: 0, damage: 0 };
     this.burns.set(robot.id, stats);
     stats.ticks++;
@@ -2762,12 +2775,17 @@ export class World {
         }
       }
       if (hit) {
+        const hx = sh.x;
+        const hy = sh.y;
         sh.x += dx * (hit.distance - back);
         sh.y += dy * (hit.distance - back);
+        if (this.grapples.active) this.ropeHazards.push({ x1: hx, y1: hy, x2: sh.x, y2: sh.y, damage: sh.damage });
         this.shellHit(sh, bodies.get(hit.body), hit.owner, dx, dy);
         this.spent.push(sh);
         continue;
       }
+      // A shell passes through a rope (it is thin) and burns it on the way.
+      if (this.grapples.active) this.ropeHazards.push({ x1: sh.x, y1: sh.y, x2: sh.x + mx, y2: sh.y + my, damage: sh.damage });
       sh.x += mx;
       sh.y += my;
       if (--sh.left > 0) flying.push(sh);
@@ -4838,7 +4856,7 @@ export class World {
     }
     // The sandbox rule turning smoke and jammers off. Off adds nothing, so worlds without it hash as before.
     if (this.noSmokeJam) h.addString('noSmokeOrJam');
-    // Grapple ropes (Batch). None adds nothing, so worlds without grapples hash as before.
+    // Grapple ropes. None out adds nothing, so worlds without ropes hash as before.
     this.grapples.hashInto(h, this.gh());
     // Repair tanks and jobs. A robot that never got an order through adds nothing, so worlds without repair hash as before.
     hashRepairs(h, this.robots, this.tickCount, this.dt);
@@ -5064,8 +5082,9 @@ function referenceOutput(robot: Robot, part: PartInstance, partId: string, name:
     if (name === 'sightId') return part.sight?.id ?? 0;
     if (name === 'aim') return part.sight?.aim ?? 0;
   }
-  // Batch: the reference has no ropes; a grapple with none reads 0 and 0.
+  // The reference has no ropes; a grapple with none reads 0 and 0, and is ready while it stands.
   if (part.def.grapple !== undefined && (name === 'hooked' || name === 'length')) return 0;
+  if (part.def.grapple !== undefined && name === 'ready') return part.health > 0 ? 1 : 0;
   return undefined;
 }
 

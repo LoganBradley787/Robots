@@ -1261,7 +1261,7 @@ export class WorldScreen {
     this.bolts.draw(this.world, alpha, simDt, this.cam.zoom);
     this.repairs.draw(this.world, alpha, simDt);
     this.smoke.draw(this.world.smokeClouds());
-    this.ropes.draw(this.world.liveRopes());
+    this.ropes.draw(this.world.liveRopes(), alpha);
     const focus = this.world.robots.find((r) => r.id === this.focusId);
     if (focus) this.cam = followTarget(this.cam, anchorPosition(this.world, focus, alpha), ticker.deltaMS / 1000);
     this.scale.visible = this.grid.visible;

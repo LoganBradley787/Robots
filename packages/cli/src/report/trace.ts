@@ -183,7 +183,10 @@ export class Tracer {
           push(e.robot, 'hooked', `${e.part} hooked ${e.to !== 0 ? this.letter(e.to) : 'the ground or a loose body'}, rope ${f2(e.length)} m`);
           break;
         case 'unhooked':
-          push(e.robot, 'unhooked', `${e.part} ${e.why === 'released' ? 'let go of its rope' : 'lost its rope'}`);
+          push(e.robot, 'unhooked', `${e.part} ${e.why === 'released' ? 'let go of its rope' : e.why === 'cut' ? 'had its rope cut' : e.why === 'snapped' ? 'had its rope snap (pulled too hard)' : 'lost its rope'}`);
+          break;
+        case 'ropeCut':
+          push(e.robot, 'ropeCut', `${e.part}'s rope was cut at (${f2(e.x)}, ${f2(e.y)})`);
           break;
         case 'smoked':
           push(e.robot, 'smoked', `${e.part} smoked: a ${e.radius} m cloud at (${f2(e.x)}, ${f2(e.y)}) hides what is in or behind it from sensors`);

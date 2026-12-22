@@ -1,0 +1,85 @@
+{
+  "format": 1,
+  "name": "rope-anchor",
+  "kind": "yours",
+  "grid": [
+    "p  p  Y    p  p",
+    "F  B  C    B  Gp>",
+    ".  .  Gpv  .  ."
+  ],
+  "legend": {
+    "p": {
+      "part": "propeller",
+      "auto": false
+    },
+    "Gp>": {
+      "part": "grapple",
+      "rot": 270,
+      "tags": [
+        "hook",
+        "side"
+      ]
+    },
+    "Gpv": {
+      "part": "grapple",
+      "rot": 180,
+      "tags": [
+        "hook",
+        "down"
+      ]
+    }
+  },
+  "bindings": [
+    {
+      "key": "h",
+      "mode": "script",
+      "script": "pilot"
+    },
+    {
+      "key": "f",
+      "mode": "hold",
+      "target": "side",
+      "channel": "fire",
+      "value": 1
+    },
+    {
+      "key": "v",
+      "mode": "hold",
+      "target": "down",
+      "channel": "fire",
+      "value": 1
+    },
+    {
+      "key": "r",
+      "mode": "hold",
+      "target": "hook",
+      "channel": "reel",
+      "value": 1
+    },
+    {
+      "key": "t",
+      "mode": "hold",
+      "target": "hook",
+      "channel": "reel",
+      "value": -1
+    },
+    {
+      "key": "x",
+      "mode": "hold",
+      "target": "hook",
+      "channel": "release",
+      "value": 1
+    }
+  ],
+  "scripts": [
+    {
+      "id": "pilot",
+      "source": {
+        "file": "rope-drone.pilot.js"
+      },
+      "params": {
+        "plan": 2
+      }
+    }
+  ]
+}
