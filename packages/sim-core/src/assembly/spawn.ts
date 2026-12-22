@@ -29,6 +29,7 @@ export function newPart(def: PartDef, p: PlacedPart): PartInstance {
     localY: 0,
     cut: undefined,
     aim: undefined,
+    aimRate: undefined,
     sensing: undefined,
     inbox: undefined,
     armed: undefined,

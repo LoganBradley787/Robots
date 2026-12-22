@@ -931,11 +931,6 @@ export class PhysicsWorld {
     filterIntersectionPair: () => true,
   };
 
-  /** Servo: a position motor's integral term now (N m): the steady load it has learned to hold (a leg's share of the hull). */
-  motorIntegral(jointId: JointId): number {
-    return this.joint(jointId).integral;
-  }
-
   /** The child's angle relative to the parent, wrapped into [-pi, pi). */
   jointAngle(jointId: JointId): number {
     const j = this.joint(jointId);

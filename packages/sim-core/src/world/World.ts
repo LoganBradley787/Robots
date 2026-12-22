@@ -4514,6 +4514,8 @@ export class World {
         h.addF64(part.health);
         h.addString((part.cut ?? []).join(''));
         h.addF64(part.aim ?? 0);
+        // Servo: a servo's aim speed. A rotator never run as a servo adds nothing.
+        if (part.aimRate !== undefined) h.addF64(part.aimRate);
         // How burnt out a fuse is. A part frying never reached adds nothing.
         if (part.burnt !== undefined) h.addF64(part.burnt);
         // A sensor's power last tick decides what its scripts see next (M8). Other parts add nothing.

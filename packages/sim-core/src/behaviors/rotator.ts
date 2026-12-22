@@ -105,7 +105,7 @@ function limbSplit(physics: PhysicsWorld, robot: Robot, at: number, hx: number, 
  * Servo mode (`target` written): the aim runs toward `goal` (a fraction of the range) at up to `servoSpeed`, slowing
  * so it can stop there with half its torque, and the motor holds it with gains sized on the whole limb at
  * `servoFrequency` (a stiff, fast servo), capped by the pair's reduced inertia as far as the explicit motor stays
- * stable at that frequency. Power follows the torque it spends, the load it holds included.
+ * stable at that frequency. Power follows the torque it asks for, the load it holds included.
  */
 function servo(ctx: BehaviorContext, goal: number): PlannedAction | undefined {
   const joint = ctx.group.joint;
@@ -123,23 +123,41 @@ function servo(ctx: BehaviorContext, goal: number): PlannedAction | undefined {
   const reduced = rest > 0 ? (limb * rest) / (limb + rest) : limb;
   const inertia = Math.max(1e-6, Math.min(limb, cap * reduced));
   const prev = ctx.part.aim ?? actual;
+  const was = ctx.part.aimRate ?? 0;
   const gap = want - prev;
-  // As fast as it can still stop at the goal with its spare torque, never past servoSpeed.
-  const accel = (SERVO_ACCEL_SHARE * spec.maxTorque) / inertia;
-  const speed = Math.min(ctx.config('servoSpeed'), Math.sqrt(accel * Math.abs(gap)));
-  let next = Math.abs(gap) <= speed * ctx.dt ? want : prev + Math.sign(gap) * speed * ctx.dt;
-  next = Math.max(actual - SERVO_LEAD, Math.min(actual + SERVO_LEAD, next));
+  // The aim's own profile: it speeds up at the limb's share of the torque (over the whole limb's inertia), runs at up
+  // to servoSpeed, and brakes to stop at the goal, so the motor (which has the other half) can follow it closely.
+  const accel = (SERVO_ACCEL_SHARE * spec.maxTorque) / Math.max(limb, 1e-6);
+  const dv = accel * ctx.dt;
+  const cruise = Math.sign(gap) * Math.min(ctx.config('servoSpeed'), Math.sqrt(2 * accel * Math.abs(gap)));
+  let speed = Math.max(was - dv, Math.min(was + dv, cruise));
+  let next = prev + speed * ctx.dt;
+  // There this tick: it stops on the goal (the brake above has it nearly stopped by then).
+  if (Math.abs(gap) <= Math.abs(speed) * ctx.dt || gap === 0) {
+    next = want;
+    speed = 0;
+  }
+  // Something blocks it: the aim waits for the joint instead of winding up.
+  const held = Math.max(actual - SERVO_LEAD, Math.min(actual + SERVO_LEAD, next));
+  if (held !== next) {
+    next = held;
+    speed = (next - prev) / ctx.dt;
+  }
   next = Math.max(-range, Math.min(range, next));
   const rate = (next - prev) / ctx.dt;
   const stiffness = inertia * f * f;
   const damping = 2 * inertia * f;
-  const integral = (stiffness * f) / 4;
-  const torque = Math.abs(stiffness * wrapAngle(next - actual) + ctx.physics.motorIntegral(joint.jointId));
+  // No integral term: at this stiffness a steady load sags under a degree (200 N m on a leg: about half a degree),
+  // and an integral wound up during a fast swing carried the limb well past its goal.
+  const torque = Math.abs(stiffness * wrapAngle(next - actual));
   return {
     load: ctx.sealed ? 0 : Math.min(1, torque / spec.maxTorque),
     run(grant) {
-      if (grant > 0) ctx.part.aim = next;
-      ctx.physics.setPositionMotor(joint.jointId, ctx.part.aim ?? actual, stiffness, damping, spec.maxTorque * grant, grant > 0 ? rate : 0, integral);
+      if (grant > 0) {
+        ctx.part.aim = next;
+        ctx.part.aimRate = speed;
+      }
+      ctx.physics.setPositionMotor(joint.jointId, ctx.part.aim ?? actual, stiffness, damping, spec.maxTorque * grant, grant > 0 ? rate : 0);
     },
   };
 }
