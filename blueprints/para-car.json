@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "para-car",
+  "kind": "piece",
+  "grid": [
+    ".  .  Pc^ .  .  .",
+    "F  F  C   B  F  F",
+    "W  .  .   .  .  W"
+  ],
+  "legend": {
+    "W": { "part": "wheel", "tags": ["wheels"] },
+    "Pc^": { "part": "parachute", "rot": 0, "tags": ["chute"] }
+  },
+  "bindings": [
+    { "key": "o", "mode": "hold", "target": "chute", "channel": "open", "value": 1 },
+    { "key": "k", "mode": "hold", "target": "chute", "channel": "cut", "value": 1 }
+  ],
+  "scripts": [{ "id": "drop", "params": { "openAt": 80 }, "source": { "file": "para-car.drop.js" } }]
+}

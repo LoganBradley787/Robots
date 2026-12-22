@@ -40,6 +40,7 @@ import { BAY_CLEAR_EXIT, BAY_CLEAR_SPEED, bayClearAfterTicks, copyLeaveTicks } f
 import { DEBRIS_REST_SECONDS, isUnderground, sweepDebris } from './debris';
 import { SIGHT, type GunSight, type Shell } from '../weapons/shells';
 import type { Beam } from '../weapons/beams';
+import { Canopies, type CanopyHost, type CanopyView } from './canopy';
 import type { Bolt } from '../weapons/bolts';
 import { compareText } from '../replay/compareText';
 import { WIND_ACT } from '../behaviors/cannon';
@@ -123,6 +124,9 @@ export type WorldEvent =
   | { tick: number; robot: number; kind: 'copyLoose'; part: string; scope: string }
   /** Batch: a grapple's hook caught something (`to` is the robot it caught, 0 for the ground or a loose body) and tied a rope of `length` meters. */
   | { tick: number; robot: number; kind: 'hooked'; part: string; to: number; length: number }
+  /** Air: a parachute or balloon came out of its part, was let go (cut, or its part shot off), was torn through, or popped. */
+  | { tick: number; robot: number; kind: 'canopyOpen' | 'canopyLoose'; part: string }
+  | { tick: number; robot: number; kind: 'canopyTorn' | 'canopyPopped'; part: string; by: number }
   /** Batch: a grapple's rope is gone: released on purpose, or lost (either end's part was destroyed). */
   | { tick: number; robot: number; kind: 'unhooked'; part: string; why: 'released' | 'lost' }
   /** M13: a shell from robot `by` hit `part` of `robot` at `x`, `y`, taking `damage` off it. */
@@ -543,6 +547,8 @@ export class World {
   private readonly unprimed = new Set<Robot>();
   /** Batch: grapple ropes and held triggers. Simulation state, hashed when present. */
   private readonly grapples = new Grapples();
+  private readonly canopies = new Canopies();
+  private canopyHost: CanopyHost | undefined;
   private grappleHost?: GrappleHost;
   private repairHost?: RepairHost;
   /** M14: every laser beam of the last tick, for drawing and reports. Not simulation state. */
@@ -827,6 +833,7 @@ export class World {
     this.settleReactors();
     this.applyPendingForces();
     this.grapples.sync(this.gh());
+    if (this.canopies.list.length > 0 || this.anyCanopyParts()) this.canopies.run(this.ch());
     this.physics.step();
     this.weaponBodies = undefined;
     this.runGuns();
@@ -2295,6 +2302,33 @@ export class World {
     });
   }
 
+  /** Air: what the canopy logic needs of the world. */
+  private ch(): CanopyHost {
+    const world = this;
+    return (this.canopyHost ??= {
+      physics: this.physics,
+      dt: this.dt,
+      gravityY: this.gravityY,
+      robots: this.robots,
+      events: this.events,
+      get tick() {
+        return world.tickCount;
+      },
+      input: (robot, part, name) => this.channels.get(robot.id)?.get(part.id)?.get(name) ?? 0,
+    });
+  }
+
+  /** Whether any robot has a parachute or balloon part (so worlds without them never run the canopy pass). */
+  private anyCanopyParts(): boolean {
+    for (const robot of this.robots) if (partLists(robot).canopies.length > 0) return true;
+    return false;
+  }
+
+  /** Air: every parachute and balloon out, for drawing. Read only. */
+  liveCanopies(): CanopyView[] {
+    return this.canopies.list.length > 0 ? this.canopies.views(this.ch()) : [];
+  }
+
   /** Batch: every grapple rope's two ends in the world, for drawing. Read only. */
   liveRopes(): { x1: number; y1: number; x2: number; y2: number; taut: boolean }[] {
     return this.grapples.segments(this.gh());
@@ -2426,6 +2460,10 @@ export class World {
         const hit = this.physics.castRay(m.x, m.y, m.dx, m.dy, spec.range, (b, owner) => owner === part.id && bodies.get(b) === robot, part.id);
         const b = this.beam(robot, part, spec, power, m, bodies, hit);
         if (b) burns.push({ robot, part, ...b });
+        if (this.canopies.list.length > 0) {
+          const beam = this.beams[this.beams.length - 1];
+          if (beam) this.canopies.hit(this.ch(), beam.x1, beam.y1, beam.x2, beam.y2, spec.dps * this.dt * power, robot.id);
+        }
         // Its sight looks along the same ray, from the same muzzle, as far: the beam's cast answers it (nothing has
         // changed since), so the ray is cast once.
         if (sightRange(part) === spec.range) {
@@ -2745,6 +2783,10 @@ export class World {
           hit = h;
           break;
         }
+      }
+      if (this.canopies.list.length > 0) {
+        const reach = hit ? hit.distance - back : len;
+        this.canopies.hit(this.ch(), sh.x, sh.y, sh.x + dx * reach, sh.y + dy * reach, sh.damage, sh.robot);
       }
       if (hit) {
         sh.x += dx * (hit.distance - back);
@@ -3652,6 +3694,7 @@ export class World {
     if (part.def.reactor !== undefined && (name === 'heat' || name === 'load')) return name === 'heat' ? (part.heat ?? 0) : (part.load ?? 0);
     if (part.def.gun !== undefined || part.def.laser !== undefined || part.def.cannon !== undefined) return gunOutput(part, name);
     if (part.def.grapple !== undefined) return this.grapples.output(part, name);
+    if (part.def.canopy !== undefined) return this.canopies.output(part, name);
     return undefined;
   }
 
@@ -3678,7 +3721,9 @@ export class World {
         ? (part) => gunOutput(part, name)
         : def.grapple !== undefined
           ? (part) => this.grapples.output(part, name)
-          : () => undefined;
+          : def.canopy !== undefined
+            ? (part) => this.canopies.output(part, name)
+            : () => undefined;
     let tail: OutputReader;
     if (name === 'charge') {
       const resource = def.resource;
@@ -4675,6 +4720,8 @@ export class World {
     if (this.noSmokeJam) h.addString('noSmokeOrJam');
     // Grapple ropes (Batch). None adds nothing, so worlds without grapples hash as before.
     this.grapples.hashInto(h, this.gh());
+    // Parachutes and balloons (air). None adds nothing, so worlds without them hash as before.
+    this.canopies.hashInto(h);
     // Repair tanks and jobs. A robot that never got an order through adds nothing, so worlds without repair hash as before.
     hashRepairs(h, this.robots, this.tickCount, this.dt);
     // Held keys and toggles shape the future, so they are state too.

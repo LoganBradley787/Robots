@@ -66,7 +66,7 @@ function join(path: string, key: string): string {
 
 const DEF_KEYS = [
   'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage',
-  'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags',
+  'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'canopy', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags',
 ] as const;
 
 /** `crash.hardness`: a positive finite number no sum of shares can overflow, with what the scale means in the error. */
@@ -343,6 +343,30 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
     const maxLength = r.positive(g, 'maxLength', 'grapple');
     if (maxLength < minLength) r.fail('grapple.maxLength', 'must be at least minLength');
     def.grapple = { reach: r.positive(g, 'reach', 'grapple'), reelSpeed: r.positive(g, 'reelSpeed', 'grapple'), minLength, maxLength };
+  }
+  if (o.canopy !== undefined) {
+    const c = r.obj(o.canopy, 'canopy', ['nodes', 'line', 'width', 'mass', 'health', 'area', 'cd', 'volume', 'gas', 'packed', 'eject', 'fill']);
+    if (!def.inputs.some((ch) => ch.name === 'cut')) r.fail('canopy', 'a canopy must have a "cut" input');
+    if (c.packed === true && !def.inputs.some((ch) => ch.name === 'open')) r.fail('canopy', 'a packed canopy must have an "open" input');
+    const nodes = r.positive(c, 'nodes', 'canopy');
+    if (!Number.isInteger(nodes) || nodes > 9) r.fail('canopy.nodes', 'must be a whole number from 1 to 9');
+    const volume = r.num(c, 'volume', 'canopy');
+    if (volume < 0) r.fail('canopy.volume', 'must be 0 or more');
+    if (typeof c.packed !== 'boolean') r.fail('canopy.packed', 'must be true or false');
+    def.canopy = {
+      nodes,
+      line: r.positive(c, 'line', 'canopy'),
+      width: r.positive(c, 'width', 'canopy'),
+      mass: r.positive(c, 'mass', 'canopy'),
+      health: r.positive(c, 'health', 'canopy'),
+      area: r.positive(c, 'area', 'canopy'),
+      cd: r.positive(c, 'cd', 'canopy'),
+      volume,
+      gas: r.num(c, 'gas', 'canopy'),
+      packed: c.packed === true,
+      eject: r.positive(c, 'eject', 'canopy'),
+      fill: r.positive(c, 'fill', 'canopy'),
+    };
   }
   if (o.stretch !== undefined) {
     const so = r.obj(o.stretch, 'stretch', ['shape', 'min', 'max', 'massPerCell']);

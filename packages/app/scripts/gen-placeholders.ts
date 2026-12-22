@@ -809,6 +809,35 @@ function drawGrapple(): Canvas {
 }
 
 /**
+ * Parachute pack (air): a canvas bag strapped in a steel tray, the rip cord's red handle on top, and the line riser
+ * out of its top face (its arrow, where the canopy leaves).
+ */
+function drawParachute(): Canvas {
+  const cv = new Canvas(CELL, CELL);
+  plate(cv, 6, 30, 58, 62, hex('#6f747d'), OUTLINE, 2);
+  for (const [x, y] of [[12, 56], [52, 56]] as const) rivet(cv, x, y, 2.2);
+  plate(cv, 10, 10, 54, 46, hex('#c9b98f'), hex('#5a4a2a'), 2.5);
+  cv.fill(rect(10, 24, 54, 29), hex('#8a7a50'));
+  cv.fill(rect(29, 10, 35, 46), hex('#8a7a50'));
+  cv.fill(seg(32, 10, 32, 2, 3), hex('#d9d2c0'));
+  cv.fill(circle(44, 16, 4), hex('#d8402f'));
+  cv.fill(rect(14, 13, 22, 16), WHITE, 0.25);
+  return cv;
+}
+
+/** Balloon mount (air): a steel cleat with a winch drum, the line going up out of its top face. */
+function drawBalloonMount(): Canvas {
+  const cv = new Canvas(CELL, CELL);
+  plate(cv, 6, 34, 58, 62, hex('#6f747d'), OUTLINE, 2);
+  for (const [x, y] of [[12, 56], [52, 56]] as const) rivet(cv, x, y, 2.2);
+  shadedDisc(cv, 32, 30, 12, hex('#d8402f'));
+  cv.fill(ring(32, 30, 6, 11), hex('#6a1a12'), 0.5);
+  cv.fill(circle(32, 30, 3), hex('#1b1e23'));
+  cv.fill(seg(32, 18, 32, 2, 2), hex('#d9d2c0'));
+  return cv;
+}
+
+/**
  * Fabricator bay (M12): a U three cells wide and six tall, open at the top. Armored walls in dark steel with a
  * yellow and black band at the mouth, a lit strip down the inside of each wall, and a machine bed at the bottom.
  */
@@ -1312,6 +1341,8 @@ function main(): void {
     { name: 'part.radio', canvas: drawRadio() },
     { name: 'part.smoke', canvas: drawSmoke() },
     { name: 'part.grapple', canvas: drawGrapple() },
+    { name: 'part.parachute', canvas: drawParachute() },
+    { name: 'part.balloon', canvas: drawBalloonMount() },
     { name: 'part.piston', canvas: drawPiston() },
     { name: 'part.piston.mount', canvas: drawPistonMount() },
     { name: 'part.fabbay', canvas: drawFabBay() },

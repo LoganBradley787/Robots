@@ -17,6 +17,7 @@ import { RepairSparks } from '../render/RepairSparks';
 import { BoltsView } from '../render/BoltsView';
 import { SmokeView } from '../render/SmokeView';
 import { RopesView } from '../render/RopesView';
+import { CanopiesView } from '../render/CanopiesView';
 import { buildTerrainView } from '../render/TerrainView';
 import { buildGridView } from '../render/GridView';
 import { TERRAIN } from '../render/assetKeys';
@@ -162,6 +163,7 @@ export class WorldScreen {
   private shake = 0;
   private readonly smoke = new SmokeView();
   private readonly ropes = new RopesView();
+  private readonly canopies = new CanopiesView();
   private readonly stepper: FixedStepper;
   private readonly grid: Graphics;
   private readonly scale = new GroundScale();
@@ -271,6 +273,7 @@ export class WorldScreen {
     renderer.world.addChildAt(this.shells.root, renderer.world.getChildIndex(this.effects.root) + 1);
     renderer.world.addChildAt(this.smoke.root, renderer.world.getChildIndex(this.shells.root) + 1);
     renderer.world.addChildAt(this.ropes.root, renderer.world.getChildIndex(this.shells.root) + 1);
+    renderer.world.addChildAt(this.canopies.root, renderer.world.getChildIndex(this.ropes.root) + 1);
     // Beams glow over smoke and ropes.
     renderer.world.addChildAt(this.beams.root, renderer.world.getChildIndex(this.smoke.root) + 1);
     renderer.world.addChildAt(this.bolts.root, renderer.world.getChildIndex(this.beams.root) + 1);
@@ -1254,6 +1257,7 @@ export class WorldScreen {
     this.repairs.draw(this.world, alpha, simDt);
     this.smoke.draw(this.world.smokeClouds());
     this.ropes.draw(this.world.liveRopes());
+    this.canopies.draw(this.world.liveCanopies(), alpha);
     const focus = this.world.robots.find((r) => r.id === this.focusId);
     if (focus) this.cam = followTarget(this.cam, anchorPosition(this.world, focus, alpha), ticker.deltaMS / 1000);
     this.scale.visible = this.grid.visible;

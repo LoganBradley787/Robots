@@ -289,6 +289,30 @@ export interface SmokeSpec {
 }
 
 /**
+ * Air (`world/canopy.ts`): a parachute or a balloon, a few linked points on lines tied to the part's cell. The part is
+ * the pack and the tie: shoot it off and the canopy is loose. `nodes` points across the canopy (1: a round bag), each
+ * on a line `line` meters long, spread `width` meters edge to edge once filled, `mass` kg in all, `health` each panel
+ * (or the bag). It drags `0.5 * 1.2 * cd * area` times the square of its speed through the air, in proportion to how
+ * full it is; a bag of `volume` cubic meters of gas `gas` kg per cubic meter floats on air that thins with height.
+ * `packed`: it waits in the part until `open` goes above 0.5, streams out at `eject` m/s, and fills after `fill` meters
+ * of air through it. `cut` above 0.5 lets it go.
+ */
+export interface CanopySpec {
+  nodes: number;
+  line: number;
+  width: number;
+  mass: number;
+  health: number;
+  area: number;
+  cd: number;
+  volume: number;
+  gas: number;
+  packed: boolean;
+  eject: number;
+  fill: number;
+}
+
+/**
  * A grapple (Batch): while its `fire` input rises above 0.5 (once per press) it casts a ray out of its `acts` face up
  * to `reach` meters; what the ray hits first (a robot's part, debris, a loose body, or the ground) gets a rope joint
  * from the grapple to the hit point, `maxLength` at most and `minLength` at least. `reel` (-1 to 1, positive pulls in)
@@ -400,6 +424,8 @@ export interface PartDef {
   smoke?: SmokeSpec;
   /** Batch: the part is a grapple. It needs `acts`, `fire`, `reel`, and `release` inputs, and `hooked` and `length` outputs. */
   grapple?: GrappleSpec;
+  /** Air: the part holds a parachute or a balloon on lines (`world/canopy.ts`). It needs a `cut` input, and an `open` one when packed. */
+  canopy?: CanopySpec;
   /** M12: the part's size is set per placement (`size` on the placed part). */
   stretch?: StretchSpec;
   /** M12: the part builds things (a fabricator bay). It needs grips, `acts`, a `release` input, and `ready`, `progress`, and `built` outputs. */
