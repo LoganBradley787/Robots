@@ -134,14 +134,6 @@ export function validateBlueprint(raw: unknown, registry: PartRegistry): Validat
       else occupied.set(key, p.id);
     }
   }
-  // Heat: a radiator works only while its fins face a cell none of the robot's parts fill.
-  for (const p of src.parts) {
-    const def = registry.get(p.part);
-    if (def.radiator === undefined) continue;
-    const d = faceDir(rotateFace(def.acts ?? 'N', p.rot));
-    const at = occupied.get(`${p.x + d.x},${p.y + d.y}`);
-    if (at !== undefined) warn('RADIATOR_BLOCKED', `${p.id}'s fins face ${at}, so it cools nothing; turn it to face open air (the arrow in its token is the way its fins face), or move ${at}`, { partId: p.id, cell: { x: p.x, y: p.y } });
-  }
   for (const c of src.continuations) {
     if (!occupied.has(`${c.x},${c.y}`)) err('BAD_CONTINUATION', `'=' at (${c.x}, ${c.y}) does not continue a multi-cell part`, { cell: c });
   }
@@ -173,6 +165,14 @@ export function validateBlueprint(raw: unknown, registry: PartRegistry): Validat
   if (cores.length === 0) warn('NO_CORE', 'blueprint has no core; it will spawn as debris');
   const defs = blueprint.parts.filter((p) => registry.has(p.part)).map((p) => registry.get(p.part));
   if (defs.some((d) => d.reactor !== undefined) && !defs.some((d) => d.fuse === true)) warn('REACTOR_NO_FUSE', 'no batteries: power past its rating goes straight into the parts drawing it');
+  // Heat: a radiator works only while its fins face a cell none of the robot's parts fill.
+  for (const p of src.parts) {
+    const def = registry.get(p.part);
+    if (def.radiator === undefined) continue;
+    const d = faceDir(rotateFace(def.acts ?? 'N', p.rot));
+    const at = occupied.get(`${p.x + d.x},${p.y + d.y}`);
+    if (at !== undefined) warn('RADIATOR_BLOCKED', `${p.id}'s fins face ${at}, so it cools nothing; turn it to face open air (the arrow in its token is the way its fins face), or move ${at}`, { partId: p.id, cell: { x: p.x, y: p.y } });
+  }
 
   const rootId = rootPartId(blueprint, registry) as string;
   const plan = assemble(blueprint, registry, rootId);
