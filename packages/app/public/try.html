@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Robots: try the next builds</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { background: #14161a; color: #d8dce2; font: 15px/1.45 system-ui, sans-serif; margin: 0 auto; max-width: 1100px; padding: 24px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 28px 0 8px; color: #9fd0ff; border-bottom: 1px solid #2b3038; padding-bottom: 4px; }
+  p { margin: 6px 0; color: #aab1bb; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 6px 8px; vertical-align: top; border-bottom: 1px solid #22262d; }
+  td.name { width: 200px; }
+  td.keys { width: 190px; color: #c9b77a; font-family: ui-monospace, monospace; font-size: 13px; }
+  a { color: #7fc4ff; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .engine { background: #1c2027; border: 1px solid #2b3038; border-radius: 6px; padding: 10px 14px; margin: 14px 0; }
+  .engine a { margin-right: 14px; }
+  .engine a.on { color: #ffffff; font-weight: 600; }
+  code { color: #c9b77a; }
+  .new { color: #8fe08f; font-size: 12px; margin-left: 6px; }
+</style>
+</head>
+<body>
+<h1>Try the next builds (branch next/all)</h1>
+<p>Every link starts a duel on this same server. Duel pages open paused: press <code>Space</code> to play. <code>\</code> shows the debug overlay, <code>.</code> steps one tick.</p>
+
+<div class="engine">
+  Script engine for every link below:
+  <a href="#" data-engine="" class="on">Your saved setting</a>
+  <a href="#" data-engine="quickjs">QuickJS</a>
+  <a href="#" data-engine="v8">Fast scripts (the browser's V8)</a>
+  <span id="engine-note"></span>
+</div>
+
+<h2>Fast scripts (scriptspeed)</h2>
+<table>
+<tr><td class="name"><a class="demo" href="/?duel=titan-anvil-rw,titan-bastion-rw">Titan duel</a></td><td>Turn on Debug (<code>\</code>) and read the perf lines: with Fast scripts the scripts share drops from about 5 to under 2 ms a tick. The fight goes the same way on both engines. Pick the engine above.</td><td class="keys">Space, \</td></tr>
+<tr><td class="name"><a href="/">Sandbox, 100 drones</a></td><td>Sandbox menu: Unlimited energy, then Stress test, Hovering drones 100. Debug on. The engine line says how many scripts run on V8 and on QuickJS. Sandbox menu, "Fast scripts" switches engine (reloads).</td><td class="keys">\</td></tr>
+</table>
+
+<h2>Remote control (remote)</h2>
+<table>
+<tr><td class="name"><a class="demo" href="/?duel=wasp-nest,armored-car&xa=0&xb=120">Wasp nest</a></td><td>0 to 20 s: 12 wasps fly a ring over the nest. 20 to 40 s: a wall sweeping side to side. From 40 s: they attack the car. Violet debug lines are radio orders. X cuts the nest's radio: the wasps hold their last orders and fall.</td><td class="keys">1 ring, 2 wall, 3 attack, 4 hold, 0 timeline, X radio</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=wasp-nest,jam-post&xa=0&xb=28">Wasps jammed</a></td><td>The post lights a jammer at 15 s: the violet lines vanish for 5 s, the wasps drift on their last orders and are caught again.</td><td class="keys">\</td></tr>
+</table>
+
+<h2>Servos (servo)</h2>
+<table>
+<tr><td class="name"><a class="demo" href="/?duel=servo-walker,car&xb=-300">Servo walker</a></td><td>Hold D: four legs walk right in pairs. Let go and hold A: it swings its knees round (about 3 s), then walks left. Strip a leg off (STRIP in the toolbar) while it walks: it walks on.</td><td class="keys">D, A walk; W, S height</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=servo-flipper,car&xb=-393&yb=3">Servo flipper</a></td><td>The car drops onto the arm. Tap F: the arm snaps up and the car flies about 6 m.</td><td class="keys">F flip; D, A drive</td></tr>
+</table>
+
+<h2>Rope (rope)</h2>
+<table>
+<tr><td class="name"><a class="demo" href="/?duel=rope-hooker,enemy-truck&xa=-100&ya=2.5&xb=-82">Stick and reel in</a></td><td>0.5 s: the green end flies right, rope trailing. 0.75 s: it sticks to the truck. Then the drone reels itself in to 3 m, and the truck drags it along.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=rope-anchor,laser-sweeper&xa=-100&ya=6&xb=-82">Laser cuts a rope</a></td><td>0.6 s: the down rope sticks in the ground. About 3 s: the laser sweeps across and cuts it. At 5 s the drone flies off free.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=rope-anchor,car&xa=-100&ya=6&xb=-60">Anchor holds</a></td><td>At 5 s the drone leans to fly off and the rope holds it (it glows under pull). At 14 s it lets go and flies away.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=rope-lifter,car&xa=-100&ya=8&xb=-100.5">Lift a car</a></td><td>Sticks to the car under it, reels to 3 m, climbs 10 m with the car hanging.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=rope-drone,enemy-truck&xa=-100&ya=6&xb=-70">Rope by hand</a></td><td>V into the ground, then fly sideways and swing round the anchor. F at the truck from level, then R.</td><td class="keys">WASD fly, F side, V down, R reel, T pay out, X let go</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=titan-woodpecker,titan-anvil&xa=-60&xb=60">Titan anchors</a></td><td>Heavy. 20 short ropes tie the Woodpecker's floor down once it lands.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=rope-anchor,car&xa=-100&ya=6&xb=-60&terrain=flat">Rope in dirt<span class="new">together</span></a></td><td>The down rope sticks in a dirt cell. Click Dig in the world bar and dig near it: it holds. Dig the cell it is in: it lets go.</td><td class="keys">Space, Dig</td></tr>
+</table>
+
+<h2>Ion cannon and Limping (ion)</h2>
+<table>
+<tr><td class="name"><a class="demo" href="/?duel=ion-drone,enemy-gun-drone&xa=-100&xb=-30&ya=20&yb=25">Ion drone</a></td><td>From about 4 s violet bolts leave the right turret. A violet ring (6 m) where one lands, the enemy turns dark violet, its propellers stop and it falls; first big crash about 9.5 s.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=ion-tower,titan-anvil&xa=-80&xb=40">A titan patch goes dark</a></td><td>About 2.6 s and 4.3 s: a 6 m patch of the Anvil (about 24 parts) goes dark violet for 2 s. The tower dies at about 8 s.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=ion-tower,titan-anvil&xa=-80&xb=40&faraday=1">Armor shields (rejected option)</a></td><td>Same, with the Faraday rule: the Anvil's armored top stops it and nothing goes dark.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=gun-drone,enemy-gun-drone&xa=-120&xb=120&limp=1">Limping gunfight</a></td><td>Hurt parts smoke, sputtering propellers throw sparks, drones tilt as one side limps. Sandbox menu, World rules, Limping turns it on and off.</td><td class="keys">Space</td></tr>
+</table>
+
+<h2>Dock ports (dock)</h2>
+<table>
+<tr><td class="name"><a class="demo" href="/?duel=dock-car,dock-jet&xa=-10&xb=10&yb=6">Flying car</a></td><td>The car drives 4 s and stops, roof port open. The jet comes down: blue arcs, CLANK (about 11 s). The car flies on the jet's propellers 10 s, lands, lets it go ("dock-jet undocked"), and picks it up again around 32 s.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=hermit,hermit&xa=-60&xb=60">Hermit</a></td><td>Two gun cars with a gun drone docked on each roof. Around 40 to 50 s each shell releases its drone, which climbs to 14 m and fights from above.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=tender,enemy-artillery&xa=-230&xb=-30&ya=30&yb=3">Tender</a></td><td>Two drones launch and fight. Low or hurt, one flies home under an open belly port, CLANK, is mended and charged, and goes out again. First return was at about 83 s headless.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=dock-mother,dock-pup&xa=-8&xb=8&ya=4&yb=2">Mother and pup</a></td><td>The simple loop: dock, release, redock (CLANK at about 13, 27 and 42 s). Click the mother: L opens or shuts her port, R releases.</td><td class="keys">L latch, R release</td></tr>
+</table>
+
+<h2>Dirt and drills (terrain)</h2>
+<table>
+<tr><td class="name"><a class="demo" href="/?duel=mole,burrow&terrain=flat&xa=-100&xb=100">Mole against burrow</a></td><td>0 to 3 s: the burrow drills its foxhole. The mole dives under its smoke and tunnels; about 35 to 42 s it grinds up into the burrow from below.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=leech,armored-car&xa=-60&xb=-40">Leech</a></td><td>A drill drone flies over the car, comes down drill first, and grinds a part every quarter second down through the roof. The core goes at about 22 s.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=mudbomber,car&terrain=flat&xa=-100&xb=100">Mud bomber</a></td><td>From about 10 s each pass leaves lumps of dirt where the bombs burst, some hanging in the air.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=car,car&terrain=flat&xa=-20&xb=20">Dig by hand</a></td><td>Dig in the world bar, drag under a car: it stays up until nothing is under its wheels. Fill puts dirt anywhere, in the air too.</td><td class="keys">Dig, Fill, Brush, Esc</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=titan-anvil-rw,titan-mirage-rw&terrain=flat">Titans on dirt</a></td><td>Heavy. Craters where shells and missiles land, from about 30 s.</td><td class="keys">Space</td></tr>
+</table>
+
+<h2>Heat (heat)</h2>
+<table>
+<tr><td class="name"><a class="demo" href="/?duel=heat-car,heat-car-bare&heat=1">Radiators win</a></td><td>Both drive in about 30 s. From about 34 s they burn each other. The bare (right) laser goes red, orange and flickering, then near white and thin. The left one stays dull red with its three radiators glowing. The bare core goes at about 46 s.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=heat-car,heat-car-bare">Same, heat off</a></td><td>The bare car wins at about 46 s.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=heat-car-roof,heat-car-bare&heat=1">Radiators are targets</a></td><td>At about 34 s the bare car's beam sweeps the left roof and pops its radiators; the left laser then overheats too and loses at about 53 s.</td><td class="keys">Space</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=heat-car,heat-car-bare&heat=1&limp=1">Heat and Limping<span class="new">together</span></a></td><td>Both rules on: a hurt hot laser burns weaker still (the two multiply).</td><td class="keys">Space</td></tr>
+</table>
+
+<h2>Structure (stress)</h2>
+<table>
+<tr><td class="name"><a class="demo" href="/?duel=stress-wing,stress-wing-braced&xa=-30&xb=30&structure&xray">Thin wing against braced wing</a></td><td>X-ray on. 2 s: the tip boosters light; the thin wing's roots go white then red, crack, and at about 3.6 s both wings snap at the root and fall off burning. The braced twin holds.</td><td class="keys">Space, / X-ray</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=titan-anvil-rw,titan-anvil-r&structure&xray">Titans ram</a></td><td>Heavy. Around 14 s they meet: the front edges light up red and outer booster rows tear off. Compare without <code>&amp;structure</code>.</td><td class="keys">Space, /</td></tr>
+<tr><td class="name"><a class="demo" href="/?duel=titan-woodpecker-rw,titan-woodpecker-r&structure&xray">Woodpecker cracks</a></td><td>Heavy. First 2 s: two cracks in each long hull, then pieces drop for 10 s.</td><td class="keys">Space, /</td></tr>
+</table>
+
+<script>
+  // The engine choice adds `scripts=quickjs` or `scripts=v8` to every demo link (the address wins over the saved setting).
+  const links = [...document.querySelectorAll('a.demo')];
+  const base = links.map((a) => a.getAttribute('href'));
+  const pick = (engine) => {
+    links.forEach((a, i) => a.setAttribute('href', engine ? `${base[i]}&scripts=${engine}` : base[i]));
+    document.querySelectorAll('.engine a').forEach((a) => a.classList.toggle('on', a.dataset.engine === engine));
+    document.getElementById('engine-note').textContent = engine ? `links add &scripts=${engine}` : '';
+  };
+  document.querySelectorAll('.engine a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); pick(a.dataset.engine); }));
+</script>
+</body>
+</html>
