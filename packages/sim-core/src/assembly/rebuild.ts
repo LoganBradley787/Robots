@@ -139,7 +139,7 @@ export function rebuildRobot(host: RebuildHost, robot: Robot): Robot[] {
     const poses = piece.groups.map((g) => poseOf(g.originId) as GroupPose);
     const from = piece.groups.map((g) => motions.get(all.get(g.originId)?.group ?? -1));
     const at = poseOf(rootId) as { x: number; y: number };
-    const groups = buildBodies(physics, parts, piece, (g) => poses[g.index] as GroupPose);
+    const groups = buildBodies(physics, parts, piece, (g) => poses[g.index] as GroupPose, robot.blueprint.limbsPass === true);
     for (const g of groups) {
       const m = from[g.index];
       if (!m) continue;

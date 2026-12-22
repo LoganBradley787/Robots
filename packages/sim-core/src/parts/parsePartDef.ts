@@ -91,14 +91,17 @@ function channels(r: Reader, o: Obj, key: string): ChannelDef[] {
   return r.arr(o, key, '').map((c, i) => {
     const path = `${key}[${i}]`;
     const co = r.obj(c, path, ['name', 'min', 'max', 'default', 'holds']);
-    const ch: ChannelDef = { name: r.str(co, 'name', path), min: r.num(co, 'min', path), max: r.num(co, 'max', path), default: r.num(co, 'default', path) };
+    // Servo: an input whose default is null has no value until something writes it (NaN to the behavior), so a part
+    // can tell "not used" from any number (a rotator's `target`).
+    const unset = co.default === null && key === 'inputs';
+    const ch: ChannelDef = { name: r.str(co, 'name', path), min: r.num(co, 'min', path), max: r.num(co, 'max', path), default: unset ? NaN : r.num(co, 'default', path) };
     if (co.holds !== undefined) {
       if (co.holds !== true) r.fail(`${path}.holds`, 'must be true when present');
       if (key === 'outputs') r.fail(`${path}.holds`, 'is for inputs: only a script write can hold');
       ch.holds = true;
     }
     if (ch.min > ch.max) r.fail(`${path}.min`, 'must not exceed max');
-    if (ch.default < ch.min || ch.default > ch.max) r.fail(`${path}.default`, 'must be between min and max');
+    if (!unset && (ch.default < ch.min || ch.default > ch.max)) r.fail(`${path}.default`, 'must be between min and max (or null: no value until written)');
     return ch;
   });
 }

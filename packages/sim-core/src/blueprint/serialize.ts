@@ -46,6 +46,7 @@ export function toFileJson(bp: Blueprint, registry: PartRegistry, opts: { inline
   if (bp.corePriority !== undefined) out.corePriority = bp.corePriority;
   if (bp.autoControls === false) out.autoControls = false;
   if (bp.remote === true) out.remote = true;
+  if (bp.limbsPass === true) out.limbsPass = true;
   if (bp.bindings.length > 0) out.bindings = bp.bindings;
   if (bp.scripts.length > 0) out.scripts = bp.scripts.map((s) => scriptJson(s, opts));
   if (bp.cores && bp.cores.length > 0) {

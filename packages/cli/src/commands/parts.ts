@@ -30,6 +30,8 @@ const UNITS: Record<string, string> = {
   dampTime: 's',
   maxSpeed: 'rad/s',
   turnSpeed: 'rad/s',
+  servoSpeed: 'rad/s',
+  servoFrequency: 'Hz',
   range: 'rad',
   frequency: 'Hz',
   stroke: 'm',
@@ -52,7 +54,7 @@ function details(d: PartDef): string[] {
   if (d.joint?.kind === 'prismatic') out.push(`sliding joint mounted by its ${d.joint.mountFace} face at rotation 0: the part slides out of its cell the other way, carrying what is on its other faces, up to ${d.joint.maxForce} N`);
   else if (d.joint) out.push(`${d.joint.motor} motor joint mounted by its ${d.joint.mountFace} face, up to ${d.joint.maxTorque} N m`);
   if (d.collider) out.push(`${d.collider.shape} collider, radius ${d.collider.radius} m, friction ${d.collider.friction}`);
-  if (d.inputs.length > 0) out.push(`inputs: ${d.inputs.map((c) => `${c.name} ${c.min} to ${c.max}`).join(', ')}`);
+  if (d.inputs.length > 0) out.push(`inputs: ${d.inputs.map((c) => `${c.name} ${c.min} to ${c.max}${c.default !== c.default ? ' (off until something sets it)' : ''}`).join(', ')}`);
   if (d.outputs.length > 0) out.push(`outputs scripts can read: ${d.outputs.map((c) => c.name).join(', ')}`);
   if (d.autoControl) {
     const a = d.autoControl;

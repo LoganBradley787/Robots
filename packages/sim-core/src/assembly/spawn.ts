@@ -29,6 +29,7 @@ export function newPart(def: PartDef, p: PlacedPart): PartInstance {
     localY: 0,
     cut: undefined,
     aim: undefined,
+    aimRate: undefined,
     sensing: undefined,
     inbox: undefined,
     armed: undefined,
@@ -94,7 +95,7 @@ export function spawnRobot(physics: PhysicsWorld, registry: PartRegistry, bp: Bl
   const parts = new Map<string, PartInstance>();
   for (const p of bp.parts) parts.set(p.id, newPart(registry.get(p.part), p));
   // Spawned upright: every body at angle 0, each at its origin cell.
-  const groups = buildBodies(physics, parts, plan, (g) => ({ ...toWorld(cell(g.originId)), angle: 0 }));
+  const groups = buildBodies(physics, parts, plan, (g) => ({ ...toWorld(cell(g.originId)), angle: 0 }), bp.limbsPass === true);
 
   // A chunk's core: the primary core if the chunk has it, then corePriority, then blueprint order.
   const corePreference = [rootId, ...(bp.corePriority ?? []), ...bp.parts.map((p) => p.id)].filter((id) => {

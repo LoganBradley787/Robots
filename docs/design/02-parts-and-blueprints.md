@@ -387,6 +387,19 @@ Wreckage does not pile up for ever. A robot is **debris** when it broke off some
 - The app may fade the sprite before it goes (optional; the sim just removes the robot).
 - **Live pieces (integration):** a piece holding an armed part (a distance charge let go as a ground charge, a bomb) is not debris and never fades.
 
+## Servo: a rotator's `target` (2026-12-21)
+
+Logan wanted a rotator strong and fast enough to build a walking robot, with no leg parts. Both rotators now have a second input, `target` (-1 to 1 of the range, the same scale as the `angle` output), next to `turn`:
+
+- **Unset by default.** `target`'s default in the def is `null`: an input with no value until something writes it (`ChannelDef.default` is NaN; the parser allows `null` for inputs only). Its value lasts a tick like any input (no `holds`), so a script writes it every tick, or a key binding holds it. While nothing writes it the rotator is the plain rotator above, step for step: no robot that does not set it changes (golden hashes unchanged). A wreck's latched inputs skip the NaN in the hash, for the same reason. A script reads `null` for it while unset (`get(x, 'target')`, `p.in.target`, `p.spec.in.target.default`).
+- **What it does while set:** the rotator is a servo. Its aim runs its own profile toward the target: it speeds up at half the motor's torque over the inertia of the whole limb it swings, cruises at up to `servoSpeed` (rotator 10 rad/s, heavy rotator 6), and brakes to stop on the target. The motor holds it at `servoFrequency` (30 rad/s against the turret's 12) with gains sized on the whole limb: its own body and every body jointed below it, all about the hinge (`limbSplit` in `behaviors/rotator.ts`). The plain rotator sizes on its own body only, which leaves a hip with a knee below it about twenty times too soft to stand on (found by build/stride). The cap by the pair's reduced inertia stays, tightened for the stiffer frequency so the explicit motor stays stable (`min(2, 0.4 / (f dt))`, which is 2 at 12 rad/s).
+- **No integral term in servo mode:** at this stiffness a steady load sags under a degree (a 200 N m share of a hull on a leg: about half a degree), and an integral that wound up during a fast swing carried a 4 m arm well past its goal.
+- **Same strength, used:** the torque caps are unchanged (600 and 4000 N m). They were never what kept a walker from standing: the gains were. Power follows the torque the servo asks for (`powerDraw` times that share of the cap), so holding a heavy load costs energy, and the reaction torque lands on the hull like any motor's: a 22 kg car with a heavy rotator flipper flips itself over (the shipped flipper carries 60 kg of armor as ballast).
+- **Blocked:** the aim never runs more than 0.35 rad ahead of the joint, so a limb pressed against something does not wind up.
+- **New state:** `PartInstance.aimRate`, the profile's speed, hashed only once a servo has run (rotators that never were add nothing).
+- **`turn` while `target` is set** is ignored. When `target` stops being written, the rotator holds where the servo left it and `turn` works again.
+- Demos: `servo-walker` (four legs, each a hip rotator and a knee rotator with frames; an IK gait script; walks both ways, limps on when a leg is shot off) and `servo-flipper` (a heavy rotator throws a car parked on its arm about 6 m up).
+
 ## Rotator integral term (Batch)
 
 A rotator's position motor was a spring plus a damper, so a steady load (a missile's weight) left a small sag, about 0.5 degrees, and the missile left pointing slightly down. Now the motor has an integral term as well (`PhysicsWorld.step`, `setPositionMotor`'s `integralGain`; only position motors):

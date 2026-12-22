@@ -4673,6 +4673,8 @@ export class World {
         h.addF64(part.health);
         h.addString((part.cut ?? []).join(''));
         h.addF64(part.aim ?? 0);
+        // Servo: a servo's aim speed. A rotator never run as a servo adds nothing.
+        if (part.aimRate !== undefined) h.addF64(part.aimRate);
         // How burnt out a fuse is. A part frying never reached adds nothing.
         if (part.burnt !== undefined) h.addF64(part.burnt);
         // A sensor's power last tick decides what its scripts see next (M8). Other parts add nothing.
@@ -4740,6 +4742,8 @@ export class World {
       for (const [id, chans] of this.channels.get(robot.id) ?? []) {
         h.addString(id);
         for (const [name, v] of chans) {
+          // Servo: an input with no value (a rotator's unset `target`, NaN) adds nothing, so wrecks hash as before it.
+          if (v !== v) continue;
           h.addString(name);
           h.addF64(v);
         }

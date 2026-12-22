@@ -18,6 +18,8 @@ export interface PartInstance {
   cut?: Face[];
   /** A rotator's aim: radians relative to its base, within its range. */
   aim?: number;
+  /** Servo: how fast a servo's aim is moving, rad/s (its profile speeds up and brakes). Undefined until a servo runs. */
+  aimRate?: number;
   /** A sensor part (M8) or radio (Batch): whether it was switched on and powered on the last tick. Undefined until it first runs (sees). */
   sensing?: boolean;
   /**

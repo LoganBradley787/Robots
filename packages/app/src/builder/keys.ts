@@ -45,6 +45,7 @@ export function valueWords(value: number, ch: { min: number } | undefined): stri
 /** "-1 to 1, rests at 0.5": an input's range in plain words. */
 export function rangeWords(ch: ChannelDef): string {
   const n = (v: number): string => String(Number(v.toFixed(2)));
+  if (ch.default !== ch.default) return `${n(ch.min)} to ${n(ch.max)}, off until something sets it`;
   return `${n(ch.min)} to ${n(ch.max)}${ch.default !== 0 ? `, rests at ${n(ch.default)}` : ''}`;
 }
 

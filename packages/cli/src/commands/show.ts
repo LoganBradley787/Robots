@@ -67,6 +67,7 @@ export function showBlueprint(blueprint: unknown): { ok: boolean; text: string }
   lines.push(`mass: ${mass.toFixed(3)} kg, center of mass at cell (${(mx / mass).toFixed(3)}, ${(my / mass).toFixed(3)})`);
   if (st.power > 0) lines.push(`steady power: ${st.power} J/s from its reactors, against ${st.fullDraw} J/s with every part at full`);
   lines.push(`chunks: ${plan.chunks.length}, bodies: ${plan.groups.length}`);
+  if (bp.limbsPass === true) lines.push('limbs pass each other (limbsPass): bodies hanging off the hull by joints touch the hull, not each other');
   for (const grp of plan.groups) {
     const joint = grp.joint ? ` joint -> group ${grp.joint.parentGroup}` : '';
     lines.push(`  group ${grp.index}: ${grp.partIds.length} part${grp.partIds.length === 1 ? '' : 's'} origin ${grp.originId}${joint}`);

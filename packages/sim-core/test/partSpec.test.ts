@@ -52,7 +52,8 @@ describe('partSpec: a definition\'s static numbers (M16)', () => {
       const spec = partSpec(def);
       expect(Object.keys(spec).slice(0, 4)).toEqual(['in', 'config', 'powerDraw', 'maxHealth']);
       expect(Object.keys(spec.in)).toEqual(def.inputs.map((c) => c.name));
-      for (const c of def.inputs) expect(spec.in[c.name]).toEqual({ min: c.min, max: c.max, default: c.default });
+      // An input with no value until written (a rotator's `target`, NaN in the def) says null: plain data.
+      for (const c of def.inputs) expect(spec.in[c.name]).toEqual({ min: c.min, max: c.max, default: c.default === c.default ? c.default : null });
       expect(spec.config).toEqual(def.behaviorConfig ?? {});
       expect(spec.powerDraw).toBe(def.powerDraw);
       expect(spec.maxHealth).toBe(def.health);

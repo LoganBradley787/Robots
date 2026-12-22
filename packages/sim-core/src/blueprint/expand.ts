@@ -3,7 +3,7 @@ import type { Rotation } from '../parts/types';
 import { DEFAULT_LEGEND } from './legend';
 import type { Binding, BindingMode, Blueprint, CoreControls, Issue, LegendEntry, PlacedPart, Recipe, ScriptSpec } from './types';
 
-const TOP_KEYS = ['format', 'name', 'kind', 'grid', 'legend', 'parts', 'bindings', 'scripts', 'primaryCore', 'corePriority', 'autoControls', 'remote', 'cores', 'recipes', 'modules'];
+const TOP_KEYS = ['format', 'name', 'kind', 'grid', 'legend', 'parts', 'bindings', 'scripts', 'primaryCore', 'corePriority', 'autoControls', 'remote', 'limbsPass', 'cores', 'recipes', 'modules'];
 const MODES: readonly BindingMode[] = ['hold', 'toggle', 'pulse', 'script'];
 
 type Obj = Record<string, unknown>;
@@ -69,6 +69,9 @@ export function expandBlueprint(raw: unknown): { blueprint?: Blueprint; issues: 
   if (raw.remote !== undefined && typeof raw.remote !== 'boolean') {
     err('BAD_FORMAT', 'remote must be true or false', { path: 'remote' });
   }
+  if (raw.limbsPass !== undefined && typeof raw.limbsPass !== 'boolean') {
+    err('BAD_FORMAT', 'limbsPass must be true or false: true lets the robot\'s limbs pass each other', { path: 'limbsPass' });
+  }
   if (issues.length > 0) return { issues };
 
   const parts: PlacedPart[] = [];
@@ -89,6 +92,7 @@ export function expandBlueprint(raw: unknown): { blueprint?: Blueprint; issues: 
   if (raw.corePriority !== undefined) blueprint.corePriority = raw.corePriority as string[];
   if (raw.autoControls === false) blueprint.autoControls = false;
   if (raw.remote === true) blueprint.remote = true;
+  if (raw.limbsPass === true) blueprint.limbsPass = true;
   if (cores.length > 0) blueprint.cores = cores;
   if (recipes.length > 0) blueprint.recipes = recipes;
   if (modules.length > 0) blueprint.modules = modules;

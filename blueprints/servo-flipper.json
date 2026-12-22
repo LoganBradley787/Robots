@@ -1,0 +1,46 @@
+{
+  "format": 1,
+  "name": "servo-flipper",
+  "kind": "yours",
+  "grid": [
+    "A A A C B F f a a a a",
+    "W W . . . W . . . . ."
+  ],
+  "legend": {
+    "W": {
+      "part": "wheel",
+      "tags": [
+        "wheels"
+      ]
+    },
+    "f": {
+      "part": "heavyrotator",
+      "rot": 270,
+      "tags": [
+        "flipper"
+      ],
+      "auto": false
+    },
+    "a": {
+      "part": "frame",
+      "tags": [
+        "arm"
+      ]
+    },
+    "A": {
+      "part": "armorplate"
+    }
+  },
+  "scripts": [
+    {
+      "id": "flip",
+      "params": {
+        "down": -12,
+        "up": 75
+      },
+      "source": {
+        "file": "servo-flipper.flip.js"
+      }
+    }
+  ]
+}
