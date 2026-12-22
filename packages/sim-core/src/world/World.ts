@@ -4349,6 +4349,11 @@ export class World {
     type Owner = { robot: Robot; gg: GroupGraph; c: number; s: number; x: number; y: number };
     const byBody = new Map<BodyId, Owner>();
     for (const robot of this.robots) {
+      // A robot rebuilt since its graph was made (split, a part made or let go) gets a new graph on its own solve tick
+      // only: its forces until then are not gathered. A titan that keeps building rebuilds at most STRIDE ticks apart.
+      const had = this.graphs.get(robot);
+      const fresh = had !== undefined && had.version === robot.version && had.chunks === robot.chunks;
+      if (!fresh && (this.tickCount + robot.id) % STRIDE !== 0) continue;
       const graph = this.graphOf(robot);
       for (const gg of graph.groups) {
         const body = robot.groups[gg.group]?.bodyId;
@@ -4395,7 +4400,14 @@ export class World {
     // Contacts between bodies of one robot are inside it (a joint's parts touching), not outside forces.
     if (byBody.size > 0) {
       const inv = 1 / this.dt;
-      for (const ct of this.physics.contactImpulses(byBody.keys())) {
+      // Only parts on the outside of a group can touch anything: a titan's inside is most of its colliders.
+      const outside = (body: BodyId, owner: string | undefined): boolean => {
+        const o = byBody.get(body);
+        if (!o || owner === undefined) return true;
+        const i = o.gg.idNode.get(owner);
+        return i === undefined || o.gg.outer[i] === 1;
+      };
+      for (const ct of this.physics.contactImpulses(byBody.keys(), undefined, outside)) {
         const o1 = byBody.get(ct.body1);
         const o2 = byBody.get(ct.body2);
         if (o1 && o2 && o1.robot === o2.robot) continue;
@@ -4411,7 +4423,7 @@ export class World {
     for (const o of byBody.values()) spreadContacts(o.gg, this.dt);
     for (const robot of this.robots) {
       const graph = this.graphs.get(robot);
-      if (!graph) continue;
+      if (!graph || graph.version !== robot.version || graph.chunks !== robot.chunks) continue;
       const ticks = (this.structureTicks.get(robot) ?? 0) + 1;
       if ((this.tickCount + robot.id) % STRIDE !== 0) {
         this.structureTicks.set(robot, ticks);
@@ -4432,7 +4444,12 @@ export class World {
         const st = this.physics.state(body);
         solveGroup(gg, { w: st.w, gravity: this.gravityY, cos: cos(st.angle), sin: sin(st.angle), dt, ticks });
         if (settling) continue;
+        // Nothing over what it holds and nothing left to snap: no seam tires (the usual solve).
+        if (gg.over === 0 && !gg.due) continue;
+        gg.due = false;
         for (const b of gg.bonds) {
+          if (b.ratio <= 1 && !b.due) continue;
+          b.due = false;
           if (gg.gone[b.ia] === 1 || gg.gone[b.ib] === 1) continue;
           const was = b.a.strain?.get(b.b.id) ?? 0;
           const now = was + fatigueStep(b.ratio, dt);
@@ -4447,6 +4464,12 @@ export class World {
       if (snaps.length === 0) continue;
       // Worst first; ties in graph order (stable sort).
       snaps.sort((x, y) => y.ratio - x.ratio);
+      // Seams left for a later solve (past MAX_SNAPS) are looked at again then, whatever their load.
+      for (const b of snaps.slice(MAX_SNAPS)) {
+        b.due = true;
+        const gg = graph.groups.find((q) => q.nodes[b.ia] === b.a);
+        if (gg) gg.due = true;
+      }
       for (const b of snaps.slice(0, MAX_SNAPS)) {
         b.cutPart.cut = [...(b.cutPart.cut ?? []), ...b.cutFaces.filter((fc) => !(b.cutPart.cut ?? []).includes(fc))];
         b.a.strain?.delete(b.b.id);

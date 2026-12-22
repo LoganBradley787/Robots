@@ -21,7 +21,7 @@
  * Everything in fixed order (parts in their robot's order, cells in part order, faces N E S W), Float64, no Math.pow.
  */
 
-import type { Face, PartDef } from '../parts/types';
+import type { Face, FootprintCell, PartDef, Rotation } from '../parts/types';
 import type { Blueprint } from '../blueprint/types';
 import type { PartRegistry } from '../parts/registry';
 import { assemble } from '../assembly/assemble';
@@ -74,10 +74,13 @@ export function spreadContacts(g: GroupGraph, dt: number): void {
   }
 }
 
-/** Solves at least between remaking a group's sweep plans after parts are gone (0.5 s at STRIDE 3). */
-export const REPLAN = 10;
-/** Solve every this many ticks, with the forces of those ticks averaged (a titan's cells are many). */
-export const STRIDE = 3;
+/** Solves at least between remaking a group's sweep plans after parts are gone (0.5 s at STRIDE 6). */
+export const REPLAN = 5;
+/**
+ * Solve every this many ticks (10 a second), with the forces of those ticks averaged, staggered by robot id. A titan
+ * duel spends about a quarter less time than at 3; loads are averaged over 0.25 s anyway.
+ */
+export const STRIDE = 6;
 
 /** A part's full face strength (N): its def's `bond`, else its health times STRENGTH_PER_HEALTH. */
 export function bondOf(def: PartDef): number {
@@ -115,6 +118,8 @@ export interface Bond {
   load: number;
   raw: number;
   ratio: number;
+  /** Past its limit but left for a later solve (more than MAX_SNAPS at once): looked at again then. */
+  due?: boolean;
 }
 
 /** A rigid group's seams, cells and faces. */
@@ -144,6 +149,18 @@ export interface GroupGraph {
   /** Whether a face still holds (both its parts alive), and whether each node's part is gone (`pruneGone`). */
   falive: Uint8Array;
   gone: Uint8Array;
+  /** Per bond: its two nodes, and this solve's face strength and raw ratio (typed arrays for the hot loops). */
+  bondA: Int32Array;
+  bondB: Int32Array;
+  bondT: Float64Array;
+  bondRaw: Float64Array;
+  /** Per node: its part's face strength this solve. */
+  nodeStrength: Float64Array;
+  /** Seams over what they hold after the last solve (none: nothing can tire), and whether some snap is still due. */
+  over: number;
+  due?: boolean;
+  /** Per node: whether one of its cells is on the outside of the group (has an empty neighbor), so it can touch things. */
+  outer: Uint8Array;
   /** The two sweep layouts (horizontal lines, vertical lines). */
   sweeps: [SweepLayout, SweepLayout];
   /**
@@ -194,19 +211,38 @@ export function cellKey(x: number, y: number): number {
   return (x + 16384) * 32768 + (y + 16384);
 }
 
-const FACES: readonly Face[] = ['N', 'E', 'S', 'W'];
+const LOW_FACES: readonly Face[] = ['N', 'E'];
 const DIR: Readonly<Record<Face, { x: number; y: number }>> = { N: { x: 0, y: 1 }, E: { x: 1, y: 0 }, S: { x: 0, y: -1 }, W: { x: -1, y: 0 } };
 const OPP: Readonly<Record<Face, Face>> = { N: 'S', E: 'W', S: 'N', W: 'E' };
 
 /** A part's cells after its turn: blueprint cell and attaching faces (less cut ones). */
-function cellsOf(p: PartInstance): { x: number; y: number; faces: Face[] }[] {
+const BIT: Readonly<Record<Face, number>> = { N: 1, E: 2, S: 4, W: 8 };
+/** A footprint after a turn, as cell offsets and attaching faces (a bit mask, N E S W), kept per footprint and turn. */
+const turned = new WeakMap<readonly FootprintCell[], Map<number, { dx: number; dy: number; mask: number }[]>>();
+function turnedCells(fp: readonly FootprintCell[], rot: number): { dx: number; dy: number; mask: number }[] {
+  let byRot = turned.get(fp);
+  if (!byRot) turned.set(fp, (byRot = new Map()));
+  let cells = byRot.get(rot);
+  if (!cells) {
+    cells = fp.map((fc) => {
+      const off = rotateCell(fc, rot as Rotation);
+      let mask = 0;
+      for (const f of fc.faces) mask |= BIT[rotateFace(f, rot as Rotation)];
+      return { dx: off.x, dy: off.y, mask };
+    });
+    byRot.set(rot, cells);
+  }
+  return cells;
+}
+
+/** A part's cells after its turn: offset from its own cell and attaching faces (a bit mask, less cut ones). */
+function cellsOf(p: PartInstance): { dx: number; dy: number; mask: number }[] {
+  const cells = turnedCells(p.footprint ?? p.def.footprint, p.rot);
   const gone = p.cut;
-  return (p.footprint ?? p.def.footprint).map((fc) => {
-    const off = rotateCell(fc, p.rot);
-    let faces = fc.faces.map((f) => rotateFace(f, p.rot));
-    if (gone && gone.length > 0) faces = faces.filter((f) => !gone.includes(f));
-    return { x: p.x + off.x, y: p.y + off.y, faces };
-  });
+  if (!gone || gone.length === 0) return cells;
+  let cut = 0;
+  for (const f of gone) cut |= BIT[f];
+  return cells.map((c) => ({ dx: c.dx, dy: c.dy, mask: c.mask & ~cut }));
 }
 
 /** Builds every group's graph for a robot (parts in the robot's order). */
@@ -262,7 +298,7 @@ function buildGroup(group: number, nodes: PartInstance[]): GroupGraph {
   const cys: number[] = [];
   const cnodes: number[] = [];
   const cmass: number[] = [];
-  const cfaces: Face[][] = [];
+  const cfaces: number[] = [];
   const nodeCells: number[][] = [];
   const cellAt = new Map<number, number>();
   const idNode = new Map<string, number>();
@@ -273,8 +309,8 @@ function buildGroup(group: number, nodes: PartInstance[]): GroupGraph {
     let sx = 0;
     let sy = 0;
     for (const c of cells) {
-      const x = p.localX + c.x - p.x;
-      const y = p.localY + c.y - p.y;
+      const x = p.localX + c.dx;
+      const y = p.localY + c.dy;
       const k = cellKey(x, y);
       if (cellAt.has(k)) continue; // overlapping cells (should not happen): first part keeps it
       const ci = cxs.length;
@@ -283,7 +319,7 @@ function buildGroup(group: number, nodes: PartInstance[]): GroupGraph {
       cys.push(y);
       cnodes.push(i);
       cmass.push(0);
-      cfaces.push(c.faces);
+      cfaces.push(c.mask);
       mine.push(ci);
       sx += x;
       sy += y;
@@ -304,13 +340,13 @@ function buildGroup(group: number, nodes: PartInstance[]): GroupGraph {
   const bonds: Bond[] = [];
   for (let ci = 0; ci < nc; ci++) {
     const i = cnodes[ci] as number;
-    const faces = cfaces[ci] as Face[];
-    for (const f of FACES) {
-      if (f !== 'N' && f !== 'E') continue; // each face once, from its low cell
-      if (!faces.includes(f)) continue;
+    const faces = cfaces[ci] as number;
+    for (const f of LOW_FACES) {
+      // Each face once, from its low cell (N and E).
+      if ((faces & BIT[f]) === 0) continue;
       const d = DIR[f];
       const cj = cellAt.get(cellKey((cxs[ci] as number) + d.x, (cys[ci] as number) + d.y));
-      if (cj === undefined || !(cfaces[cj] as Face[]).includes(OPP[f])) continue;
+      if (cj === undefined || ((cfaces[cj] as number) & BIT[OPP[f]]) === 0) continue;
       const j = cnodes[cj] as number;
       let bond = -1;
       if (j !== i) {
@@ -352,16 +388,47 @@ function buildGroup(group: number, nodes: PartInstance[]): GroupGraph {
   const ffv = Int32Array.from(fv);
   const ffh = Uint8Array.from(fh);
   const sweeps: [SweepLayout, SweepLayout] = [layout(true, cx, cy, ffu, ffh), layout(false, cx, cy, ffu, ffh)];
-  return { group, nodes, px, py, mass, bonds, cx, cy, cnode: Int32Array.from(cnodes), cmass: Float64Array.from(cmass), nodeCells, cellAt, idNode, fu: ffu, fv: ffv, fh: ffh, fbond: Int32Array.from(fbond), falive: new Uint8Array(fbond.length).fill(1), gone: new Uint8Array(n), stale: false, planAge: 0, sweeps, fx: new Float64Array(nc), fy: new Float64Array(nc), kx: new Float64Array(nc), ky: new Float64Array(nc), hx: new Float64Array(nc), hy: new Float64Array(nc) };
+  return { group, nodes, px, py, mass, bonds, cx, cy, cnode: Int32Array.from(cnodes), cmass: Float64Array.from(cmass), nodeCells, cellAt, idNode, fu: ffu, fv: ffv, fh: ffh, fbond: Int32Array.from(fbond), falive: new Uint8Array(fbond.length).fill(1), gone: new Uint8Array(n), stale: false, planAge: 0, bondA: Int32Array.from(bonds.map((b) => b.ia)), bondB: Int32Array.from(bonds.map((b) => b.ib)), bondT: new Float64Array(bonds.length), bondRaw: new Float64Array(bonds.length), nodeStrength: new Float64Array(n), over: 0, outer: outerNodes(nodeCells, cxs, cys, cellAt), sweeps, fx: new Float64Array(nc), fy: new Float64Array(nc), kx: new Float64Array(nc), ky: new Float64Array(nc), hx: new Float64Array(nc), hy: new Float64Array(nc) };
+}
+
+/** Nodes with a cell that has an empty neighbor (no cell of the group there): only these can touch anything. */
+function outerNodes(nodeCells: number[][], cx: number[], cy: number[], cellAt: Map<number, number>): Uint8Array {
+  const out = new Uint8Array(nodeCells.length);
+  nodeCells.forEach((cells, i) => {
+    for (const c of cells) {
+      const x = cx[c] as number;
+      const y = cy[c] as number;
+      if (!cellAt.has(cellKey(x + 1, y)) || !cellAt.has(cellKey(x - 1, y)) || !cellAt.has(cellKey(x, y + 1)) || !cellAt.has(cellKey(x, y - 1))) {
+        out[i] = 1;
+        return;
+      }
+    }
+  });
+  return out;
 }
 
 /** Lays out cells by row (horizontal lines) or by column (vertical lines). */
 function layout(horizontal: boolean, cx: Int32Array, cy: Int32Array, fu: Int32Array, fh: Uint8Array): SweepLayout {
   const coord = horizontal ? cy : cx;
   const nc = coord.length;
-  const order: number[] = [];
-  for (let i = 0; i < nc; i++) order.push(i);
-  order.sort((p, q) => (coord[p] as number) - (coord[q] as number) || p - q);
+  // Cells by coordinate, then index (a counting sort: coordinates span a few hundred meters at most).
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < nc; i++) {
+    const v = coord[i] as number;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  const span = nc > 0 ? hi - lo + 1 : 0;
+  const count = new Int32Array(span + 1);
+  for (let i = 0; i < nc; i++) count[(coord[i] as number) - lo + 1] = (count[(coord[i] as number) - lo + 1] as number) + 1;
+  for (let k = 1; k <= span; k++) count[k] = (count[k] as number) + (count[k - 1] as number);
+  const order: number[] = new Array<number>(nc);
+  for (let i = 0; i < nc; i++) {
+    const at = (coord[i] as number) - lo;
+    order[count[at] as number] = i;
+    count[at] = (count[at] as number) + 1;
+  }
   const values: number[] = [];
   const cellStart: number[] = [];
   const layerOf = new Int32Array(nc);
@@ -529,11 +596,21 @@ export function solveGroup(g: GroupGraph, m: GroupMotion): void {
     lx[i] = (lx[i] as number) - mi * (ax - alpha * ry - w2 * rx);
     ly[i] = (ly[i] as number) - mi * (ay + alpha * rx - w2 * ry);
   }
-  // Each face's strength now (its bond's weaker part), and nothing measured yet.
-  for (const b of g.bonds) b.rating = Math.min(strengthOf(b.a), strengthOf(b.b));
+  // Each face's strength now (its bond's weaker part), and nothing measured yet. Strengths once per part.
+  const nn = g.nodes.length;
+  const ns = g.nodeStrength;
+  for (let i = 0; i < nn; i++) ns[i] = g.gone[i] === 1 ? 0 : strengthOf(g.nodes[i] as PartInstance);
+  const nb = g.bonds.length;
+  const { bondA, bondB, bondT, bondRaw } = g;
+  for (let e = 0; e < nb; e++) {
+    const sa = ns[bondA[e] as number] as number;
+    const sb = ns[bondB[e] as number] as number;
+    bondT[e] = sa < sb ? sa : sb;
+    bondRaw[e] = 0;
+  }
   for (let f = 0; f < nf; f++) {
     const bi = g.fbond[f] as number;
-    faceT[f] = bi < 0 ? 0 : (g.bonds[bi] as Bond).rating;
+    faceT[f] = bi < 0 ? 0 : (bondT[bi] as number);
     faceU[f] = 0;
   }
   g.planAge += 1;
@@ -545,17 +622,20 @@ export function solveGroup(g: GroupGraph, m: GroupMotion): void {
   g.plans ??= [planSweep(g, g.sweeps[0], true), planSweep(g, g.sweeps[0], false), planSweep(g, g.sweeps[1], true), planSweep(g, g.sweeps[1], false)];
   for (const plan of g.plans) runPlan(g, plan);
   const k = m.dt >= LOAD_SMOOTH ? 1 : m.dt / LOAD_SMOOTH;
-  for (const b of g.bonds) b.raw = 0;
   for (let f = 0; f < nf; f++) {
     const bi = g.fbond[f] as number;
-    if (bi < 0) continue;
-    const b = g.bonds[bi] as Bond;
-    if ((faceU[f] as number) > b.raw) b.raw = faceU[f] as number;
+    if (bi >= 0 && (faceU[f] as number) > (bondRaw[bi] as number)) bondRaw[bi] = faceU[f] as number;
   }
-  for (const b of g.bonds) {
+  let over = 0;
+  for (let e = 0; e < nb; e++) {
+    const b = g.bonds[e] as Bond;
+    b.rating = bondT[e] as number;
+    b.raw = bondRaw[e] as number;
     b.ratio += (b.raw - b.ratio) * k;
     b.load = b.ratio * b.rating;
+    if (b.ratio > 1) over += 1;
   }
+  g.over = over;
 }
 
 /**
