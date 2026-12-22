@@ -18,6 +18,11 @@ const lift = param('lift', 5, { min: 1, max: 10 }); // lift per radian (the wing
 const kp = param('kp', 12, { min: 0, max: 60 });
 const kd = param('kd', 2, { min: 0, max: 20 });
 const trim = param('trim', 1.2, { min: 0, max: 3 });
+// The wing comparison (notes/NEXT-air.md): `camber` sets the main wing's plates that far nose up as built (a
+// cambered wing lifts with the body level), and `flip` 1 turns them the other way whenever the plane is upside down.
+// 0 and 0, the default, is a wing that is the same both ways.
+const camber = param('camber', 0, { min: -1, max: 1 });
+const flip = param('flip', 0, { min: 0, max: 1 });
 const shell = param('shell', 300, { min: 50, max: 1000 }); // the gun's shell speed
 
 const G = 9.81;
@@ -74,7 +79,7 @@ function tick() {
       if ((d < 30 && closing > 0) || (closing < 0 && d < 60) || (ahead && Math.sin(aim) < -Math.sin((steep + 12) * DEG) && d < 150)) {
         state.phase = 'extend';
         state.passes++;
-        log('pass ' + state.passes + ' at ' + d.toFixed(0) + ' m, ' + v.toFixed(0) + ' m/s');
+        log('pass ' + state.passes + (right ? ' going right' : ' going left') + ' at ' + d.toFixed(0) + ' m, ' + v.toFixed(0) + ' m/s');
       }
     }
     if (state.phase === 'extend') {
@@ -113,12 +118,18 @@ function tick() {
   pull = clamp(pull, -maxG * G, maxG * G);
   const q = 0.5 * 1.2 * v * v;
   const aoa = clamp((pull * self.mass) / (q * area * lift), -maxAoa * DEG, maxAoa * DEG);
-  const err = wrap(path + aoa - self.angle);
+  // A wing set at an angle (camber) already lifts with the nose on the path: that much less nose is needed. Its
+  // share of the lift is the main wing's (4 of the 7 cells), the tail is never turned for it.
+  const upsideDown = Math.cos(self.angle) < 0;
+  const set_ = flip > 0.5 && upsideDown ? -camber : camber;
+  const inc = set_ * 20 * DEG * (4 / 7);
+  const err = wrap(path + aoa - inc - self.angle);
   // Positive deflect turns the tail's plates counterclockwise, which pitches the nose clockwise.
   // The tail's own lift fights any angle of attack (it is what keeps the nose into the air): it is turned against the
   // angle wanted (`trim`) so the nose holds it, and the error on top.
-  set('tail', 'deflect', clamp(-trim * aoa / (20 * DEG) - kp * err + kd * self.angVel, -1, 1));
+  set('tail', 'deflect', clamp(-trim * (aoa - inc) / (20 * DEG) - kp * err + kd * self.angVel, -1, 1));
   // Full power through a loop or below the cruise speed, easing off above it: the battery lasts about twice as long.
   set('engine', 'throttle', state.loop !== undefined || vy > 5 ? 1 : clamp(0.5 + 0.2 * (speed - v), 0.15, 1));
   set('guns', 'fire', fire ? 1 : 0);
+  set('wing', 'deflect', set_);
 }
