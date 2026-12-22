@@ -20,7 +20,8 @@ import { faceDir } from '../parts/faces';
  * The same for every part of a type, so it is sent with the layout, once per type (`frame.ts`), never per tick.
  */
 export interface ScriptPartSpec {
-  in: Record<string, { min: number; max: number; default: number }>;
+  /** `default` is null for an input with no value until something writes it (a rotator's `target`). */
+  in: Record<string, { min: number; max: number; default: number | null }>;
   config: Record<string, number>;
   powerDraw: number;
   maxHealth: number;
@@ -50,7 +51,7 @@ function numbers(o: object): Record<string, number> {
 /** A part definition's static numbers for scripts (`ScriptPartSpec`). */
 export function partSpec(def: PartDef): ScriptPartSpec {
   const inputs: ScriptPartSpec['in'] = {};
-  for (const c of def.inputs) inputs[c.name] = { min: c.min, max: c.max, default: c.default };
+  for (const c of def.inputs) inputs[c.name] = { min: c.min, max: c.max, default: c.default === c.default ? c.default : null };
   const spec: ScriptPartSpec = { in: inputs, config: numbers(def.behaviorConfig ?? {}), powerDraw: def.powerDraw, maxHealth: def.health };
   if (def.acts !== undefined) {
     spec.acts = FACE_DEGREES[def.acts];

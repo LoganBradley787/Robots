@@ -61,6 +61,7 @@ describe('This robot', () => {
     expect(mixed?.what).toBe('2 parts');
     expect(mixed?.inputs.map((c) => [c.name, c.on])).toEqual([
       ['turn', 1],
+      ['target', 1],
       ['fire', 1],
     ]);
     expect(mixed?.outputs.map((c) => c.name)).toEqual(expect.arrayContaining(['angle', 'sight', 'sightSide', 'aim']));
@@ -140,12 +141,12 @@ describe('completion', () => {
 
   it('after the name it offers that name\'s real inputs, and for get what it reports too', () => {
     expect(at('set("lift", "|')?.options).toEqual([{ label: 'throttle', detail: 'input, 0 to 1: off to full', rank: 0, kind: 'input' }]);
-    expect(at('set("turret", "t|')?.options.map((o) => o.label)).toEqual(['turn', 'fire']);
+    expect(at('set("turret", "t|')?.options.map((o) => o.label)).toEqual(['turn', 'target', 'fire']);
     const read = at(`get('gun', '|`);
     expect(read?.where).toBe('channel');
     expect(read?.options.map((o) => `${o.kind} ${o.label}`)).toEqual(['input fire', 'output sight', 'output sightSide', 'output sightId', 'output aim']);
     // A name that is not on the robot (yet): every input a part here has.
-    expect(at('set("nope", "|')?.options.map((o) => o.label)).toEqual(['throttle', 'turn', 'fire', 'on']);
+    expect(at('set("nope", "|')?.options.map((o) => o.label)).toEqual(['throttle', 'turn', 'target', 'fire', 'on']);
   });
 
   it('after self. and keys. it offers their members', () => {
