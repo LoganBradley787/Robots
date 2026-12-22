@@ -145,3 +145,15 @@ Goal (Logan): long casual fights without Unlimited energy. A reactor is the part
 - Scripts: `heat` and `load` outputs, `p.in.push`, `p.spec.reactor.power`, `cap`, `tau`, `burn`. `self.energy` still means what is stored, but no longer "time left": a reactor pilot adds steady power to its budget. A burnt-out battery reads `charge` 0 and is out of `self.energy.capacity`. How far along a burn is does not show: charge stays 1 of what it holds until it is all brown. `p.spec.resource` is the part's def, so it still says what a new one holds.
 - `World.reactors(id)` for readouts; `World.powered(id)` is "something stored or a reactor making something", because a robot on overdrive ends every tick with an empty pool and must keep its flames and sound.
 - Event `overload`, once per pool, not hashed.
+
+## Ion (power cut, 2026-12-22, branch next/ion)
+
+- **The ion cannon** (`ioncannon`, `Io^ Iov Io< Io>`) is a gun (`gun` block) with an `ion` block. Its shell is a slow (40 m/s) violet bolt that flies straight (`gun.gravity` 0), costs 400 J from its chunk's pool per shot (`gun.energy`; a shot the pool cannot pay is not fired), and fires once every 2.5 s.
+- **Where it lands** (any part, anyone's, or the ground), every **electric** part of any robot with a cell within `ion.radius` (6 m) goes dead for `ion.seconds` (2 s). The shooter's own parts too: keep 12 m off.
+- **Electric** (`weapons/ion.ts`, `isElectric`): a def's `electric` if it says, else a part that draws power (`powerDraw` above 0), holds energy, makes it (reactor, solar), or fires (a gun). Frames, armor, warheads, decouplers, fins, flares: untouched.
+- **Dead** (`status.ion`, the tick it comes back): it makes, holds, gives and uses nothing. Its behavior asks the pool for nothing and runs with a grant of 0 (a thruster pushes nothing, a wheel coasts, a rotator goes slack, a sensor sees nothing, a laser burns nothing). A dead battery is out of its pool: its charge waits in it. A dead reactor or solar panel makes nothing. A dead gun does not fire. Nothing is hurt.
+- **A dead core**: its scripts sit out (state, inbox and marks wait; no `setup()` again), and its robot's controls rest at their defaults (as if nobody held a key) until it comes back. Held keys work again the tick it does.
+- **No immunity**: a new hit sets the time again from that tick.
+- **Surge** (an experiment): with the cannon's `surge` input above 0.5 the shot holds the same parts at full instead (`status.surge`): every input at its max (throttle 1, spin full, fire on). It still draws power as usual.
+- **Faraday rule** (an experiment, off by default; `--faraday on`, `?faraday=1`, the Sandbox menu): a part with `ionShield` (armor plates) between the burst and a cell spares that cell. Logged as `world.faraday`, hashed only while on.
+- Nothing is hashed unless something was hit: the status slot and the shell's `ion` are added to the hash only when set.
