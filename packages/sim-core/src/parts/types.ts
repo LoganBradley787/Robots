@@ -365,6 +365,19 @@ export interface PartDef {
    */
   shellDamage?: number;
   /**
+   * Stress (prototype): what a seam to this part holds, N, under the `structure` world rule. A seam's rating is the
+   * smaller of its two parts' values. Absent: a default by category (`structure/structure.ts`). Unread when the rule
+   * is off.
+   */
+  bond?: number;
+  /**
+   * Stress: a fuse keeps its own `bond` rating; seams on it are not raised to the load the robot was built to carry
+   * (the shear pin). Unread when the rule is off.
+   */
+  bondFuse?: boolean;
+  /** Stress (prototype): a strain gauge. Its `load` and `fatigue` outputs read the worst seam within `reach` cells. */
+  strainGauge?: { reach: number };
+  /**
    * Share of a laser beam's damage the part takes (Logan, 2026-10-24: lasers burnt through titans' armor in full, so
    * two laser titans tunnelled to cores and armor stopped mattering). 1 when absent. Armor plates are 0.25.
    */

@@ -1,0 +1,17 @@
+{
+  "id": "shearpin",
+  "name": "Shear pin",
+  "category": "Structure",
+  "about": "A fuse for structure: its seams hold only 800 N, so under the structure rule it is the seam that goes first.",
+  "footprint": [{ "x": 0, "y": 0, "faces": ["N", "E", "S", "W"] }],
+  "mass": 0.5,
+  "health": 30,
+  "bond": 800,
+  "bondFuse": true,
+  "build": 0.1,
+  "symmetry": 1,
+  "inputs": [],
+  "outputs": [],
+  "powerDraw": 0,
+  "sprite": { "frame": "part.shearpin" }
+}

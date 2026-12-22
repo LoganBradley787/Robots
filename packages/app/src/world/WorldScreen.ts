@@ -6,6 +6,8 @@ import { World, activeControls, keysScriptsRead, orientRaw, partWorldPose, rotat
 import type { Renderer } from '../render/Renderer';
 import { drawDebug } from '../render/DebugDraw';
 import { drawSensors, type SensorOverlay } from '../render/SensorDraw';
+import { StressView, seamText, xrayLegend } from '../render/StressView';
+import { Text } from 'pixi.js';
 import { interpolateState } from '../render/interpolate';
 import { burnRing } from '../render/burnRing';
 import { RobotView } from '../render/RobotView';
@@ -110,6 +112,9 @@ export interface WorldView {
   smooth: boolean;
   /** The Sandbox rule: smoke clouds and jammers blind, hide and weaken nothing. */
   noSmokeOrJam: boolean;
+  /** Stress (prototype): the structure rule and the X-ray view. */
+  structure: boolean;
+  xray: boolean;
   /** M16: whether a click removes the robot under it (the bar's Remove button). */
   removing: boolean;
   /** Whether a click picks a robot up, or puts the one held down (the bar's Move button). */
@@ -150,6 +155,11 @@ export class WorldScreen {
   /** One view per robot, by robot id. Rebuilt when the robot is (damage, a split), dropped when it is gone. */
   private views = new Map<number, RobotView>();
   private readonly effects = new Effects();
+  /** Stress (prototype): seams, cracks and the X-ray. */
+  private readonly stressView = new StressView();
+  /** The X-ray's color key, on the screen (not the world), bottom left. */
+  private readonly xrayKey = xrayLegend();
+  private readonly seamLabel = new Text({ text: '', style: { fontFamily: 'monospace', fontSize: 12, fill: 0xffffff, stroke: { color: 0x000000, width: 3 } } });
   /** M15: the world's sound. It only listens. */
   readonly sound: SoundScene;
   private readonly shells = new ShellsView();
@@ -268,6 +278,10 @@ export class WorldScreen {
     this.lastHash = world.hash();
     this.grid = buildGridView({ minX: -60, maxX: 60, minY: -2, maxY: 30 });
     renderer.world.addChildAt(this.effects.root, renderer.world.getChildIndex(renderer.bodies) + 1);
+    renderer.world.addChildAt(this.stressView.root, renderer.world.getChildIndex(renderer.bodies) + 1);
+    this.stressView.root.addChild(this.seamLabel);
+    this.xrayKey.visible = false;
+    renderer.worldHud.addChild(this.xrayKey);
     renderer.world.addChildAt(this.shells.root, renderer.world.getChildIndex(this.effects.root) + 1);
     renderer.world.addChildAt(this.smoke.root, renderer.world.getChildIndex(this.shells.root) + 1);
     renderer.world.addChildAt(this.ropes.root, renderer.world.getChildIndex(this.shells.root) + 1);
@@ -389,6 +403,7 @@ export class WorldScreen {
     this.eventCursor = 0;
     next.setUnlimitedEnergy(this.unlimitedWanted);
     next.setNoSmokeOrJam(this.noSmokeJamWanted);
+    next.setStructure(this.structureWanted);
     this.home();
     this.lastHash = next.hash();
     this.stepper.reset();
@@ -811,6 +826,32 @@ export class WorldScreen {
     this.world.setNoSmokeOrJam(this.noSmokeJamWanted);
   }
 
+  /** Stress (prototype): the structure rule, kept over Clear robots like the energy switch. */
+  private structureWanted = false;
+
+  toggleStructure(): void {
+    this.structureWanted = !this.world.structure;
+    this.world.setStructure(this.structureWanted);
+  }
+
+  setStructure(on: boolean): void {
+    this.structureWanted = on;
+    this.world.setStructure(on);
+  }
+
+  /** Stress: the X-ray view (key /): robots dim, every seam colored by its load. */
+  toggleXray(): void {
+    this.stressView.xray = !this.stressView.xray;
+  }
+
+  setXray(on: boolean): void {
+    this.stressView.xray = on;
+  }
+
+  get xray(): boolean {
+    return this.stressView.xray;
+  }
+
   toggleBackground(): void {
     const sky = this.renderer.sky;
     sky.renderable = !sky.renderable;
@@ -1005,6 +1046,7 @@ export class WorldScreen {
       toggleDebug: () => {
         this.debugVisible = !this.debugVisible;
       },
+      toggleXray: () => this.toggleXray(),
       camera: () => {
         if (!this.cam.follow) {
           this.cam = setFollow(this.cam, true);
@@ -1247,6 +1289,26 @@ export class WorldScreen {
       );
     }
     const simDt = time.paused ? 0 : (ticker.deltaMS / 1000) * time.timeScale;
+    // Stress: the X-ray dims every robot so its seams show; cracked seams under load spit sparks.
+    const xray = this.stressView.xray && this.world.structure;
+    // A robot held by Move keeps its own dimming (0.35).
+    for (const [id, v] of this.views) v.root.alpha = xray ? 0.3 : id === this.held?.id ? 0.35 : 1;
+    this.xrayKey.visible = xray;
+    if (xray) this.xrayKey.position.set(24, this.renderer.screenHeight - 120);
+    const pointerAt = this.pointer ? screenToWorld(this.cam, this.pointer.sx, this.pointer.sy, this.renderer.screenWidth, this.renderer.screenHeight) : undefined;
+    this.stressView.draw(this.world, alpha, simDt, pointerAt);
+    for (const spot of this.stressView.sparkSpots(this.world)) if (Math.random() < simDt * 6) this.effects.creak(spot.x, spot.y);
+    for (const spot of this.stressView.groanSpots(this.world)) this.sound.groan(spot.x, spot.y, spot.ratio, simDt);
+    const seam = this.stressView.hovered;
+    this.seamLabel.visible = seam !== undefined;
+    if (seam && pointerAt) {
+      this.seamLabel.text = seamText(seam);
+      // The label lives in the world layer: kept the same size on screen whatever the zoom.
+      const at = toScreen(pointerAt);
+      const z = this.cam.zoom > 0 ? 1 / this.cam.zoom : 1;
+      this.seamLabel.scale.set(z);
+      this.seamLabel.position.set(at.x + 14 * z, at.y + 14 * z);
+    }
     this.effects.update(simDt);
     this.shells.draw([...this.world.liveShells(), ...this.world.spentShells()], alpha);
     this.beams.draw(this.world, alpha, simDt, this.cam.zoom);
@@ -1323,6 +1385,8 @@ export class WorldScreen {
       unlimitedEnergy: this.world.unlimitedEnergy,
       smooth,
       noSmokeOrJam: this.world.noSmokeOrJam,
+      structure: this.world.structure,
+      xray: this.stressView.xray,
       removing: this.removeArmed,
       moving: this.moveArmed,
       stripping: this.stripArmed,
@@ -1356,6 +1420,10 @@ export class WorldScreen {
       if (notice) this.onNotice?.(notice);
       if (ev?.kind === 'explosion') this.effects.explosion(ev.x, ev.y, ev.radius);
       if (ev?.kind === 'decoupled') this.effects.spark(ev.x, ev.y);
+      if (ev?.kind === 'snap') {
+        this.effects.snap(ev.x, ev.y, ev.nx, ev.ny);
+        this.shake = Math.max(this.shake, 6);
+      }
       if (ev?.kind === 'shellHit') this.effects.hit(ev.x, ev.y);
       // M15: charged guns. A ring of light at the barrel on firing (and a jolt of the camera for the cannon), a
       // blue-white burst where a bolt takes a part, a grey-blue puff on a backfire.

@@ -109,6 +109,8 @@ function details(d: PartDef): string[] {
     out.push(`gun: while fire is above 0.5, ${g.rate} shells a second out of its ${d.acts ?? 'N'} face at ${g.speed} m/s; a shell falls under gravity, takes ${g.damage} off the first part it hits (anyone's, friends and its own robot too) and is gone after ${g.life} s; each leaves up to ${g.spread} degrees off the barrel's line (center weighted, the same every replay); ${g.recoil} N s of kick per shot; no energy`);
     out.push(`gun sight: looks ${g.range} m straight out of the barrel: sight (meters to the first thing, ${g.range} for nothing), sightSide (0 nothing, 1 own robot, 2 friend, 3 enemy, 4 nobody's, 5 terrain), sightId (the robot's contact id), aim (the barrel's world angle, radians)`);
   }
+  if (d.bond !== undefined) out.push(`seams (structure rule, prototype): a seam to this part holds ${d.bond} N (a seam's rating is the weaker side's); past it the seam tires, past 250% it snaps at once`);
+  if (d.strainGauge) out.push(`strain gauge: outputs load (the worst seam within ${d.strainGauge.reach} cells, as times its rating, 0 to 3) and fatigue (0 to 1); 0 when the structure rule is off`);
   if (d.shellDamage !== undefined) out.push(`armor: takes ${d.shellDamage} of a shell's damage (${Math.ceil(d.health / (5 * d.shellDamage))} hits from a 5 damage shell); blasts hurt it in full`);
   if (d.beamDamage !== undefined) out.push(`armor: takes ${d.beamDamage} of a laser beam's damage`);
   if (d.solar) out.push(`solar: adds ${d.solar.power} J/s (times the cosine of the angle between its ${d.acts ?? 'N'} face and straight up, nothing when level or down) to its chunk's energy pool while its ${d.acts ?? 'N'} face points up; it fills batteries, cells, and cores up to their capacity; no inputs or outputs`);

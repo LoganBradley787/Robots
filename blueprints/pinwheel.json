@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "name": "pinwheel",
+  "kind": "yours",
+  "grid": [
+    ".  .  .  .  .  .  Z  .  .  .  .  .  d",
+    "F  F  s  g  g  g  C  g  g  g  s  F  F",
+    "k  .  .  .  .  .  Z  .  .  .  .  .  ."
+  ],
+  "legend": {
+    "k": { "part": "booster", "rot": 0, "auto": false, "tags": ["spin"] },
+    "d": { "part": "booster", "rot": 180, "auto": false, "tags": ["spin"] },
+    "s": { "part": "shearpin" },
+    "g": { "part": "girder" }
+  },
+  "bindings": [{ "key": "b", "mode": "script", "script": "spin" }],
+  "scripts": [{ "id": "spin", "source": { "file": "pinwheel.spin.js" } }]
+}

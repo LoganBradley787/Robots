@@ -1,0 +1,42 @@
+{
+  "format": 1,
+  "name": "wing-ripper-girder",
+  "kind": "yours",
+  "grid": [
+    ".  .  .  .  .  p  G  p  .  .  .  .  .",
+    "g  g  g  g  g  g  C  g  g  g  g  g  g",
+    "k  k  k  .  Z  A  A  A  Z  .  k  k  k"
+  ],
+  "legend": {
+    "p": {
+      "part": "propeller",
+      "auto": false
+    },
+    "k": {
+      "part": "booster",
+      "rot": 0,
+      "auto": false,
+      "tags": [
+        "tip"
+      ]
+    },
+    "g": {
+      "part": "girder"
+    }
+  },
+  "bindings": [
+    {
+      "key": "h",
+      "mode": "script",
+      "script": "rip"
+    }
+  ],
+  "scripts": [
+    {
+      "id": "rip",
+      "source": {
+        "file": "wing-ripper-girder.rip.js"
+      }
+    }
+  ]
+}

@@ -5,6 +5,7 @@
   "about": "Holds 1500 energy.",
   "footprint": [{ "x": 0, "y": 0, "faces": ["N", "E", "S", "W"] }],
   "mass": 3,
+  "bond": 1500,
   "health": 30,
   "build": 0.6,
   "symmetry": 4,

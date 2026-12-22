@@ -338,6 +338,13 @@ export class PhysicsWorld {
   }
 
   /** The fixed step, seconds. */
+  /** Stress (prototype): told every `addForceAt` while set (the `structure` rule is on). */
+  private recorder: ((id: BodyId, fx: number, fy: number, px: number, py: number) => void) | undefined;
+
+  recordForces(recorder: ((id: BodyId, fx: number, fy: number, px: number, py: number) => void) | undefined): void {
+    this.recorder = recorder;
+  }
+
   get dt(): number {
     return this.stepSeconds;
   }
@@ -911,6 +918,7 @@ export class PhysicsWorld {
    */
   addForceAt(id: BodyId, fx: number, fy: number, px: number, py: number): void {
     const body = this.body(id);
+    if (this.recorder) this.recorder(id, fx, fy, px, py);
     const { a, b } = this.vectors(fx, fy, px, py);
     // `addForceAtPoint` as Rapier's own wrapper makes it, with two kept vectors in place of two made and freed each call.
     this.world.bodies.raw.rbAddForceAtPoint(body.handle, a, b, true);

@@ -1,6 +1,7 @@
 import { boundsOf } from './measure';
 import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
-import { movePartsBy, partAt, partCells, type Blueprint, type PartRegistry, type PlacedPart, type Rotation } from '@robots/sim-core';
+import { movePartsBy, partAt, partCells, type Blueprint, type PartRegistry, type PlacedPart, type Rotation, type StaticSeam } from '@robots/sim-core';
+import { loadColor } from '../render/StressView';
 import { applyCamera } from '../render/cameraView';
 import { createCamera, screenToWorld, zoomAt, ZOOM_MIN, type CameraState } from '../render/camera';
 import { addPartSprites } from '../render/partDraw';
@@ -59,6 +60,9 @@ export class BuilderScene {
   private readonly parts = new Container();
   private readonly ghost = new Container();
   private readonly overlay = new Graphics();
+  /** Stress (prototype): the builder's X-ray, seams at full throttle; those over their rating blink. */
+  private readonly stressG = new Graphics();
+  private readonly stressHot = new Graphics();
   private readonly texture: (name: string) => Texture;
   private bgSize = { w: 0, h: 0 };
   /** What the grid was last drawn for: it covers what is in view, however far the board is moved (it has no edge). */
@@ -73,7 +77,7 @@ export class BuilderScene {
     this.texture = frame;
     this.insets = insets;
     this.offset = { x: (insets.left - insets.right) / 2, y: (insets.top - insets.bottom) / 2 };
-    this.content.addChild(this.grid, this.parts, this.overlay, this.ghost);
+    this.content.addChild(this.grid, this.parts, this.stressG, this.stressHot, this.overlay, this.ghost);
     root.addChild(this.bg, this.content);
   }
 
@@ -351,8 +355,31 @@ export class BuilderScene {
     this.cam = { ...this.cam, x: (box.left + box.right) / 2, y: (box.bottom + box.top) / 2, zoom: Math.max(ZOOM_MIN, Math.min(selection ? 4 : 2, fit)) };
   }
 
+  /**
+   * Stress: draws the seams of `seams` (undefined clears it) as bars across each joint colored by load at full
+   * throttle; the parts dim while it shows. Seams over their rating go on a second layer that blinks.
+   */
+  drawStress(seams: readonly StaticSeam[] | undefined): void {
+    const g = this.stressG;
+    const hot = this.stressHot;
+    g.clear();
+    hot.clear();
+    this.parts.alpha = seams ? 0.35 : 1;
+    if (!seams) return;
+    for (const s of seams) {
+      const tx = -s.ny;
+      const ty = s.nx;
+      const a = toScreen({ x: s.x - tx * 0.42, y: s.y - ty * 0.42 });
+      const b = toScreen({ x: s.x + tx * 0.42, y: s.y + ty * 0.42 });
+      const layer = s.ratio >= 1 ? hot : g;
+      layer.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: loadColor(s.ratio), width: 0.22 * PIXELS_PER_METER, alpha: 0.95, cap: 'round' });
+    }
+  }
+
   /** Called every frame while the builder is visible. */
   frame(w: number, h: number): void {
+    // Seams over their rating blink, twice a second.
+    this.stressHot.alpha = Math.floor(performance.now() / 250) % 2 === 0 ? 1 : 0.15;
     if (this.bgSize.w !== w || this.bgSize.h !== h) {
       this.bg.clear().rect(0, 0, w, h).fill(BUILDER_BG);
       this.bgSize = { w, h };

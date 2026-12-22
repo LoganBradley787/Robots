@@ -1,0 +1,20 @@
+{
+  "id": "straingauge",
+  "name": "Strain gauge",
+  "category": "Sensing",
+  "about": "Reads the worst seam load (load, 0 to 3 times the rating) and fatigue (0 to 1) within 3 cells. Reads 0 when the structure rule is off.",
+  "footprint": [{ "x": 0, "y": 0, "faces": ["N", "E", "S", "W"] }],
+  "mass": 0.3,
+  "health": 10,
+  "bond": 1000,
+  "build": 0.3,
+  "symmetry": 1,
+  "inputs": [],
+  "outputs": [
+    { "name": "load", "min": 0, "max": 3, "default": 0 },
+    { "name": "fatigue", "min": 0, "max": 1, "default": 0 }
+  ],
+  "powerDraw": 0,
+  "strainGauge": { "reach": 3 },
+  "sprite": { "frame": "part.straingauge" }
+}

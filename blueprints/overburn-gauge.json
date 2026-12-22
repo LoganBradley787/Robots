@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "name": "overburn-gauge",
+  "kind": "yours",
+  "grid": [
+    "F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F  F",
+    "k  k  k  k  k  k  k  k  F  k  k  k  k  k  k  k  k",
+    ".  .  .  .  .  .  t  .  F  .  .  .  .  .  .  .  .",
+    ".  .  .  .  A  A  A  A  A  A  A  A  A  .  .  .  .",
+    ".  .  .  .  .  .  .  Z  C  Z  .  .  .  .  .  .  ."
+  ],
+  "legend": {
+    "k": {
+      "part": "booster",
+      "rot": 0,
+      "auto": false
+    },
+    "t": {
+      "part": "straingauge",
+      "tags": [
+        "gauge"
+      ]
+    }
+  },
+  "bindings": [
+    {
+      "key": "b",
+      "mode": "script",
+      "script": "gentle"
+    }
+  ],
+  "scripts": [
+    {
+      "id": "gentle",
+      "source": {
+        "file": "overburn-gauge.gentle.js"
+      }
+    }
+  ]
+}

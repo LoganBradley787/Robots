@@ -5,6 +5,8 @@ export interface KeyActions {
   slower(): void;
   toggleDebug(): void;
   toggleGrid(): void;
+  /** Stress (prototype): the X-ray view of seams. */
+  toggleXray(): void;
   /** Re-follow the current robot if the camera was panned away, else switch to the next robot. */
   camera(): void;
   /** Clears every robot. Deliberately has no key; it is a toolbar button with a confirm. */
@@ -27,6 +29,7 @@ export const WORLD_KEYS: Readonly<Record<string, { action: WorldAction; label: s
   Backslash: { action: 'toggleDebug', label: 'toggles debug outlines' },
   Backquote: { action: 'toggleGrid', label: 'toggles the grid' },
   Comma: { action: 'camera', label: 'moves the camera between robots' },
+  Slash: { action: 'toggleXray', label: 'toggles the stress X-ray' },
 };
 
 /** Keys that are never robot keys even though they are not in the table (they switch screens or cancel). */
@@ -37,7 +40,7 @@ export function worldKeyAction(code: string): WorldAction | undefined {
 }
 
 /** How each world key reads on a key cap. */
-const CODE_CAP: Readonly<Record<string, string>> = { Space: 'Space', Period: '.', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`', Comma: ',' };
+const CODE_CAP: Readonly<Record<string, string>> = { Space: 'Space', Period: '.', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`', Comma: ',', Slash: '/' };
 
 /** The key that does a world action, as it reads on a key cap: read from the table, so the bar and its menus never say a key that is not the one. */
 export function worldKeyCap(action: WorldAction): string {
@@ -59,6 +62,7 @@ const KEY_TO_CODE: Record<string, string> = {
   '\\': 'Backslash',
   '`': 'Backquote',
   ',': 'Comma',
+  '/': 'Slash',
 };
 
 /** Synthetic events from automation tools can arrive with an empty code; fall back to the key. */

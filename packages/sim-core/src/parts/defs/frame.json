@@ -5,6 +5,7 @@
   "about": "Plain structure. Everything bolts to it.",
   "footprint": [{ "x": 0, "y": 0, "faces": ["N", "E", "S", "W"] }],
   "mass": 1,
+  "bond": 3000,
   "health": 60,
   "shellDamage": 0.25,
   "build": 0.2,

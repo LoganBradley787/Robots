@@ -6,6 +6,7 @@
   "footprint": [{ "x": 0, "y": 0, "faces": ["N", "E", "S", "W"] }],
   "mass": 20,
   "juice": 5,
+  "bond": 25000,
   "health": 250,
   "shellDamage": 0.1,
   "beamDamage": 0.25,

@@ -1,4 +1,5 @@
 import { footprintOf } from '../parts/footprint';
+import { crackOf, mendSeams } from '../structure/structure';
 import { faceDir, isRotation, opposite, rotateCell, rotateFace } from '../parts/faces';
 import type { PartRegistry } from '../parts/registry';
 import type { Face, FootprintCell, Rotation } from '../parts/types';
@@ -531,12 +532,14 @@ function heal(host: RepairHost, robot: Robot, id: string, upTo: number): Order {
   const i = attachGraph(robot).index.get(id);
   if (i !== undefined && welderReach(robot).reached[i] === 0) return { ok: false, why: 'cut off by a sale' };
   const to = Math.min(1, upTo);
-  if (!(part.health < to * part.def.health)) return { ok: false, why: 'full' };
+  // Stress: a cracked part (structure rule on) can be healed at full health; the heal mends its cracks.
+  const crack = crackOf(part);
+  if (!(part.health < to * part.def.health) && !(crack > 0.01)) return { ok: false, why: 'full' };
   // In use, or within a second of it (`BUSY_SECONDS`): a gun is not kept whole while it fires.
   if (busyTicks(part, host.tick, host.dt) > 0) return { ok: false, why: 'in use' };
   if ((robot.repair?.tank ?? 0) <= 0) return { ok: false, why: 'tank short' };
   const seconds = jobSeconds(part.def, part.footprint);
-  const gained = to - part.health / part.def.health;
+  const gained = Math.max(to - part.health / part.def.health, crack);
   startJob(robot, { kind: 'heal', part: id, left: 0, ticks: 0, paid: 0, to, rate: host.dt / seconds });
   return { ok: true, seconds: seconds * gained, cost: healCost(worth(part.def, part.footprint), gained) };
 }
@@ -858,11 +861,28 @@ function runJob(host: RepairHost, robot: Robot, r: RepairState, job: RepairJob):
   if (part.lastBusy === host.tick) return true;
   const had = part.health / part.def.health;
   const want = Math.min(job.rate, job.to - had);
-  if (want <= 0) return true;
+  if (want <= 0) {
+    // Stress: whole but cracked (only with the structure rule on). The heal mends the cracks at its rate, paid as
+    // health would be, until they are gone or the tank is.
+    const crack = crackOf(part);
+    if (!(crack > 0)) return true;
+    const step = Math.min(job.rate, crack);
+    const cost = healCost(juice, step);
+    const paid = Math.min(cost, r.tank);
+    r.tank -= paid;
+    mendSeams(robot, part, cost > 0 ? (step * paid) / cost : step);
+    if (paid < cost || !(crackOf(part) > 0)) {
+      host.events.push({ tick: host.tick, robot: robot.id, kind: 'partHealed', part: part.id, health: part.health });
+      return true;
+    }
+    return false;
+  }
   const cost = healCost(juice, want);
   const paid = Math.min(cost, r.tank);
   r.tank -= paid;
   part.health = (had + (cost > 0 ? (want * paid) / cost : want)) * part.def.health;
+  // Stress (fork 4 A): the heal mends the part's cracked seams by the share of health it gained.
+  mendSeams(robot, part, part.health / part.def.health - had);
   if (paid < cost || want < job.rate) {
     host.events.push({ tick: host.tick, robot: robot.id, kind: 'partHealed', part: part.id, health: part.health });
     return true;

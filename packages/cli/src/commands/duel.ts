@@ -52,6 +52,7 @@ export interface DuelOptions {
   bounds?: Bounds | false;
   /** The Sandbox rule that turns off what smoke and jammers do to sensors, from tick 0. */
   noSmokeOrJam?: boolean;
+  structure?: boolean;
   /** Seconds between rows of the report (default 10). */
   sampleEverySeconds?: number;
   /** More robots (`--add`), placed for side a or b; they never decide the match. */
@@ -209,6 +210,8 @@ export interface DuelReport {
   timing: { avgMs: number; p95Ms: number; worstMs: number; scriptMs: number; restMs: number; callsPerTick: number };
   /** Per script file, the most one call used (`timedHost`), busiest first. Absent from reports kept before it. */
   scriptPeaks?: ScriptPeak[];
+  /** Stress (prototype): every seam that snapped under the structure rule. Absent when none did. */
+  snaps?: { t: number; robot: number; a: string; b: string; load: number; rating: number }[];
   finalHash: string;
 }
 
@@ -439,6 +442,7 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
       watches.push(new SideWatch(robot));
     }
     if (opts.noSmokeOrJam) world.setNoSmokeOrJam(true);
+    if (opts.structure) world.setStructure(true);
     const [wa, wb] = watches as [SideWatch, SideWatch];
     const watchOf = (robot: number): SideWatch | undefined => watches[teamOf.get(robot) ?? -1];
 
@@ -534,6 +538,10 @@ export async function duel(a: DuelEntry, b: DuelEntry, opts: DuelOptions): Promi
         callsPerTick: scripts.calls / run,
       },
       scriptPeaks: clock.peaks(),
+      ...(() => {
+        const snaps = world.events.flatMap((e) => (e.kind === 'snap' ? [{ t: e.tick * world.dt, robot: e.robot, a: e.a, b: e.b, load: e.load, rating: e.rating }] : []));
+        return snaps.length > 0 ? { snaps } : {};
+      })(),
       finalHash: world.hash(),
     };
   } finally {
@@ -643,6 +651,13 @@ export function formatDuel(r: DuelReport): string {
   lines.push(`length: ${f(r.length)} s (${r.ticks} ticks)${r.length < r.seconds ? `, stopped ${GRACE_SECONDS} s after the first loss` : ''}`);
   const t = r.timing;
   lines.push(`time per tick on this machine: ${f(t.avgMs)} ms average, ${f(t.p95Ms)} ms 95th percentile, ${f(t.worstMs)} ms worst (scripts ${f(t.scriptMs)}, the rest ${f(t.restMs)}, ${t.callsPerTick.toFixed(1)} script calls per tick)`);
+  for (const sn of (r.snaps ?? []).slice(0, 40)) lines.push(`t=${f(sn.t)} snap robot ${sn.robot} ${sn.a}|${sn.b} at ${Math.round(sn.load)} N of ${Math.round(sn.rating)} N`);
+  if ((r.snaps?.length ?? 0) > 40) {
+    lines.push(`and ${(r.snaps?.length ?? 0) - 40} more snaps`);
+    const per = new Map<number, number>();
+    for (const sn of r.snaps ?? []) per.set(Math.floor(sn.t), (per.get(Math.floor(sn.t)) ?? 0) + 1);
+    lines.push(`snaps by second: ${[...per].map(([s, n]) => `${s}s ${n}`).join(', ')}`);
+  }
   lines.push(`hash: ${r.finalHash}`);
   return lines.join('\n');
 }

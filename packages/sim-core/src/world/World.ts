@@ -49,6 +49,7 @@ import { Grapples, type GrappleHost } from './grapple';
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
 import { busyTicks, jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
+import { applyFloors, buildGraph, carryLoads, CONTACT_LOADS, designFloors, cellKey, fatigueStep, MAX_SNAPS, SETTLE, SNAP_NOW, solveGroup, type Bond, type RobotGraph } from '../structure/structure';
 
 export interface SpawnRecord {
   tick: number;
@@ -150,7 +151,9 @@ export type WorldEvent =
   /** A script's heal job ended: `part` is at `health`, where it was told to stop or where the tank ran out. */
   | { tick: number; robot: number; kind: 'partHealed'; part: string; health: number }
   /** A build job could not finish (`why`); what it took from the tank went back. */
-  | { tick: number; robot: number; kind: 'repairFailed'; part: string; why: string };
+  | { tick: number; robot: number; kind: 'repairFailed'; part: string; why: string }
+  /** Stress (prototype): the seam between parts `a` and `b` snapped at `x`, `y`, at `load` N of its `rating`. */
+  | { tick: number; robot: number; kind: 'snap'; a: string; b: string; x: number; y: number; nx: number; ny: number; load: number; rating: number };
 
 /** M15: the velocity change in one step (m/s) from which a hit is logged as an `impact` event. */
 export const IMPACT_HEARD = 2;
@@ -456,6 +459,16 @@ export class World {
    */
   private noSmokeJam = false;
   private pendingNoSmokeJam: boolean | undefined;
+  /**
+   * Stress (prototype): the `structure` world rule. Off by default; while off no structure code runs, nothing is
+   * recorded and nothing is hashed, so old worlds hash as before.
+   */
+  private structureOn = false;
+  private pendingStructure: boolean | undefined;
+  /** Each robot's bond graph, rebuilt when its bodies are. */
+  private graphs = new Map<Robot, RobotGraph>();
+  /** Forces recorded this tick while the rule is on: body, force, world point. */
+  private recordedForces: number[] = [];
   /** Robots put down by hand since the last step (`moveRobot`), for that step's log entry. */
   private movedByHand: RobotMove[] = [];
   /** While a robot is put down by hand: where its bodies go, read by its rebuild in place of where they are (`motion`). */
@@ -649,6 +662,11 @@ export class World {
     this.gravityY = opts.gravityY ?? -9.81;
     this.physics = new PhysicsWorld(this.gravityY, this.dt);
     this.file = file;
+    // Stress: a world file can start with the structure rule on (`structure: true`).
+    if (file.structure === true) {
+      this.structureOn = true;
+      this.physics.recordForces((id, fx, fy, px, py) => this.recordedForces.push(id, fx, fy, px, py));
+    }
     const built = buildWorld(this.physics, file);
     built.boxIds.forEach((id, i) => {
       const b = file.boxes[i];
@@ -781,6 +799,13 @@ export class World {
       this.noSmokeJam = this.pendingNoSmokeJam;
     }
     this.pendingNoSmokeJam = undefined;
+    if (this.pendingStructure !== undefined) {
+      change.structure = this.pendingStructure;
+      this.structureOn = this.pendingStructure;
+      this.physics.recordForces(this.structureOn ? (id, fx, fy, px, py) => this.recordedForces.push(id, fx, fy, px, py) : undefined);
+      if (!this.structureOn) this.graphs.clear();
+    }
+    this.pendingStructure = undefined;
     if (this.movedByHand.length > 0) {
       change.move = this.movedByHand;
       this.movedByHand = [];
@@ -834,6 +859,7 @@ export class World {
     this.runCannons();
     this.weaponBodies = undefined;
     this.grapples.run(this.gh());
+    if (this.structureOn) this.runStructure();
     this.damagePhase();
     this.fadeDebris();
     this.removeFallen();
@@ -3649,6 +3675,12 @@ export class World {
     if (name === 'armed' && part.armed !== undefined) return part.armed ? 1 : 0;
     if (name === 'burning' && part.def.decoy !== undefined) return (part.burn ?? 0) > 0 ? 1 : 0;
     if (name === 'jamming' && part.def.jammer !== undefined) return (part.burn ?? 0) > 0 ? 1 : 0;
+    if (part.def.strainGauge !== undefined && (name === 'load' || name === 'fatigue')) {
+      const holder = part.holder;
+      if (!holder) return 0;
+      const s = this.strainNear(holder, part, part.def.strainGauge.reach);
+      return name === 'load' ? s.load : s.fatigue;
+    }
     if (part.def.reactor !== undefined && (name === 'heat' || name === 'load')) return name === 'heat' ? (part.heat ?? 0) : (part.load ?? 0);
     if (part.def.gun !== undefined || part.def.laser !== undefined || part.def.cannon !== undefined) return gunOutput(part, name);
     if (part.def.grapple !== undefined) return this.grapples.output(part, name);
@@ -3688,7 +3720,15 @@ export class World {
     else if (name === 'armed') tail = (part, pool, reads) => (part.armed !== undefined ? (part.armed ? 1 : 0) : rest(part, pool, reads));
     else if (name === 'burning' && def.decoy !== undefined) tail = (part) => ((part.burn ?? 0) > 0 ? 1 : 0);
     else if (name === 'jamming' && def.jammer !== undefined) tail = (part) => ((part.burn ?? 0) > 0 ? 1 : 0);
-    else if (def.reactor !== undefined && (name === 'heat' || name === 'load')) tail = name === 'heat' ? (part) => part.heat ?? 0 : (part) => part.load ?? 0;
+    else if (def.strainGauge !== undefined && (name === 'load' || name === 'fatigue')) {
+      const reach = def.strainGauge.reach;
+      tail = (part) => {
+        const holder = part.holder;
+        if (!holder) return 0;
+        const s = this.strainNear(holder, part, reach);
+        return name === 'load' ? s.load : s.fatigue;
+      };
+    } else if (def.reactor !== undefined && (name === 'heat' || name === 'load')) tail = name === 'heat' ? (part) => part.heat ?? 0 : (part) => part.load ?? 0;
     else tail = rest;
     const behavior = def.behavior === undefined ? undefined : BEHAVIORS.get(def.behavior);
     if (behavior?.output === undefined) return tail;
@@ -4281,6 +4321,195 @@ export class World {
     return this.pendingNoSmokeJam ?? this.noSmokeJam;
   }
 
+  /** Stress (prototype): the `structure` rule on or off, from the next tick on (logged, so replays match). */
+  setStructure(on: boolean): void {
+    this.pendingStructure = on === this.structureOn ? undefined : on;
+  }
+
+  get structure(): boolean {
+    return this.pendingStructure ?? this.structureOn;
+  }
+
+  /** A robot's bond graph, built anew when its bodies were rebuilt. */
+  private graphOf(robot: Robot): RobotGraph {
+    let g = this.graphs.get(robot);
+    if (!g || g.version !== robot.version || g.chunks !== robot.chunks) {
+      const was = g;
+      designFloors(robot);
+      g = buildGraph(robot);
+      applyFloors(g);
+      if (was) carryLoads(was, g);
+      this.graphs.set(robot, g);
+    }
+    return g;
+  }
+
+  /**
+   * Stress: after the physics step, every robot's seams take their load (`structure/structure.ts`): recorded forces
+   * and contacts go to the part they acted on, the solve spreads them through the bonds, fatigue grows, and the worst
+   * bonds past their limit snap (at most MAX_SNAPS a robot a tick): the smaller part's faces on that seam are cut and
+   * the damage phase splits the robot as a decoupler's would. Parts lose no health.
+   */
+  private runStructure(): void {
+    for (const robot of [...this.graphs.keys()]) if (this.byId.get(robot.id) !== robot) this.graphs.delete(robot);
+    // Where each body's forces go: its robot's group graph and a cell lookup.
+    const byBody = new Map<BodyId, { robot: Robot; gi: number }>();
+    for (const robot of this.robots) {
+      const graph = this.graphOf(robot);
+      graph.groups.forEach((gg, gi) => {
+        const body = robot.groups[gg.group]?.bodyId;
+        if (body !== undefined) byBody.set(body, { robot, gi });
+      });
+    }
+    const nodeAt = (body: BodyId, x: number, y: number): { gg: RobotGraph['groups'][number]; i: number } | undefined => {
+      const owner = byBody.get(body);
+      if (!owner) return undefined;
+      const gg = this.graphs.get(owner.robot)?.groups[owner.gi];
+      if (!gg || gg.nodes.length === 0) return undefined;
+      const st = this.physics.state(body);
+      const c = cos(st.angle);
+      const n = sin(st.angle);
+      const dx = x - st.x;
+      const dy = y - st.y;
+      const lx = c * dx + n * dy;
+      const ly = -n * dx + c * dy;
+      const direct = gg.cellNode.get(cellKey(Math.round(lx), Math.round(ly)));
+      if (direct !== undefined) return { gg, i: direct };
+      let best = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < gg.nodes.length; i++) {
+        const ex = (gg.px[i] as number) - lx;
+        const ey = (gg.py[i] as number) - ly;
+        const d = ex * ex + ey * ey;
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      return { gg, i: best };
+    };
+    const f = this.recordedForces;
+    for (let k = 0; k + 4 < f.length; k += 5) {
+      const hit = nodeAt(f[k] as number, f[k + 3] as number, f[k + 4] as number);
+      if (!hit) continue;
+      hit.gg.fx[hit.i] = (hit.gg.fx[hit.i] as number) + (f[k + 1] as number);
+      hit.gg.fy[hit.i] = (hit.gg.fy[hit.i] as number) + (f[k + 2] as number);
+    }
+    this.recordedForces = [];
+    // Contacts: the impulse on body1 is -j, on body2 +j (as `contactCrash` reads them), as a force over the step.
+    // Robot against robot (a ram) only with CONTACT_LOADS (off since the review fix): rams are crash damage's job, and a
+    // titan ram counted here put meganewtons through every seam and shredded both titans. Shots, debris and the ground
+    // still load seams.
+    const bodies = [...byBody.keys()];
+    if (bodies.length > 0) {
+      const inv = 1 / this.dt;
+      for (const ct of this.physics.contactImpulses(bodies)) {
+        const own1 = byBody.get(ct.body1);
+        const own2 = byBody.get(ct.body2);
+        // Contacts inside one rigid group are not outside forces.
+        if (own1 && own2 && own1.robot === own2.robot && own1.gi === own2.gi) continue;
+        if (!CONTACT_LOADS && own1 && own2 && own1.robot !== own2.robot) continue;
+        for (const [body, sign, ownerId] of [[ct.body1, -1, ct.owner1], [ct.body2, 1, ct.owner2]] as const) {
+          const owner = byBody.get(body);
+          if (!owner) continue;
+          const gg = this.graphs.get(owner.robot)?.groups[owner.gi];
+          if (!gg) continue;
+          let i = ownerId !== undefined ? (gg.idNode.get(ownerId) ?? -1) : -1;
+          if (i < 0) i = nodeAt(body, ct.px, ct.py)?.i ?? -1;
+          if (i < 0) continue;
+          gg.fx[i] = (gg.fx[i] as number) + sign * ct.jx * inv;
+          gg.fy[i] = (gg.fy[i] as number) + sign * ct.jy * inv;
+        }
+      }
+    }
+    for (const robot of this.robots) {
+      const graph = this.graphs.get(robot);
+      if (!graph) continue;
+      const snaps: Bond[] = [];
+      const settling = (this.tickCount - robot.spawnTick) * this.dt < SETTLE;
+      for (const gg of graph.groups) {
+        const body = robot.groups[gg.group]?.bodyId;
+        if (body === undefined || gg.bonds.length === 0) {
+          gg.fx.fill(0);
+          gg.fy.fill(0);
+          continue;
+        }
+        const st = this.physics.state(body);
+        solveGroup(gg, { angle: st.angle, w: st.w, gravity: this.gravityY, cos: cos(st.angle), sin: sin(st.angle), dt: this.dt });
+        if (settling) continue;
+        for (const b of gg.bonds) {
+          const strain = (b.a.strain ??= new Map<string, number>());
+          const was = strain.get(b.b.id) ?? 0;
+          const now = was + fatigueStep(b.ratio, this.dt);
+          if (now > 0) {
+            // Kept on both parts (the same number), so a heal on either finds its seams without a search.
+            strain.set(b.b.id, now > 1 ? 1 : now);
+            (b.b.strain ??= new Map<string, number>()).set(b.a.id, now > 1 ? 1 : now);
+          }
+          if (now >= 1 || b.ratio > SNAP_NOW) snaps.push(b);
+        }
+      }
+      if (snaps.length === 0) continue;
+      // Worst first: instant snaps by load ratio, then the rest; ties in graph order (stable sort).
+      snaps.sort((x, y) => y.ratio - x.ratio);
+      for (const b of snaps.slice(0, MAX_SNAPS)) {
+        b.cutPart.cut = [...(b.cutPart.cut ?? []), ...b.cutFaces.filter((fc) => !(b.cutPart.cut ?? []).includes(fc))];
+        b.a.strain?.delete(b.b.id);
+        b.b.strain?.delete(b.a.id);
+        this.dirty.add(robot);
+        const at = this.seamWorld(robot, b);
+        this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'snap', a: b.a.id, b: b.b.id, x: at.x, y: at.y, nx: at.nx, ny: at.ny, load: b.load, rating: b.rating });
+      }
+    }
+  }
+
+  /** A seam's middle and direction in the world. */
+  private seamWorld(robot: Robot, b: Bond): { x: number; y: number; nx: number; ny: number } {
+    const st = this.physics.state(robot.groups[b.a.group]?.bodyId ?? 0);
+    const c = cos(st.angle);
+    const n = sin(st.angle);
+    return { x: st.x + c * b.mx - n * b.my, y: st.y + n * b.mx + c * b.my, nx: c * b.nx - n * b.ny, ny: n * b.nx + c * b.ny };
+  }
+
+  /**
+   * Stress, for views: a robot's seams as last solved, world frame: middle, direction across the seam (a to b), load
+   * over rating, fatigue, load and rating. Empty while the rule is off.
+   */
+  bondView(robotId: number): { a: string; b: string; x: number; y: number; nx: number; ny: number; body: BodyId; lx: number; ly: number; lnx: number; lny: number; faces: number; ratio: number; fatigue: number; load: number; rating: number }[] {
+    const robot = this.byId.get(robotId);
+    const graph = robot ? this.graphs.get(robot) : undefined;
+    // A graph from before the robot was rebuilt (a split this tick) is stale until the next tick's solve.
+    if (!robot || !graph || !this.structureOn || graph.version !== robot.version || graph.chunks !== robot.chunks) return [];
+    const out: ReturnType<World['bondView']> = [];
+    for (const gg of graph.groups) {
+      if (!robot.groups[gg.group]) continue;
+      for (const b of gg.bonds) {
+        const w = this.seamWorld(robot, b);
+        out.push({ a: b.a.id, b: b.b.id, ...w, body: robot.groups[gg.group]?.bodyId ?? 0, lx: b.mx, ly: b.my, lnx: b.nx, lny: b.ny, faces: b.cutFaces.length, ratio: b.ratio, fatigue: b.a.strain?.get(b.b.id) ?? 0, load: b.load, rating: b.rating });
+      }
+    }
+    return out;
+  }
+
+  /** Stress: the worst load ratio and fatigue among a part's seams within `reach` cells (a strain gauge's reading). */
+  strainNear(robot: Robot, part: PartInstance, reach: number): { load: number; fatigue: number } {
+    if (!this.structureOn) return { load: 0, fatigue: 0 };
+    const graph = this.graphs.get(robot);
+    let load = 0;
+    let fatigue = 0;
+    for (const gg of graph?.groups ?? []) {
+      for (const b of gg.bonds) {
+        const dx = b.a.x - part.x;
+        const dy = b.a.y - part.y;
+        if (Math.abs(dx) > reach || Math.abs(dy) > reach) continue;
+        if (b.ratio > load) load = b.ratio;
+        const fa = b.a.strain?.get(b.b.id) ?? 0;
+        if (fa > fatigue) fatigue = fa;
+      }
+    }
+    return { load: load > 3 ? 3 : load, fatigue };
+  }
+
   /**
    * Every part with a known behavior plans its action, each chunk's pool grants what it can (`05`: proportional
    * brownout), then every action runs with its grant. Robots in spawn order, parts in blueprint order. `early` runs
@@ -4673,6 +4902,20 @@ export class World {
     }
     // The sandbox rule turning smoke and jammers off. Off adds nothing, so worlds without it hash as before.
     if (this.noSmokeJam) h.addString('noSmokeOrJam');
+    // Stress: the rule and every seam's fatigue. Off adds nothing, so worlds without it hash as before.
+    if (this.structureOn) {
+      h.addString('structure');
+      for (const robot of this.robots) {
+        for (const part of robot.parts.values()) {
+          if (!part.strain || part.strain.size === 0) continue;
+          h.addString(part.id);
+          for (const [other, v] of part.strain) {
+            h.addString(other);
+            h.addF64(v);
+          }
+        }
+      }
+    }
     // Grapple ropes (Batch). None adds nothing, so worlds without grapples hash as before.
     this.grapples.hashInto(h, this.gh());
     // Repair tanks and jobs. A robot that never got an order through adds nothing, so worlds without repair hash as before.

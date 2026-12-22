@@ -1,0 +1,37 @@
+{
+  "format": 1,
+  "name": "overburn-girder",
+  "kind": "yours",
+  "grid": [
+    "F  F  F  F  F  F  F  F  g  F  F  F  F  F  F  F  F",
+    "k  k  k  k  k  k  k  k  g  k  k  k  k  k  k  k  k",
+    ".  .  .  .  .  .  .  .  g  .  .  .  .  .  .  .  .",
+    ".  .  .  .  A  A  A  A  A  A  A  A  A  .  .  .  .",
+    ".  .  .  .  .  .  .  Z  C  Z  .  .  .  .  .  .  ."
+  ],
+  "legend": {
+    "g": {
+      "part": "girder"
+    },
+    "k": {
+      "part": "booster",
+      "rot": 0,
+      "auto": false
+    }
+  },
+  "bindings": [
+    {
+      "key": "b",
+      "mode": "script",
+      "script": "burn"
+    }
+  ],
+  "scripts": [
+    {
+      "id": "burn",
+      "source": {
+        "file": "overburn-girder.burn.js"
+      }
+    }
+  ]
+}

@@ -36,6 +36,10 @@ import laser from './defs/laser.json';
 import cannon from './defs/cannon.json';
 import lance from './defs/lance.json';
 import heavyrotator from './defs/heavyrotator.json';
+import girder from './defs/girder.json';
+import shearpin from './defs/shearpin.json';
+import straingauge from './defs/straingauge.json';
+import springleg from './defs/springleg.json';
 
 export class PartRegistry {
   private readonly defs = new Map<string, PartDef>();
@@ -102,6 +106,10 @@ const SHIPPED: Array<[string, unknown]> = [
   ['cannon.json', cannon],
   ['lance.json', lance],
   ['heavyrotator.json', heavyrotator],
+  ['girder.json', girder],
+  ['shearpin.json', shearpin],
+  ['straingauge.json', straingauge],
+  ['springleg.json', springleg],
   ['reactor.json', reactor],
   ['smallreactor.json', smallreactor],
 ];

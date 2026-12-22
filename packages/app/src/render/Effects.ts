@@ -86,6 +86,61 @@ export class Effects {
     });
   }
 
+  /**
+   * Stress: a seam snapped at (x, y), its normal (nx, ny) (meters, physics frame). A white flash along the seam, a
+   * fan of hot sparks thrown out both ways across it, and a puff of dust.
+   */
+  snap(x: number, y: number, nx: number, ny: number): void {
+    const p = toScreen({ x, y });
+    const r = PIXELS_PER_METER;
+    // Screen frame: y flipped.
+    const sx = nx;
+    const sy = -ny;
+    const tx = -sy;
+    const ty = sx;
+    this.add(p, 0.16, (g, t) => {
+      const k = t / 0.16;
+      g.moveTo(-tx * r * 0.6, -ty * r * 0.6).lineTo(tx * r * 0.6, ty * r * 0.6).stroke({ color: 0xffffff, width: 10 * (1 - k) + 2, alpha: 1 - k, cap: 'round' });
+      g.circle(0, 0, r * (0.3 + 0.9 * k)).fill({ color: FLASH, alpha: 0.7 * (1 - k) });
+    }, true);
+    for (let i = 0; i < 18; i++) {
+      const side = i % 2 === 0 ? 1 : -1;
+      const along = (Math.random() - 0.5) * 1.6;
+      const speed = (3 + Math.random() * 7) * r;
+      const vx = (sx * side + tx * along) * speed;
+      const vy = (sy * side + ty * along) * speed;
+      const life = 0.35 + Math.random() * 0.45;
+      const color = Math.random() < 0.5 ? 0xffd27a : 0xfff4d8;
+      this.add(p, life, (g, t) => {
+        const k = t / life;
+        const x1 = vx * t;
+        const y1 = vy * t + 6 * r * t * t;
+        g.moveTo(x1 - vx * 0.025, y1 - vy * 0.025).lineTo(x1, y1).stroke({ color, width: 2.2, alpha: 1 - k });
+      }, true);
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const life = 0.8 + Math.random() * 0.5;
+      this.add(p, life, (g, t) => {
+        const k = t / life;
+        g.circle(Math.cos(a) * r * 0.8 * k, Math.sin(a) * r * 0.5 * k - r * 0.4 * k, r * (0.25 + 0.4 * k)).fill({ color: DUST, alpha: 0.45 * (1 - k) });
+      });
+    }
+  }
+
+  /** Stress: a cracked seam working under load: one small spark spat out of it. */
+  creak(x: number, y: number): void {
+    const p = toScreen({ x, y });
+    const r = PIXELS_PER_METER;
+    const a = Math.random() * Math.PI * 2;
+    const speed = (1 + Math.random() * 2) * r;
+    const life = 0.25 + Math.random() * 0.2;
+    this.add(p, life, (g, t) => {
+      const k = t / life;
+      g.circle(Math.cos(a) * speed * t, Math.sin(a) * speed * t + 4 * r * t * t, 1.8).fill({ color: 0xffb347, alpha: 1 - k });
+    }, true);
+  }
+
   /** A shell hit something (M13): a tiny spark. */
   hit(x: number, y: number): void {
     const p = toScreen({ x, y });

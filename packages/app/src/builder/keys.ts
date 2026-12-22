@@ -258,7 +258,7 @@ export const KEYBOARD: ReadonlyArray<{ indent: number; keys: BoardKey[] }> = [
   },
   { indent: 0.5, keys: [...letters('QWERTYUIOP'), { code: 'BracketLeft', key: 'BracketLeft', label: '[' }, { code: 'BracketRight', key: 'BracketRight', label: ']' }] },
   { indent: 0.9, keys: [...letters('ASDFGHJKL'), { code: 'Backslash', key: 'Backslash', label: '\\' }] },
-  { indent: 1.4, keys: [...letters('ZXCVBNM'), { code: 'Comma', key: 'Comma', label: ',' }, { code: 'Period', key: 'Period', label: '.' }] },
+  { indent: 1.4, keys: [...letters('ZXCVBNM'), { code: 'Comma', key: 'Comma', label: ',' }, { code: 'Period', key: 'Period', label: '.' }, { code: 'Slash', key: 'Slash', label: '/' }] },
   {
     indent: 0,
     keys: [

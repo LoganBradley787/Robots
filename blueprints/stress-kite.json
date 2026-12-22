@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "name": "stress-kite",
+  "kind": "yours",
+  "grid": [
+    "p  .  p  .  p  .  G  .  p  .  p  .  p",
+    "F  F  F  s  g  g  C  g  g  s  F  F  F",
+    ".  .  .  .  g  B  t  B  g  .  .  .  .",
+    ".  .  .  .  l  .  .  .  l  .  .  .  ."
+  ],
+  "legend": {
+    "p": { "part": "propeller", "auto": false },
+    "s": { "part": "shearpin" },
+    "g": { "part": "girder" },
+    "t": { "part": "straingauge", "tags": ["gauge"] },
+    "l": { "part": "springleg", "rot": 180 }
+  },
+  "bindings": [
+    { "key": "h", "mode": "script", "script": "hover" }
+  ],
+  "scripts": [
+    { "id": "hover", "source": { "file": "stress-kite.hover.js" } }
+  ]
+}

@@ -5,6 +5,7 @@
   "about": "Pushes the way it points. Weaker than a thruster, cheaper to run.",
   "footprint": [{ "x": 0, "y": 0, "faces": ["S", "E", "W"] }],
   "mass": 1,
+  "bond": 1000,
   "health": 15,
   "build": 0.2,
   "symmetry": 4,

@@ -37,6 +37,9 @@ export interface WorldActions {
   toggleSmooth(): void;
   /** The Sandbox rule that turns off what smoke clouds and jammers do to sensors. */
   toggleNoSmokeOrJam(): void;
+  /** Stress (prototype): the structure rule and its X-ray view. */
+  toggleStructure(): void;
+  toggleXray(): void;
   toggleDeployTeam(): void;
   /** M15: sound off and on, its volume (0 to 1), and whether far sounds arrive late. */
   toggleMute(): void;
@@ -123,6 +126,8 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
               title="For big fights. When scripts would make the game lag, the slowest sit out a tick and keep what they set; each still runs at least every 4th tick. A fresh run may then not repeat exactly, but its saved replay does."
             />
             <Row label="Smoke and jammers do nothing" state={onOff(v.noSmokeOrJam)} on={v.noSmokeOrJam} onPick={actions.toggleNoSmokeOrJam} title="Smoke pods and jammers still go off and show, but blind and hide nothing, and smoke no longer weakens lasers. Flares still fool sensors." />
+            <Row label="Structure: seams crack and snap" state={onOff(v.structure)} on={v.structure} onPick={actions.toggleStructure} title="Prototype. Every seam between two parts carries a load. Past its rating it tires and cracks, and it snaps for good when worn out or hit hard: the robot splits there. Girders hold 12 kN, shear pins 800 N." />
+            <Row label="Stress X-ray  [/]" state={onOff(v.xray)} on={v.xray} onPick={actions.toggleXray} title="Dims the robots and colors every seam by its load: blue light, yellow 65%, white-hot at its rating, red past 150%. Cracks in white. Hover a seam for its numbers. Needs Structure on." />
             <div class="mi-sep" />
             <div class="wblock" title="Drops a crowd of scripted robots around the middle of the screen, to see how the sim copes. Turn on Debug for the numbers, and Unlimited energy so the drones do not run dry and fall.">
               <div class="wb-head">Stress test</div>
