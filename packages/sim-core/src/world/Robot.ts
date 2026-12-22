@@ -119,9 +119,10 @@ export interface PartInstance {
   dock?: DockState;
   /**
    * Combine: on a guest's core while it is docked into another robot: who it was, so it wakes as itself when its piece
-   * comes off (its name, its scope in the host, its team). Hashed once set.
+   * comes off (its name, its scope in the host, its team, and its blueprint's own `remote` and `limbsPass`, which the
+   * host's blueprint does not carry). Hashed once set.
    */
-  guestOf?: { name: string; scope: string; team: number };
+  guestOf?: { name: string; scope: string; team: number; remote?: true; limbsPass?: true };
   /** M12: the part's cells when they differ from its def's (a stretchy part placed at another size). */
   readonly footprint?: FootprintCell[];
   /** The robot it was last listed under (`partLists`): the one holding it, once that robot's lists are up to date. Derived, never hashed. */

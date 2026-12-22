@@ -116,6 +116,9 @@ export interface StartGuest {
   core: string | undefined;
   name: string;
   scope: string;
+  /** Its recipe's own `remote` and `limbsPass`, for when it wakes as itself. */
+  remote?: true;
+  limbsPass?: true;
 }
 
 /**
@@ -173,7 +176,7 @@ export function dockAll(bp: Blueprint, registry: PartRegistry): { ok: true; blue
     for (const [id, faces] of seamCuts(cur.parts, added, newPort.id, registry)) cuts.set(id, faces);
     const coreAt = recipe.blueprint.parts.indexOf(root);
     const core = registry.get(root.part).role === 'core' ? added[coreAt]?.id : undefined;
-    guests.push({ core, name: recipe.blueprint.name, scope });
+    guests.push({ core, name: recipe.blueprint.name, scope, ...(recipe.blueprint.remote === true ? { remote: true as const } : {}), ...(recipe.blueprint.limbsPass === true ? { limbsPass: true as const } : {}) });
     cur = result.blueprint;
   }
   return { ok: true, blueprint: cur, guests, cuts };

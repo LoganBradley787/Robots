@@ -53,7 +53,7 @@ import { compareText } from '../replay/compareText';
 import { WIND_ACT } from '../behaviors/cannon';
 import type { Binding, Blueprint, CoreControls, PlacedPart, ScriptSpec } from '../blueprint/types';
 import { scopedView } from '../control/target';
-import { Grapples, type GrappleHost, type RopeHazard, type RopeView } from './grapple';
+import { Grapples, type GrappleHost, type RopeGround, type RopeHazard, type RopeView } from './grapple';
 import { clampPose, dockParts, partner, runDocks, type DockHost, type Snap } from './dock';
 import { dockFace } from '../behaviors/dock';
 import { dockAll, dockTurn, guestAnchor, movePart, ownBlueprint, seamCuts, unscopeTags, unscoped } from '../assembly/absorb';
@@ -764,7 +764,7 @@ export class World {
       }
       for (const g of docking.guests) {
         const core = g.core === undefined ? undefined : robot.parts.get(g.core);
-        if (core) core.guestOf = { name: g.name, scope: g.scope, team };
+        if (core) core.guestOf = { name: g.name, scope: g.scope, team, ...(g.remote ? { remote: true as const } : {}), ...(g.limbsPass ? { limbsPass: true as const } : {}) };
       }
       robot.firstCopy ??= ownParts;
       if (docking.cuts.size > 0) this.dirty.add(robot);
@@ -2550,7 +2550,8 @@ export class World {
       host.parts.set(p.id, inst);
       if (src.id === guest.primaryCoreId) guestCore = inst;
     });
-    if (guestCore) guestCore.guestOf = { name: guest.name, scope, team: guest.team };
+    // Remote and limbsPass are the guest blueprint's own, not the host's: kept with who it was, for when it wakes.
+    if (guestCore) guestCore.guestOf = { name: guest.name, scope, team: guest.team, ...(isRemote(guest) ? { remote: true as const } : {}), ...(own.limbsPass === true ? { limbsPass: true as const } : {}) };
     if (socket.cut) socket.cut = socket.cut.filter((f) => f !== sFace);
     const at0 = this.poseOf(host, socket.id);
     const gid = guest.id;
@@ -2592,6 +2593,11 @@ export class World {
     if (!core || !was || coreId === undefined) return false;
     const parts = piece.blueprint.parts.filter((p) => piece.parts.has(p.id));
     piece.blueprint = unscoped(piece.blueprint, parts, coreId, was.scope, was.name);
+    // Its own remote and limbsPass, not the host's (unscoped starts from the host's blueprint).
+    delete piece.blueprint.remote;
+    delete piece.blueprint.limbsPass;
+    if (was.remote) piece.blueprint.remote = true;
+    if (was.limbsPass) piece.blueprint.limbsPass = true;
     for (const inst of piece.parts.values()) unscopeTags(inst, was.scope);
     piece.name = was.name;
     piece.team = was.team;
@@ -2619,6 +2625,7 @@ export class World {
       input: (robot, part, name) => this.channels.get(robot.id)?.get(part.id)?.get(name) ?? 0,
       muzzle: (robot, part) => this.muzzle(robot, part),
       hazards: () => this.ropeHazards,
+      ...(this.terra ? { terrain: ropeGround(this.terra) } : {}),
     });
   }
 
@@ -4552,6 +4559,12 @@ export class World {
   private readRadios(robot: Robot): RadioPose[] {
     const coreId = robot.primaryCoreId;
     if (coreId === undefined || !this.controllers.has(robot.id)) return [];
+    // Ion: a dead core neither sends nor hears (its scripts sit out and its controls rest), so its radio links drop.
+    // A dead radio drops out through its sensor behavior (no grant, not sensing).
+    if (this.ionized.length > 0) {
+      const core = robot.parts.get(coreId);
+      if (core !== undefined && ionDead(core)) return [];
+    }
     const out: RadioPose[] = [];
     const bubbles = this.jamBubbles();
     for (const kept of eyesOf(robot, coreId).radios) {
@@ -5394,6 +5407,8 @@ export class World {
           h.addString(part.guestOf.name);
           h.addString(part.guestOf.scope);
           h.addInt(part.guestOf.team);
+          if (part.guestOf.remote) h.addString('remote');
+          if (part.guestOf.limbsPass) h.addString('limbsPass');
         }
         // A gun's cooldown (M13). Other parts add nothing.
         if (part.def.gun !== undefined) h.addInt(part.cooldown ?? 0);
@@ -6107,4 +6122,28 @@ function busyPlan(def: PartDef): BusyStep[] {
     busyPlans.set(def, plan);
   }
   return plan;
+}
+
+/**
+ * A terrain grid for rope ends (`grapple.ts`, `RopeGround`): an end that touched a chunk holds the solid cell it went
+ * into (a little past the touch along its flight, else the solid cell nearest the touch), until that cell is dug.
+ */
+function ropeGround(terra: Terrain): RopeGround {
+  const g = terra.grid;
+  return {
+    isChunk: (body) => terra.isChunk(body),
+    cellAt: (x, y, dx, dy) => {
+      for (const d of [0.05, 0.3, 0.6]) {
+        const k = g.indexAt(x + dx * d, y + dy * d);
+        if (k >= 0 && g.mat[k] !== 0) return k;
+      }
+      for (const [ox, oy] of [[0, -0.05], [0, 0.05], [-0.05, 0], [0.05, 0]] as const) {
+        const k = g.indexAt(x + ox, y + oy);
+        if (k >= 0 && g.mat[k] !== 0) return k;
+      }
+      return undefined;
+    },
+    solid: (k) => g.mat[k] !== 0,
+    bodyOf: (k) => terra.bodyOfCell(k),
+  };
 }

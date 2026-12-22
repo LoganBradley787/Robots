@@ -65,6 +65,11 @@ export class Terrain {
     this.chunkBodies[chunk] = body;
   }
 
+  /** The chunk body holding cell `k` now (undefined when its chunk is all air). A rope end stuck in dirt holds by it. */
+  bodyOfCell(k: number): BodyId | undefined {
+    return this.chunkBodies[this.grid.chunkOf(k)];
+  }
+
   /** Whether a body is one of the grid's chunks. */
   isChunk(body: BodyId): boolean {
     return this.chunkBodies.includes(body);

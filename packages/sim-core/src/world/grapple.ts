@@ -23,8 +23,11 @@ import { cos, sin } from '../math/fdlibm';
  * Nothing here runs, makes a body or adds to the hash in a world where no rope is out.
  */
 
-/** The far end of a tied rope: one of a robot's parts (survives its robot being rebuilt), or a body that is nobody's. */
-type Target = { part: PartInstance } | { body: BodyId };
+/**
+ * The far end of a tied rope: one of a robot's parts (survives its robot being rebuilt), a cell of a terrain grid (holds
+ * until that very cell is dug, whatever happens to the cells around it), or a body that is nobody's.
+ */
+type Target = { part: PartInstance } | { cell: number } | { body: BodyId };
 
 /** Points in every drawn rope, ends included. */
 export const ROPE_POINTS = 14;
@@ -101,6 +104,23 @@ export interface GrappleHost {
   muzzle(robot: Robot, part: PartInstance): { x: number; y: number; dx: number; dy: number; vx: number; vy: number } | undefined;
   /** Shell paths and beams of this tick (only gathered while a rope is out). */
   hazards(): readonly RopeHazard[];
+  /** The world's terrain grid, when it has one (`terrain/Terrain.ts`). Absent: every ground is a plain body. */
+  readonly terrain?: RopeGround;
+}
+
+/**
+ * A terrain grid as a rope end sees it. Its chunks are fixed bodies at the grid's origin that are made again whenever a
+ * cell in them changes, so a rope stuck in dirt holds the cell, not the body: it lets go only when that cell is dug.
+ */
+export interface RopeGround {
+  /** Whether the body is one of the grid's chunks. */
+  isChunk(body: BodyId): boolean;
+  /** The solid cell an end touching the grid at (`x`, `y`), moving along (`dx`, `dy`), is stuck in, if any. */
+  cellAt(x: number, y: number, dx: number, dy: number): number | undefined;
+  /** Whether the cell still stands. */
+  solid(cell: number): boolean;
+  /** The chunk body that holds the cell now (it changes when the chunk is meshed again). */
+  bodyOf(cell: number): BodyId | undefined;
 }
 
 /** Which robot a part is on (`Grapples.owners`). */
@@ -182,6 +202,10 @@ export class Grapples {
     const t = line.target;
     if (!t) return undefined;
     if ('body' in t) return host.physics.hasBody(t.body) ? this.end(host, t.body, line.ox, line.oy) : undefined;
+    if ('cell' in t) {
+      const body = host.terrain?.solid(t.cell) ? host.terrain.bodyOf(t.cell) : undefined;
+      return body === undefined ? undefined : this.end(host, body, line.ox, line.oy);
+    }
     const robot = owner.get(t.part);
     const group = robot?.groups[t.part.group];
     if (!robot || !group) return undefined;
@@ -232,7 +256,7 @@ export class Grapples {
       line.robot = robot.id;
       if (line.mode !== 'tied' || !line.target) continue;
       const t = line.target;
-      const gone = 'part' in t ? !owner.has(t.part) || t.part.health <= 0 : !host.physics.hasBody(t.body);
+      const gone = 'part' in t ? !owner.has(t.part) || t.part.health <= 0 : 'cell' in t ? !host.terrain?.solid(t.cell) : !host.physics.hasBody(t.body);
       if (!gone) continue;
       const last = ROPE_POINTS - 1;
       this.goHome(host, line, line.px[last] as number, line.py[last] as number, 'lost');
@@ -407,7 +431,7 @@ export class Grapples {
       const map = bodyOwners();
       const hit = host.physics.castRay(line.ex, line.ey, mx / len, my / len, len, (b) => map.get(b) === robot);
       if (hit) {
-        this.stick(host, line, spec, a, line.ex + (mx / len) * hit.distance, line.ey + (my / len) * hit.distance, hit.body, hit.owner, map);
+        this.stick(host, line, spec, a, line.ex + (mx / len) * hit.distance, line.ey + (my / len) * hit.distance, hit.body, hit.owner, map, mx / len, my / len);
         return;
       }
     }
@@ -420,7 +444,7 @@ export class Grapples {
   }
 
   /** The end touched something at (`x`, `y`): the rope is tied there, as long as it has gone. */
-  private stick(host: GrappleHost, line: Line, spec: GrappleSpec, a: End, x: number, y: number, body: BodyId, partId: string | undefined, map: Map<BodyId, Robot>): void {
+  private stick(host: GrappleHost, line: Line, spec: GrappleSpec, a: End, x: number, y: number, body: BodyId, partId: string | undefined, map: Map<BodyId, Robot>, dx0: number, dy0: number): void {
     const hitRobot = map.get(body);
     const hitPart = partId === undefined ? undefined : hitRobot?.parts.get(partId);
     const s = host.physics.state(body);
@@ -436,7 +460,9 @@ export class Grapples {
     const dy = y - a.y;
     const length = Math.min(spec.maxLength, Math.max(spec.minLength, Math.sqrt(dx * dx + dy * dy)));
     line.mode = 'tied';
-    line.target = live ? { part: hitPart } : { body };
+    // Dirt: the end holds the cell it went into (chunk bodies are all at the grid's origin, so the offset stays good).
+    const cell = !live && host.terrain?.isChunk(body) ? host.terrain.cellAt(x, y, dx0, dy0) : undefined;
+    line.target = live ? { part: hitPart } : cell !== undefined ? { cell } : { body };
     line.ox = live ? lx - hitPart.localX : lx;
     line.oy = live ? ly - hitPart.localY : ly;
     line.ex = x;
@@ -697,6 +723,9 @@ export class Grapples {
       else if ('part' in t) {
         h.addInt(owner.get(t.part)?.id ?? 0);
         h.addString(t.part.id);
+      } else if ('cell' in t) {
+        h.addString('cell');
+        h.addInt(t.cell);
       } else {
         h.addString('body');
         h.addInt(t.body);
