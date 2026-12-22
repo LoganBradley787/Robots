@@ -16,5 +16,6 @@
   "behaviorConfig": { "stroke": 2, "extendSpeed": 1.5, "frequency": 10 },
   "autoControl": { "channel": "extend", "kind": "axis", "keys": ["c", "v"], "labels": ["extend", "retract"] },
   "joint": { "kind": "prismatic", "mountFace": "S", "motor": "position", "maxForce": 3000 },
+  "limp": { "floor": 0.5 },
   "sprite": { "frame": "part.piston", "mountFrame": "part.piston.mount" }
 }

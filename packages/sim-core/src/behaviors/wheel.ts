@@ -24,7 +24,11 @@ export const wheel: Behavior = {
       load: Math.abs(t),
       run(grant) {
         if (t === 0 || grant === 0) ctx.physics.setMotor(joint.jointId, 0, spec.motorFactor, ctx.config('coastTorque'));
-        else ctx.physics.setMotor(joint.jointId, -t * ctx.config('maxSpeed'), spec.motorFactor, Math.abs(t) * spec.maxTorque * grant);
+        else {
+          // Limp rule: a hurt wheel's motor is weaker.
+          const k = ctx.limp === undefined ? 1 : ctx.limp();
+          ctx.physics.setMotor(joint.jointId, -t * ctx.config('maxSpeed'), spec.motorFactor, k === 1 ? Math.abs(t) * spec.maxTorque * grant : Math.abs(t) * spec.maxTorque * grant * k);
+        }
       },
     };
   },

@@ -18,5 +18,6 @@
   "behavior": "gyro",
   "behaviorConfig": { "maxTorque": 200, "dampTorque": 75, "dampTime": 0.3 },
   "autoControl": { "channel": "spin", "kind": "axis", "keys": ["e", "q"], "labels": ["spin right", "spin left"] },
+  "limp": { "floor": 0.4 },
   "sprite": { "frame": "part.heavygyro" }
 }

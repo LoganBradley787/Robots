@@ -23,7 +23,9 @@ export const piston: Behavior = {
     // Locked, or its base was shot away: nothing to push against.
     if (!joint || !spec || joint.partId !== ctx.part.id) return undefined;
     const stroke = ctx.config('stroke');
-    const maxForce = spec.maxForce ?? 0;
+    // Limp rule: a hurt piston pushes less hard and moves slower.
+    const k = ctx.limp === undefined ? 1 : ctx.limp();
+    const maxForce = k === 1 ? (spec.maxForce ?? 0) : (spec.maxForce ?? 0) * k;
     const extend = ctx.sealed ? 0 : ctx.value('extend');
     const actual = ctx.physics.sliderPosition(joint.jointId);
     // The gains follow the mass being moved: the head's own and all it carries by joints (a rotator and its laser),
@@ -43,7 +45,7 @@ export const piston: Behavior = {
     const f = ctx.config('frequency');
     const sure = moved / (2 * f * ctx.dt);
     const mass = moved + carried <= sure || ctx.physics.sliderPressed(joint.jointId, chain) ? moved + carried : sure;
-    const speed = ctx.config('extendSpeed');
+    const speed = k === 1 ? ctx.config('extendSpeed') : ctx.config('extendSpeed') * k;
     let next = (ctx.part.aim ?? 0) + extend * speed * ctx.dt;
     if (extend !== 0) next = Math.max(actual - TARGET_LEAD, Math.min(actual + TARGET_LEAD, next));
     next = Math.max(0, Math.min(stroke, next));

@@ -78,7 +78,10 @@ class Push implements PlannedAction {
       dy = sin(tilt) * this.faceX + cos(tilt) * this.faceY;
     }
     const part = ctx.part;
-    ctx.physics.pushAt(ctx.group.bodyId, dx, dy, t * this.maxForce, part.localX, part.localY);
+    // Limp rule: a hurt thruster pushes less (`limp`), and below its sputter line cuts out now and then, still drawing.
+    const k = ctx.limp === undefined ? 1 : ctx.limp();
+    if (k !== 1 && ctx.sputtering?.() === true) return;
+    ctx.physics.pushAt(ctx.group.bodyId, dx, dy, k === 1 ? t * this.maxForce : t * this.maxForce * k, part.localX, part.localY);
   }
 }
 

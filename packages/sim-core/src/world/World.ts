@@ -35,6 +35,8 @@ import { rebuildRobot, type BodyMotion } from '../assembly/rebuild';
 import { blastEffects, hotBlast, type BlastCell } from '../damage/explosion';
 import { hashStatus } from '../damage/status';
 import { ionDead, ionExpire, ionize, isElectric, shields } from '../weapons/ion';
+import { leakingParts, leakThisTick, limpFactor, limpSpread, sputtering } from '../damage/limp';
+import { noise } from '../rng/noise';
 import { faceDir, opposite, rotateCell, rotateFace } from '../parts/faces';
 import type { ExplodeSpec, Face, JammerSpec, PartDef } from '../parts/types';
 import type { BodyGroup, PartInstance, Robot } from './Robot';
@@ -467,6 +469,12 @@ export class World {
   /** Ion, Faraday rule (experiment): armor plates (`ionShield`) shield what is behind them. Logged, hashed while on. */
   private faradayRule = false;
   private pendingFaraday: boolean | undefined;
+  /**
+   * World rule Limping: hurt parts work worse (`damage/limp.ts`). Off unless set, so every replay and world from before
+   * it runs as it did. Simulation state, logged, and hashed only while on.
+   */
+  private limpRule = false;
+  private pendingLimp: boolean | undefined;
   /** Robots put down by hand since the last step (`moveRobot`), for that step's log entry. */
   private movedByHand: RobotMove[] = [];
   /** While a robot is put down by hand: where its bodies go, read by its rebuild in place of where they are (`motion`). */
@@ -797,6 +805,11 @@ export class World {
       this.faradayRule = this.pendingFaraday;
     }
     this.pendingFaraday = undefined;
+    if (this.pendingLimp !== undefined) {
+      change.limp = this.pendingLimp;
+      this.limpRule = this.pendingLimp;
+    }
+    this.pendingLimp = undefined;
     if (this.movedByHand.length > 0) {
       change.move = this.movedByHand;
       this.movedByHand = [];
@@ -838,6 +851,7 @@ export class World {
     this.armParts();
     this.runSolar();
     this.runReactors();
+    if (this.limpRule) this.runLeaks();
     // Structure first (a decoupler firing), so the pieces exist before anything pushes on this tick.
     this.runBehaviors(true);
     if (this.dirty.size > 0) this.rebuildDirty();
@@ -898,7 +912,7 @@ export class World {
         if (up <= 0) continue;
         sums ??= new Map();
         const chunk = chunkIndex(robot, part.id);
-        sums.set(chunk, (sums.get(chunk) ?? 0) + spec.power * up * this.dt);
+        sums.set(chunk, (sums.get(chunk) ?? 0) + spec.power * (this.limpRule ? limpFactor(part) : 1) * up * this.dt);
       }
       if (!sums) continue;
       for (const [chunk, amount] of sums) {
@@ -2401,7 +2415,8 @@ export class World {
         // A gun whose shots cost energy fires only what its chunk's pool can pay.
         if (spec.energy !== undefined && spec.energy > 0 && !this.payShot(robot, part, spec.energy)) continue;
         // Spread: off the barrel's line by up to `spread` degrees, center weighted (two draws averaged).
-        const off = spec.spread > 0 ? ((spec.spread * Math.PI) / 180) * (noise(this.seed, this.tickCount, robot.id, part.id, 0) + noise(this.seed, this.tickCount, robot.id, part.id, 1) - 1) : 0;
+        const spread = this.limpRule ? limpSpread(part, spec.spread) : spec.spread;
+        const off = spread > 0 ? ((spread * Math.PI) / 180) * (noise(this.seed, this.tickCount, robot.id, part.id, 0) + noise(this.seed, this.tickCount, robot.id, part.id, 1) - 1) : 0;
         const sx = m.dx * cos(off) - m.dy * sin(off);
         const sy = m.dx * sin(off) + m.dy * cos(off);
         this.shells.push({
@@ -3061,7 +3076,9 @@ export class World {
     for (const p of robot.parts.values()) {
       if (keep && !keep(p.id, p.def.id, p, p.health, p.def.health)) continue;
       const pose = this.partPose(robot, p);
-      list.push({ id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health });
+      const e: ScannedPart = { id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health };
+      if (this.limpRule && p.def.limp !== undefined) e.output = limpFactor(p);
+      list.push(e);
       parts.push(p);
     }
     const picked = scanAsks(read) ? selectScanned(list, (i) => parts[i], read) : list;
@@ -3853,7 +3870,7 @@ export class World {
       const near = bubbles ? jamNear(bubbles, pose) : undefined;
       if (near !== undefined && !(near > 0)) continue;
       const d = faceDir(rotateFace(p.def.acts ?? 'N', p.rot));
-      out.push({ id, x: pose.x, y: pose.y, facing: pose.angle + atan2(d.y, d.x), cone: spec.cone, range: spec.range, ...(near !== undefined ? { jamNear: near } : {}), turn: undefined });
+      out.push({ id, x: pose.x, y: pose.y, facing: pose.angle + atan2(d.y, d.x), cone: spec.cone, range: this.limpRule ? spec.range * limpFactor(p) : spec.range, ...(near !== undefined ? { jamNear: near } : {}), turn: undefined });
     }
     return out;
   }
@@ -4182,7 +4199,9 @@ export class World {
     for (const p of r.parts.values()) {
       if (decoy && p.id !== decoy.partId) continue;
       const pose = this.partPose(r, p);
-      out.push({ id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health });
+      const e: ScannedPart = { id: p.id, type: p.def.id, pos: { x: pose.x, y: pose.y }, angle: pose.angle, health: p.health, maxHealth: p.def.health };
+      if (this.limpRule && p.def.limp !== undefined) e.output = limpFactor(p);
+      out.push(e);
       parts.push(p);
     }
     this.scannedParts.set(out, parts);
@@ -4441,6 +4460,37 @@ export class World {
     }
   }
 
+  /** World rule Limping: hurt parts work worse (`damage/limp.ts`). Takes effect on the next step, and is logged. */
+  setLimp(on: boolean): void {
+    this.pendingLimp = on === this.limpRule ? undefined : on;
+  }
+
+  get limpOn(): boolean {
+    return this.pendingLimp ?? this.limpRule;
+  }
+
+  /** A part's output factor under the limp rule (1 when the rule is off or the part has no `limp` block). */
+  limpOf(part: PartInstance): number {
+    return this.limpRule ? limpFactor(part) : 1;
+  }
+
+  /** Whether a part is cut out (sputtering) on the current tick, for drawing. Read only: it never rolls. */
+  sputteringNow(part: PartInstance): boolean {
+    const until = part.status?.sputter;
+    return until !== undefined && until > this.tickCount;
+  }
+
+  /** Limp rule: every damaged container with `limp.leak` loses some of what it holds. */
+  private runLeaks(): void {
+    if (this.unlimited) return;
+    for (const robot of this.robots) {
+      for (const part of leakingParts(robot)) {
+        const take = leakThisTick(part, this.dt);
+        if (take > 0 && part.stored !== undefined) part.stored -= take;
+      }
+    }
+  }
+
   /**
    * Every part with a known behavior plans its action, each chunk's pool grants what it can (`05`: proportional
    * brownout), then every action runs with its grant. Robots in spawn order, parts in blueprint order. `early` runs
@@ -4560,6 +4610,8 @@ export class World {
       finish: (robot, part) => this.finishBuild(robot, part),
       release: (robot, part) => this.releaseBuild(robot, part),
       watch: (robot, part) => this.watchLeaving(robot, part),
+      limp: (part) => (this.limpRule ? limpFactor(part) : 1),
+      sputter: (robot, part) => this.limpRule && sputtering(part, robot, this.seed, this.tickCount),
     };
   }
 
@@ -4846,6 +4898,7 @@ export class World {
     if (this.noSmokeJam) h.addString('noSmokeOrJam');
     // Ion's Faraday rule (experiment). Off adds nothing.
     if (this.faradayRule) h.addString('faraday');
+    if (this.limpRule) h.addString('limp');
     // Grapple ropes (Batch). None adds nothing, so worlds without grapples hash as before.
     this.grapples.hashInto(h, this.gh());
     // Repair tanks and jobs. A robot that never got an order through adds nothing, so worlds without repair hash as before.
@@ -5071,29 +5124,6 @@ function referenceOutput(robot: Robot, part: PartInstance, partId: string, name:
   return undefined;
 }
 
-/**
- * A number in [0, 1) that depends only on its inputs (M13: shell spread). A hash, not a random stream: nothing to
- * keep or hash, and adding a gun changes nothing else's numbers. FNV-1a over the inputs, then a final mix.
- */
-function noise(seed: number, tick: number, robot: number, key: string, n: number): number {
-  let h = 2166136261;
-  const mix = (v: number): void => {
-    h = Math.imul(h ^ (v & 0xffff), 16777619);
-    h = Math.imul(h ^ (v >>> 16), 16777619);
-  };
-  mix(seed | 0);
-  mix(tick | 0);
-  mix(robot | 0);
-  mix(n | 0);
-  for (let i = 0; i < key.length; i++) mix(key.charCodeAt(i));
-  h ^= h >>> 15;
-  h = Math.imul(h, 0x2c1b3c6d);
-  h ^= h >>> 12;
-  h = Math.imul(h, 0x297a2d39);
-  h ^= h >>> 15;
-  return (h >>> 0) / 4294967296;
-}
-
 /** How far a part's sight looks: a gun's (M13), a laser's (M14), or a charged gun's (M15) range; undefined for parts with no sight. */
 function sightRange(part: PartInstance): number | undefined {
   return part.def.gun?.range ?? part.def.laser?.range ?? part.def.cannon?.range;
@@ -5129,6 +5159,8 @@ interface PartHooks {
   finish(robot: Robot, part: PartInstance): void;
   release(robot: Robot, part: PartInstance): void;
   watch(robot: Robot, part: PartInstance): void;
+  limp(part: PartInstance): number;
+  sputter(robot: Robot, part: PartInstance): boolean;
 }
 
 /**
@@ -5193,6 +5225,12 @@ class PartContext implements BehaviorContext {
   }
   watch(): void {
     this.hooks.watch(this.robot, this.part);
+  }
+  limp(): number {
+    return this.hooks.limp(this.part);
+  }
+  sputtering(): boolean {
+    return this.hooks.sputter(this.robot, this.part);
   }
 }
 

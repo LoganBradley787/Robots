@@ -60,13 +60,20 @@ class Reader {
   }
 }
 
+/** A number from 0 to 1, with what it means in the error ("limp.floor must be 0 to 1 (...), got 2"). */
+function share(r: Reader, o: Obj, key: string, path: string, means: string): number {
+  const v = r.num(o, key, path);
+  if (v < 0 || v > 1) r.fail(join(path, key), `must be 0 to 1 (${means}), got ${v}`);
+  return v;
+}
+
 function join(path: string, key: string): string {
   return path ? `${path}.${key}` : key;
 }
 
 const DEF_KEYS = [
   'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage', 'electric', 'ionShield',
-  'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags',
+  'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags', 'limp',
 ] as const;
 
 /** `crash.hardness`: a positive finite number no sum of shares can overflow, with what the scale means in the error. */
@@ -361,6 +368,27 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
     const sm = r.obj(o.smoke, 'smoke', ['radius', 'seconds']);
     if (!def.inputs.some((c) => c.name === 'on')) r.fail('smoke', 'a smoke pod must have an "on" input');
     def.smoke = { radius: r.positive(sm, 'radius', 'smoke'), seconds: r.positive(sm, 'seconds', 'smoke') };
+  }
+  if (o.limp !== undefined) {
+    const lo = r.obj(o.limp, 'limp', ['floor', 'start', 'sputter', 'spreadAt0', 'leak']);
+    const floor = share(r, lo, 'floor', 'limp', 'the output left at 0 health');
+    def.limp = { floor };
+    if (lo.start !== undefined) {
+      const start = share(r, lo, 'start', 'limp', 'the share of max health where the limp starts');
+      if (start <= 0) r.fail('limp.start', 'must be above 0 (1: from the first point of damage)');
+      def.limp.start = start;
+    }
+    if (lo.sputter !== undefined) def.limp.sputter = share(r, lo, 'sputter', 'limp', 'the share of max health under which it sputters');
+    if (lo.spreadAt0 !== undefined) {
+      if (def.gun === undefined) r.fail('limp.spreadAt0', 'is for guns: give the part a "gun" block or drop it');
+      const v = r.num(lo, 'spreadAt0', 'limp');
+      if (v < 0 || v > 45) r.fail('limp.spreadAt0', `must be 0 to 45 degrees, got ${v}`);
+      def.limp.spreadAt0 = v;
+    }
+    if (lo.leak !== undefined) {
+      if (def.resource === undefined) r.fail('limp.leak', 'is for containers: give the part a "resource" block or drop it');
+      def.limp.leak = share(r, lo, 'leak', 'limp', 'the share of capacity leaked per second at 0 health');
+    }
   }
   if (o.grapple !== undefined) {
     const g = r.obj(o.grapple, 'grapple', ['reach', 'reelSpeed', 'minLength', 'maxLength']);

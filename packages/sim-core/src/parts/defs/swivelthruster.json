@@ -19,6 +19,7 @@
   "behaviorConfig": { "maxForce": 400, "swivel": 15 },
   "acts": "N",
   "autoControl": { "channel": "throttle", "kind": "push" },
+  "limp": { "floor": 0.4, "sputter": 0.5 },
   "sound": { "run": "thruster" },
   "sprite": { "frame": "part.swivelthruster", "overlay": "fx.flame" }
 }
