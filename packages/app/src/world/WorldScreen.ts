@@ -113,6 +113,8 @@ export interface WorldView {
   noSmokeOrJam: boolean;
   /** The world rule Limping: hurt parts work worse, smoke and sputter. */
   limp: boolean;
+  /** Ion experiment: armor plates shield from ion bursts. */
+  faraday: boolean;
   /** M16: whether a click removes the robot under it (the bar's Remove button). */
   removing: boolean;
   /** Whether a click picks a robot up, or puts the one held down (the bar's Move button). */
@@ -398,6 +400,7 @@ export class WorldScreen {
     next.setUnlimitedEnergy(this.unlimitedWanted);
     next.setNoSmokeOrJam(this.noSmokeJamWanted);
     next.setLimp(this.limpWanted);
+    next.setFaraday(this.faradayWanted);
     this.home();
     this.lastHash = next.hash();
     this.stepper.reset();
@@ -820,6 +823,18 @@ export class WorldScreen {
    * replay that does not name it. Survives Clear robots like the energy switch.
    */
   private limpWanted = false;
+
+  /** Ion experiment: armor plates shield from ion bursts. Off by default; survives Clear robots. */
+  private faradayWanted = false;
+
+  toggleFaraday(): void {
+    this.setFaraday(!this.world.faraday);
+  }
+
+  setFaraday(on: boolean): void {
+    this.faradayWanted = on;
+    this.world.setFaraday(on);
+  }
 
   toggleLimp(): void {
     this.setLimp(!this.world.limpOn);
@@ -1349,6 +1364,7 @@ export class WorldScreen {
       smooth,
       noSmokeOrJam: this.world.noSmokeOrJam,
       limp: this.world.limpOn,
+      faraday: this.world.faraday,
       removing: this.removeArmed,
       moving: this.moveArmed,
       stripping: this.stripArmed,

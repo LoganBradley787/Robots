@@ -39,6 +39,8 @@ export interface WorldActions {
   toggleNoSmokeOrJam(): void;
   /** The world rule Limping: hurt parts work worse, smoke and sputter. */
   toggleLimp(): void;
+  /** Ion experiment: armor plates shield what is behind them from an ion burst. */
+  toggleFaraday(): void;
   toggleDeployTeam(): void;
   /** M15: sound off and on, its volume (0 to 1), and whether far sounds arrive late. */
   toggleMute(): void;
@@ -125,6 +127,13 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
               title="Hurt parts work worse from the first hit: propellers and thrusters push less and sputter below half health, wheels, gyros and rotators lose torque, guns spray, lasers burn weaker, sensors see less far, damaged batteries leak. Hurt parts smoke."
             />
             <div class="mi-note">Hurt parts get weaker, smoke and sputter</div>
+            <Row
+              label="Ion test: armor shields"
+              state={onOff(v.faraday)}
+              on={v.faraday}
+              onPick={actions.toggleFaraday}
+              title="An experiment for the ion cannon: armor plates shield the parts behind them (seen from where the bolt landed) from losing power, like a Faraday cage. Off: an ion burst reaches every powered part within 6 m, armor or not."
+            />
             <Row label="Unlimited energy" state={onOff(v.unlimitedEnergy)} on={v.unlimitedEnergy} onPick={actions.toggleUnlimitedEnergy} title="Every part gets all the energy it asks for, and nothing drains" />
             <Row
               label="Smooth: slow scripts may skip ticks"
