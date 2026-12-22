@@ -68,6 +68,7 @@ export function guardScript(source: string): Guarded {
     const type = node.type.name;
     if (node.type.isError) why ??= 'the guard could not read it';
     else if (type === 'async' || type === 'await') why ??= 'it uses async functions (they run after the tick on V8)';
+    else if (type === 'DynamicImport' || type === 'ImportMeta') why ??= 'it imports code';
     else if (type === 'VariableName') {
       const n = source.slice(node.from, node.to);
       if (Object.hasOwn(NAMES, n)) why ??= NAMES[n];

@@ -36,6 +36,7 @@ describe('the loop and call guard (fast scripts)', () => {
     expect(guardScript('s.match(/(a+)+$/)')).toMatch(/repeats a repeating group/);
     expect(guardScript('const r = new RegExp(t)')).toMatch(/regular expressions from text/);
     expect(guardScript('function (')).toMatch(/could not read/);
+    expect(guardScript('import("/x.js")')).toMatch(/imports/);
   });
 
   it('lets plain regular expressions run on V8', () => {
