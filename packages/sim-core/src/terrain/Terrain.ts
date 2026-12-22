@@ -35,6 +35,8 @@ export class Terrain {
   readonly chunkVersion: Uint32Array;
   /** Each chunk's wear count, bumped when a cell in it is damaged and still stands (the app's cracks). Not hashed. */
   readonly chunkWear: Uint32Array;
+  /** The top of the highest row that has held a solid cell: a line wholly above it meets no terrain (sight, cover). */
+  private top: number;
 
   constructor(physics: PhysicsWorld, grid: TerrainGrid) {
     this.physics = physics;
@@ -44,6 +46,9 @@ export class Terrain {
     this.chunkVersion = new Uint32Array(grid.cw * grid.ch);
     this.chunkWear = new Uint32Array(grid.cw * grid.ch);
     for (let c = 0; c < grid.cw * grid.ch; c++) this.mesh(c);
+    let j = grid.h - 1;
+    while (j >= 0 && !grid.mat.subarray(j * grid.w, (j + 1) * grid.w).some((m) => m !== 0)) j--;
+    this.top = grid.y0 + j + 1;
   }
 
   /** The chunk's cells as a few fixed boxes on one fixed body (greedy rectangles), replacing its old body. */
@@ -132,6 +137,7 @@ export class Terrain {
           g.mat[k] = mat;
           g.hp[k] = (fill as { health: number }).health;
           this.filled.push(k);
+          this.top = Math.max(this.top, y + 0.5);
         }
         this.dirty.add(g.chunkOf(k));
         this.note(k, 4096 + mat);
@@ -178,11 +184,13 @@ export class Terrain {
 
   /** Whether terrain cells lie between two points (sight). */
   blocks(ax: number, ay: number, bx: number, by: number): boolean {
+    if (ay >= this.top && by >= this.top) return false;
     return gridBlocks(this.grid, ax, ay, bx, by, 0.05);
   }
 
   /** How many runs of terrain cells lie between a blast and a cell (cover). */
   cover(ax: number, ay: number, bx: number, by: number): number {
+    if (ay >= this.top && by >= this.top) return 0;
     return gridRuns(this.grid, ax, ay, bx, by);
   }
 
