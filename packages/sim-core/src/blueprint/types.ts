@@ -147,4 +147,19 @@ export interface Blueprint {
    * anywhere without one. Each is a blueprint of parts alone (no core needed, no controls). Absent when there are none.
    */
   modules?: Recipe[];
+  /**
+   * Combine: guests that start docked, in order: each is a recipe placed at a dock port (by tag or id) as if it had
+   * flown in and snapped. Absent when there are none.
+   */
+  docked?: DockedGuest[];
+}
+
+/** Combine: one guest that starts docked onto a port. */
+export interface DockedGuest {
+  /** The host's port: a tag or a part id. */
+  port: string;
+  /** The recipe that docks there. */
+  recipe: string;
+  /** Which of the recipe's ports docks (a tag or part id); needed only when it has more than one. */
+  at?: string;
 }

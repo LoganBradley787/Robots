@@ -129,4 +129,12 @@ describe('notices about a robot of its own', () => {
     expect(eventNotice(ev, copy, undefined)).toBe('A core woke up in a piece that broke off bay-bot: click it to control it');
     w.dispose();
   });
+
+  it('a robot let go at a dock port is told as undocking, by its own name, not as a piece blown off', async () => {
+    const { w, copy } = await released();
+    const ev = w.events.find((e) => e.kind === 'coreWoke');
+    if (!ev || ev.kind !== 'coreWoke') throw new Error('no core woke');
+    expect(eventNotice({ ...ev, undocked: true }, { ...copy, name: 'pup' } as typeof copy, undefined)).toBe('pup undocked');
+    w.dispose();
+  });
 });

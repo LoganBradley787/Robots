@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "name": "dock-mother",
+  "kind": "yours",
+  "grid": [
+    "p  p  G  p  p",
+    "B  F  C  F  B",
+    ".  .  s  .  ."
+  ],
+  "legend": {
+    "p": { "part": "propeller", "auto": false, "tags": ["lift"] },
+    "s": { "part": "dockport", "rot": 180, "tags": ["pup"], "auto": false }
+  },
+  "autoControls": false,
+  "bindings": [
+    { "key": "h", "mode": "script", "script": "pilot" }
+  ],
+  "scripts": [
+    { "id": "pilot", "source": { "file": "dock-mother.pilot.js" } }
+  ]
+}

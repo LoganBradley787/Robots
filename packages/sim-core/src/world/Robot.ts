@@ -102,6 +102,16 @@ export interface PartInstance {
   fired?: boolean;
   /** What a container part (one with `resource` in its def) holds now. Starts full. Undefined for other parts, and one burnt out. */
   stored?: number;
+  /**
+   * Combine: a dock port's state, written by the world's dock pass once a tick (`world/dock.ts`).
+   * Undefined for other parts and for a port that never latched or docked. Hashed once set.
+   */
+  dock?: DockState;
+  /**
+   * Combine: on a guest's core while it is docked into another robot: who it was, so it wakes as itself when its piece
+   * comes off (its name, its scope in the host, its team). Hashed once set.
+   */
+  guestOf?: { name: string; scope: string; team: number };
   /** M12: the part's cells when they differ from its def's (a stretchy part placed at another size). */
   readonly footprint?: FootprintCell[];
   /** The robot it was last listed under (`partLists`): the one holding it, once that robot's lists are up to date. Derived, never hashed. */
@@ -111,6 +121,28 @@ export interface PartInstance {
   /** Offset of this part's cell from its group's origin cell, in meters (body frame). */
   localX: number;
   localY: number;
+}
+
+/** Combine: a dock port's state (`PartInstance.dock`). */
+export interface DockState {
+  /** 1 while another port of the same robot sits face to face on its clamp face: the two are docked. */
+  docked: number;
+  /** 1 while its magnets pull another port. */
+  pulling: number;
+  /** The share of its power the port got this tick: its half of the pull scales by it. */
+  grant: number;
+  /** 1 while a latched port of another robot is in seek range; its range (m), bearing (radians, world), and the way its face looks (radians, world). */
+  open: number;
+  range: number;
+  bearing: number;
+  facing: number;
+  /** Seconds left in which it pulls nothing, after it came undocked: a released robot gets clear first. */
+  rest: number;
+  /** For drawing: the pulled pair's two ends (world). Not hashed. */
+  toX?: number;
+  toY?: number;
+  fromX?: number;
+  fromY?: number;
 }
 
 /** The parts that share one rigid body. */

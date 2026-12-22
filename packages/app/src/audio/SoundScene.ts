@@ -62,6 +62,12 @@ export function soundsFor(ev: WorldEvent, parts: PartSounds): EventSound[] {
     }
     case 'decoupled':
       return [{ name: 'decouple', gain: 0.6, rate: 1 }];
+    case 'docked':
+      // Combine: CLANK, a deep latch and a heavy thud together.
+      return [
+        { name: 'decouple', gain: 1.3, rate: 0.55, must: true },
+        { name: 'thud', gain: 1.1, rate: 0.7, must: true },
+      ];
     case 'impact': {
       // Louder the harder it hit and the heavier it is; lower the heavier it is.
       const hard = Math.min(1, (ev.dv - 2) / 14);

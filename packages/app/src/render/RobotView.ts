@@ -62,6 +62,8 @@ interface PartView {
   heat?: number;
   /** Ion look it was last tinted for: 0 none, 1 dead, 2 surged. */
   ion?: number;
+  /** The team it was last tinted for: a part that moves to a robot of another team (a dock, an undock) tints again. */
+  team?: number;
   /** The brown over it, from the first burn on, and the step that shows (`burnStep`). */
   burn?: Sprite;
   burnt?: number;
@@ -442,10 +444,11 @@ export class RobotView {
       if (burnt !== (p.burnt ?? 0)) this.showBurn(p, part, burnt);
       // Ion: a dead part is drawn dark violet, a surged one hot gold, while it lasts (`status`, `weapons/ion.ts`).
       const ion = part.status?.ion !== undefined ? 1 : part.status?.surge !== undefined ? 2 : 0;
-      if (part.health !== p.health || heat !== p.heat || ion !== (p.ion ?? 0)) {
+      if (part.health !== p.health || heat !== p.heat || ion !== (p.ion ?? 0) || this.robot.team !== p.team) {
         p.health = part.health;
         p.heat = heat;
         p.ion = ion;
+        p.team = this.robot.team;
         const base = multiplyTint(multiplyTint(damageTint(part.health / part.def.health), heatTint(heat)), teamTint(this.robot.team));
         const tint = ion === 1 ? multiplyTint(base, ION_DEAD_TINT) : ion === 2 ? multiplyTint(base, ION_SURGE_TINT) : base;
         for (const sprite of p.sprites) sprite.tint = tint;

@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "name": "dock-pup",
+  "kind": "yours",
+  "grid": [
+    "p  k  p",
+    "F  C  F",
+    "G  B  M>"
+  ],
+  "legend": {
+    "p": { "part": "propeller", "auto": false, "tags": ["lift"] },
+    "k": { "part": "dockport", "tags": ["port"], "auto": false }
+  },
+  "autoControls": false,
+  "bindings": [
+    { "key": "h", "mode": "script", "script": "pilot" }
+  ],
+  "scripts": [
+    { "id": "pilot", "source": { "file": "dock-pup.pilot.js" } }
+  ]
+}

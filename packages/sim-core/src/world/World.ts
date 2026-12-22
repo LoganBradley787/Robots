@@ -29,6 +29,7 @@ import { loadBlueprint, validateBlueprint } from '../blueprint/validate';
 import { newPart, spawnRobot } from '../assembly/spawn';
 import { partCells, rootPartId } from '../assembly/assemble';
 import { placeBlueprint } from '../blueprint/place';
+import { toFileJson } from '../blueprint/serialize';
 import { buildSeconds, hollowAt, recipePlacement, recipeStats, scopeBase } from '../fabricate/recipe';
 import { footprintMiddle, partMass } from '../parts/footprint';
 import { rebuildRobot, type BodyMotion } from '../assembly/rebuild';
@@ -50,6 +51,9 @@ import { WIND_ACT } from '../behaviors/cannon';
 import type { Binding, Blueprint, CoreControls, PlacedPart, ScriptSpec } from '../blueprint/types';
 import { scopedView } from '../control/target';
 import { Grapples, type GrappleHost, type RopeHazard, type RopeView } from './grapple';
+import { clampPose, dockParts, partner, runDocks, type DockHost, type Snap } from './dock';
+import { dockFace } from '../behaviors/dock';
+import { dockAll, dockTurn, guestAnchor, movePart, ownBlueprint, seamCuts, unscopeTags, unscoped } from '../assembly/absorb';
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
 import { busyTicks, jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
@@ -89,13 +93,20 @@ export type WorldEvent =
   | { tick: number; robot: number; kind: 'split'; pieces: number[] }
   /** A decoupler fired; `x`, `y` is the middle of its release face. */
   | { tick: number; robot: number; kind: 'decoupled'; part: string; x: number; y: number }
+  /** Combine: a guest robot docked onto a port of `robot` (CLANK). `guest` is the guest's old robot id, gone now; its parts carry `scope`. */
+  | { tick: number; robot: number; kind: 'docked'; part: string; guest: number; name: string; scope: string; x: number; y: number }
+  /** Combine: a snap was refused (the guest would overlap the host, or it has joints). The magnets keep holding. */
+  | { tick: number; robot: number; kind: 'dockBlocked'; part: string; why: string; x: number; y: number }
   /**
    * A robot's active core was destroyed: nobody controls it any more and it keeps its last input. Once per core, also
    * when the whole robot went in the same step (then `removed` follows on the same tick).
    */
   | { tick: number; robot: number; kind: 'coreLost' }
-  /** A piece broke off with exactly one core, which woke up and can be controlled. */
-  | { tick: number; robot: number; kind: 'coreWoke'; from: number }
+  /**
+   * A piece broke off with exactly one core, which woke up and can be controlled. `undocked` when it came off at a dock
+   * port (released, or the other port shot off): a robot leaving a dock, not a piece blown off.
+   */
+  | { tick: number; robot: number; kind: 'coreWoke'; from: number; undocked?: true }
   /** A robot is gone: all its parts were destroyed, or Clear debris took it. */
   | { tick: number; robot: number; kind: 'removed' }
   /** A robot fell off the world: every part is under the ground's surface. `removed` follows on the same tick. */
@@ -717,8 +728,25 @@ export class World {
   spawnBlueprint(raw: unknown, at: { x: number; y: number }, opts: SpawnOptions = {}): Robot {
     const team = opts.team ?? 0;
     if (!Number.isInteger(team) || team < 0) throw new Error(`team must be a whole number, 0 or more, got ${String(team)}`);
-    const { blueprint, plan } = loadBlueprint(raw, this.registry);
+    let { blueprint, plan } = loadBlueprint(raw, this.registry);
+    const ownParts = blueprint.parts.length;
+    // Combine: guests that start docked are placed first, as a snap would place them.
+    const docking = blueprint.docked !== undefined && blueprint.docked.length > 0 ? dockAll(blueprint, this.registry) : undefined;
+    if (docking && !docking.ok) throw new Error(`${blueprint.name}: ${docking.error}`);
+    if (docking?.ok) ({ blueprint, plan } = loadBlueprint(toFileJson(docking.blueprint, this.registry, { inlineScripts: true }), this.registry));
     const robot = spawnRobot(this.physics, this.registry, blueprint, plan, { id: this.nextRobotId++, tick: this.tickCount, at, team });
+    if (docking?.ok) {
+      for (const [id, faces] of docking.cuts) {
+        const p = robot.parts.get(id);
+        if (p) p.cut = [...(p.cut ?? []), ...faces];
+      }
+      for (const g of docking.guests) {
+        const core = g.core === undefined ? undefined : robot.parts.get(g.core);
+        if (core) core.guestOf = { name: g.name, scope: g.scope, team };
+      }
+      robot.firstCopy ??= ownParts;
+      if (docking.cuts.size > 0) this.dirty.add(robot);
+    }
     this.robots.push(robot);
     this.byId.set(robot.id, robot);
     this.decoyCache = undefined;
@@ -878,6 +906,8 @@ export class World {
     if (this.dirty.size > 0) this.rebuildDirty();
     this.runBehaviors(false);
     this.settleReactors();
+    // Combine: latched dock ports pull each other in; a pair close and slow enough welds into one robot.
+    for (const snap of runDocks(this.dh(), this.dt)) this.absorb(snap);
     this.applyPendingForces();
     this.grapples.sync(this.gh());
     this.physics.step();
@@ -2148,13 +2178,16 @@ export class World {
       for (const piece of pieces.slice(1)) {
         this.robots.push(piece);
         this.byId.set(piece.id, piece);
-        const woke = piece.woke ? controllerFor(piece, this.registry) : undefined;
+        // Combine: a guest's core coming off wakes as the guest it was, with its own name, tags and scripts.
+        const restored = piece.woke === true && this.restoreGuest(piece);
+        const woke = piece.woke || restored ? controllerFor(piece, this.registry) : undefined;
         if (woke) {
           this.controllers.set(piece.id, woke);
           this.channels.set(piece.id, woke.values());
           // A core with controls of its own (a placed missile's) starts its scripts; they first run next tick.
-          this.startScripts(piece, coreControls(piece)?.scripts ?? []);
-          this.events.push({ tick: this.tickCount, robot: piece.id, kind: 'coreWoke', from: robot.id });
+          this.startScripts(piece, restored ? piece.blueprint.scripts : (coreControls(piece)?.scripts ?? []));
+          const undocked = dockParts(piece).some((p) => p.dock?.docked === 1 && partner(piece, p) === undefined);
+          this.events.push({ tick: this.tickCount, robot: piece.id, kind: 'coreWoke', from: robot.id, ...(undocked ? { undocked: true as const } : {}) });
         } else {
           this.channels.set(piece.id, latchedFor(latched, piece));
         }
@@ -2334,6 +2367,164 @@ export class World {
     this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'decoupled', part: part.id, x: at.x + 0.5 * nx, y: at.y + 0.5 * ny });
   }
 
+  /** Combine: what the dock pass needs of the world. */
+  private dh(): DockHost {
+    return (this.dockHost ??= {
+      physics: this.physics,
+      robots: this.robots,
+      controlled: (robot) => this.controllers.has(robot.id),
+      input: (robot, part, name) => this.channels.get(robot.id)?.get(part.id)?.get(name) ?? 0,
+      blind: (ax, ay, bx, by) => {
+        const bubbles = this.jamBubbles();
+        if (bubbles) {
+          const d = hypot(bx - ax, by - ay);
+          for (const at of [{ x: ax, y: ay }, { x: bx, y: by }]) {
+            const near = jamNear(bubbles, at);
+            if (near !== undefined && !(d <= near)) return true;
+          }
+        }
+        for (const c of this.blockingClouds()) if (smokeBlocks(c, ax, ay, bx, by)) return true;
+        return false;
+      },
+    });
+  }
+
+  private dockHost?: DockHost;
+  /** Combine: the last refusal each port logged, so a held magnet does not log it every tick. Not hashed (events only). */
+  private readonly dockRefused = new WeakMap<PartInstance, { why: string; tick: number }>();
+
+  /**
+   * Combine: welds the guest robot into the host at the host's port (the path a fab copy takes, `finishBuild`): its
+   * live parts are placed into the host's blueprint with the host port's tag as their scope, carrying their state;
+   * faces that touch the host other than the guest port's clamp face are cut; its core sleeps as a dormant core of the host, keeping who it was
+   * (`guestOf`) to wake as itself. The guest robot ends. The merged body moves with the two bodies' summed momentum.
+   */
+  private absorb(snap: Snap): void {
+    const { host, hostPort: socket, guest, guestPort: plug } = snap;
+    if (this.byId.get(host.id) !== host || this.byId.get(guest.id) !== guest) return;
+    if (host.parts.get(socket.id) !== socket || guest.parts.get(plug.id) !== plug) return;
+    const sFace = dockFace(socket);
+    const pFace = dockFace(plug);
+    if (sFace === undefined || pFace === undefined) return;
+    // A guest with joints (a turret on a rotator, wheels) docks too: its parts go into the host's blueprint and the
+    // rebuild works its bodies and joints out again (review fix, 2026-12-18). Its arms go back to their rest pose.
+    const turn = dockTurn(sFace, pFace);
+    if (turn === undefined) return this.dockBlocked(host, socket, 'the ports cannot face each other');
+    const own = ownBlueprint(guest);
+    const rootId = rootPartId(own, this.registry);
+    const root = own.parts.find((p) => p.id === rootId);
+    const placedPlug = own.parts.find((p) => p.id === plug.id);
+    if (!root || !placedPlug) return;
+    const at = guestAnchor(socket, sFace, placedPlug, root, turn);
+    const tag = socket.tags.find((t) => t !== socket.id) ?? 'guest';
+    const live: Blueprint = { ...host.blueprint, parts: host.blueprint.parts.filter((p) => host.parts.has(p.id)) };
+    const used = (sc: string): boolean => live.parts.some((p) => p.id !== socket.id && p.tags.some((t) => t === sc || t.startsWith(`${sc}.`))) || (host.blueprint.cores ?? []).some((c) => c.scope === sc && host.parts.has(c.core));
+    let scope = tag;
+    for (let n = 2; used(scope); n++) scope = `${tag}${n}`;
+    const result = placeBlueprint(live, own, at, this.registry, { rot: turn, scope, reservedIds: new Set(host.blueprint.parts.map((p) => p.id)) });
+    if (!result.ok) return this.dockBlocked(host, socket, result.error);
+    const liveIds = new Set(live.parts.map((p) => p.id));
+    const added = result.blueprint.parts
+      .filter((p) => !liveIds.has(p.id))
+      .map((p) => {
+        const extra = (this.registry.get(p.part).defaultTags ?? []).filter((t) => !p.tags.includes(t));
+        return extra.length > 0 ? { ...p, tags: [...p.tags, ...extra] } : p;
+      });
+    if (added.length !== own.parts.length) return this.dockBlocked(host, socket, 'guest parts did not all place');
+    const newPlugId = (added[own.parts.indexOf(placedPlug)] as PlacedPart).id;
+    const cuts = seamCuts(live.parts, added, newPlugId, this.registry);
+
+    // Momentum of the two bodies before, to give the merged one.
+    const hostGroup = host.groups[socket.group];
+    const guestGroup = guest.groups[0];
+    if (!hostGroup || !guestGroup) return;
+    let px = 0;
+    let py = 0;
+    let lz = 0;
+    for (const body of [hostGroup.bodyId, guestGroup.bodyId]) {
+      const st = this.physics.state(body);
+      const mp = this.physics.massProperties(body);
+      px += mp.mass * st.vx;
+      py += mp.mass * st.vy;
+      lz += mp.inertia * st.w + mp.mass * (mp.comX * st.vy - mp.comY * st.vx);
+    }
+
+    const oldCores = new Set((host.blueprint.cores ?? []).map((k) => k.core));
+    const cores = [...(host.blueprint.cores ?? []), ...(result.blueprint.cores ?? []).filter((k) => !oldCores.has(k.core))];
+    host.firstCopy ??= host.blueprint.parts.length;
+    host.blueprint = { ...host.blueprint, parts: [...host.blueprint.parts, ...added], ...(cores.length > 0 ? { cores } : {}), ...(result.blueprint.primaryCore !== undefined && host.blueprint.primaryCore === undefined ? { primaryCore: result.blueprint.primaryCore } : {}) };
+    const origin = host.parts.get(hostGroup.originId);
+    let guestCore: PartInstance | undefined;
+    own.parts.forEach((src, i) => {
+      const p = added[i] as PlacedPart;
+      const from = guest.parts.get(src.id);
+      // The guest's own part moves in, state and identity and all: only where it is and its names change.
+      const inst = from ? movePart(from, p, turn) : newPart(this.registry.get(p.part), p);
+      const cut = cuts.get(p.id);
+      if (cut) inst.cut = [...(inst.cut ?? []), ...cut.filter((f) => !(inst.cut ?? []).includes(f))];
+      if (p.id === newPlugId && pFace !== undefined) {
+        const face = rotateFace(pFace, turn);
+        if (inst.cut) inst.cut = inst.cut.filter((f) => f !== face);
+      }
+      inst.group = socket.group;
+      inst.localX = p.x - (origin?.x ?? socket.x);
+      inst.localY = p.y - (origin?.y ?? socket.y);
+      host.parts.set(p.id, inst);
+      if (src.id === guest.primaryCoreId) guestCore = inst;
+    });
+    if (guestCore) guestCore.guestOf = { name: guest.name, scope, team: guest.team };
+    if (socket.cut) socket.cut = socket.cut.filter((f) => f !== sFace);
+    const at0 = this.poseOf(host, socket.id);
+    const gid = guest.id;
+    const gname = guest.name;
+    this.removeRobot(guest);
+    this.dirty.add(host);
+    this.grown.add(host);
+    this.unprimed.add(host);
+    this.rebuildDirty();
+    // The merged body: the two bodies' momentum, summed.
+    const merged = host.groups[host.parts.get(socket.id)?.group ?? -1];
+    if (merged) {
+      const mp = this.physics.massProperties(merged.bodyId);
+      const vx = px / mp.mass;
+      const vy = py / mp.mass;
+      const w = mp.inertia > 0 ? (lz - mp.mass * (mp.comX * vy - mp.comY * vx)) / mp.inertia : 0;
+      this.launch(merged.bodyId, { vx, vy, w });
+    }
+    const n = faceDir(sFace);
+    this.events.push({ tick: this.tickCount, robot: host.id, kind: 'docked', part: socket.id, guest: gid, name: gname, scope, x: at0.x + 0.5 * n.x, y: at0.y + 0.5 * n.y });
+  }
+
+  private dockBlocked(host: Robot, socket: PartInstance, why: string): void {
+    const had = this.dockRefused.get(socket);
+    if (had && had.why === why && this.tickCount - had.tick < 60) return;
+    this.dockRefused.set(socket, { why, tick: this.tickCount });
+    const at = this.poseOf(host, socket.id);
+    this.events.push({ tick: this.tickCount, robot: host.id, kind: 'dockBlocked', part: socket.id, why, x: at.x, y: at.y });
+  }
+
+  /**
+   * Combine: a piece that woke holding a docked guest's core becomes that guest again: its own name, team, unscoped
+   * tags, and its core's controls on top, so its scripts start as they did before it docked. True when it did.
+   */
+  private restoreGuest(piece: Robot): boolean {
+    const coreId = piece.primaryCoreId;
+    const core = coreId === undefined ? undefined : piece.parts.get(coreId);
+    const was = core?.guestOf;
+    if (!core || !was || coreId === undefined) return false;
+    const parts = piece.blueprint.parts.filter((p) => piece.parts.has(p.id));
+    piece.blueprint = unscoped(piece.blueprint, parts, coreId, was.scope, was.name);
+    for (const inst of piece.parts.values()) unscopeTags(inst, was.scope);
+    piece.name = was.name;
+    piece.team = was.team;
+    delete piece.scope;
+    delete piece.woke;
+    delete piece.firstCopy;
+    delete core.guestOf;
+    piece.version++;
+    return true;
+  }
+
   /** Batch: what the grapple logic needs of the world. */
   private gh(): GrappleHost {
     const world = this;
@@ -2351,6 +2542,67 @@ export class World {
       muzzle: (robot, part) => this.muzzle(robot, part),
       hazards: () => this.ropeHazards,
     });
+  }
+
+  /**
+   * Combine, for drawing: magnet links (a pulling port's clamp to the port it pulls, with its reach), seams (a docked
+   * pair's meeting face, which way it faces, and the weaker of the two ports' health), and sleeping guest cores. Read only.
+   */
+  liveDocks(): {
+    links: { x1: number; y1: number; x2: number; y2: number; reach: number }[];
+    seams: { x: number; y: number; nx: number; ny: number; health: number }[];
+    sleepers: { x: number; y: number; robot: number }[];
+  } {
+    const links: { x1: number; y1: number; x2: number; y2: number; reach: number }[] = [];
+    const seams: { x: number; y: number; nx: number; ny: number; health: number }[] = [];
+    const sleepers: { x: number; y: number; robot: number }[] = [];
+    for (const robot of this.robots) {
+      const list = dockParts(robot);
+      if (list.length === 0) continue;
+      for (const part of list) {
+        const st = part.dock;
+        if (st?.pulling === 1 && st.fromX !== undefined && st.fromY !== undefined && st.toX !== undefined && st.toY !== undefined) {
+          // Each pulled pair once: from the port that comes first in the world's order.
+          if (st.fromX < st.toX || (st.fromX === st.toX && st.fromY <= st.toY)) links.push({ x1: st.fromX, y1: st.fromY, x2: st.toX, y2: st.toY, reach: part.def.behaviorConfig?.reach ?? 4 });
+        }
+        const mate = partner(robot, part);
+        // Each docked pair once: from the port that comes first in the robot's part order.
+        if (!mate || list.indexOf(mate) < list.indexOf(part)) continue;
+        const c = clampPose(this.physics, robot, part);
+        if (c) seams.push({ x: c.x, y: c.y, nx: c.nx, ny: c.ny, health: Math.min(part.health / part.def.health, mate.health / mate.def.health) });
+      }
+      for (const part of robot.parts.values()) {
+        if (part.guestOf === undefined) continue;
+        const at = this.partPose(robot, part);
+        sleepers.push({ x: at.x + 0.5 * cos(at.angle) - 0.5 * sin(at.angle), y: at.y + 0.5 * sin(at.angle) + 0.5 * cos(at.angle), robot: robot.id });
+      }
+    }
+    return { links, seams, sleepers };
+  }
+
+  /**
+   * Combine, for the readout: each dock port of the robot, by its tag: who is docked on it (a sleeping guest's name, or
+   * the tag of the port it meets), and the seam's health, the weaker of the two ports' (0 to 1). Empty for a robot
+   * without ports. Read only.
+   */
+  seams(robotId: number): { port: string; guest?: string; health: number }[] {
+    const robot = this.byId.get(robotId);
+    if (!robot) return [];
+    const out: { port: string; guest?: string; health: number }[] = [];
+    for (const part of dockParts(robot)) {
+      const name = part.tags.find((t) => t !== part.id) ?? part.id;
+      const mate = partner(robot, part);
+      let health = part.health / part.def.health;
+      let guest: string | undefined;
+      if (mate) {
+        health = Math.min(health, mate.health / mate.def.health);
+        const scope = mate.tags[0];
+        for (const q of robot.parts.values()) if (q.guestOf !== undefined && q.guestOf.scope === scope) guest = q.guestOf.name;
+        guest ??= mate.tags.find((t) => t !== mate.id) ?? mate.id;
+      }
+      out.push({ port: name, ...(guest !== undefined ? { guest } : {}), health });
+    }
+    return out;
   }
 
   /** Every grapple rope out (flying, tied, or coming home), as points to draw. Read only. */
@@ -4928,6 +5180,20 @@ export class World {
         }
         // A loose copy's part (M12). Other parts add nothing.
         if (part.loose === true) h.addString('loose');
+        // Combine: a dock part's state and a docked guest's core. Other parts add nothing.
+        if (part.dock !== undefined) {
+          h.addString('dock');
+          h.addInt(part.dock.docked);
+          h.addInt(part.dock.pulling);
+          h.addF64(part.dock.grant);
+          h.addF64(part.dock.rest);
+        }
+        if (part.guestOf !== undefined) {
+          h.addString('guestOf');
+          h.addString(part.guestOf.name);
+          h.addString(part.guestOf.scope);
+          h.addInt(part.guestOf.team);
+        }
         // A gun's cooldown (M13). Other parts add nothing.
         if (part.def.gun !== undefined) h.addInt(part.cooldown ?? 0);
         // A laser's grant this tick and what it burned last (M14). Other parts add nothing.

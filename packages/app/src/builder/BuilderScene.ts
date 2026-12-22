@@ -1,6 +1,6 @@
 import { boundsOf } from './measure';
 import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
-import { movePartsBy, partAt, partCells, type Blueprint, type PartRegistry, type PlacedPart, type Rotation } from '@robots/sim-core';
+import { dockAll, movePartsBy, partAt, partCells, type Blueprint, type PartRegistry, type PlacedPart, type Rotation } from '@robots/sim-core';
 import { applyCamera } from '../render/cameraView';
 import { createCamera, screenToWorld, zoomAt, ZOOM_MIN, type CameraState } from '../render/camera';
 import { addPartSprites } from '../render/partDraw';
@@ -147,6 +147,17 @@ export class BuilderScene {
   drawParts(bp: Blueprint, registry: PartRegistry): void {
     for (const c of this.parts.removeChildren()) c.destroy();
     for (const p of bp.parts) this.addPart(this.parts, registry, p.part, p.x, p.y, p.rot, 1, p.armed === true, p.size);
+    // Combine: guests that start docked, drawn as pale blue ghosts where they would snap. One that does not fit draws
+    // nothing (the Problems list says why: BAD_DOCKED).
+    if (bp.docked !== undefined && bp.docked.length > 0) {
+      const d = dockAll(bp, registry);
+      if (d.ok) {
+        const own = new Set(bp.parts.map((p) => p.id));
+        const from = this.parts.children.length;
+        for (const p of d.blueprint.parts) if (!own.has(p.id)) this.addPart(this.parts, registry, p.part, p.x, p.y, p.rot, 0.45, p.armed === true, p.size);
+        for (const c of this.parts.children.slice(from)) (c as Sprite).tint = 0x9fd4ff;
+      }
+    }
   }
 
   private tintGhost(from: number, color: number): void {

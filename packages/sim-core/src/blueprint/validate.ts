@@ -1,3 +1,4 @@
+import { dockAll } from '../assembly/absorb';
 import { assemble, isCore, partCells, rootPartId, type AssemblyPlan } from '../assembly/assemble';
 import { matchesTarget, scopedView } from '../control/target';
 import { keyProblem } from '../control/keys';
@@ -237,6 +238,11 @@ export function validateBlueprint(raw: unknown, registry: PartRegistry): Validat
   }
   checkRecipes(blueprint, registry, err, warn);
   checkModules(blueprint, registry, err, warn);
+  // Combine: guests that start docked must name a socket and a recipe with one plug of its key, and fit without overlap.
+  if (blueprint.docked !== undefined && blueprint.docked.length > 0 && !issues.some((i) => i.severity === 'error')) {
+    const d = dockAll(blueprint, registry);
+    if (!d.ok) err('BAD_DOCKED', d.error, { path: 'docked' });
+  }
   const ok = !issues.some((i) => i.severity === 'error');
   return { blueprint, plan, issues, ok };
 }

@@ -493,6 +493,26 @@ function drawDecoupler(): Canvas {
   return cv;
 }
 
+/**
+ * Combine: a dock port, the one universal port. A steel block with a flat magnetic face on its N edge (the clamp face:
+ * blue, with a bright lip), the same on every port, so any two fit face to face. Alignment marks point at the face.
+ */
+function drawDockPort(): Canvas {
+  const cv = new Canvas(CELL, CELL);
+  plate(cv, 0, 0, CELL, CELL, hex('#5d6470'), hex('#2f343c'), 3);
+  // The flat magnetic face along the N edge, full width.
+  cv.fill(rect(3, 2, CELL - 3, 18), OUTLINE);
+  cv.fill(rect(5, 4, CELL - 5, 16), hex('#1b3f6e'));
+  for (let x = 8; x < CELL - 8; x += 6) cv.fill(rect(x, 6, x + 3, 14), hex('#4fa8ff'));
+  cv.fill(rect(5, 4, CELL - 5, 6), WHITE, 0.45);
+  // Alignment chevron pointing at the face, and a hazard band under it.
+  cv.fill(rect(CELL / 2 - 3, 24, CELL / 2 + 3, 40), hex('#9aa3b0'));
+  cv.fill(circle(CELL / 2, 24, 5), hex('#9aa3b0'));
+  hazard(cv, rect(3, 46, CELL - 3, 58));
+  for (const [x, y] of [[10, 32], [CELL - 10, 32]] as const) rivet(cv, x, y, 2.4);
+  return cv;
+}
+
 function drawWarhead(red = hex('#8e2323'), edge = hex('#561414'), band = hex('#c0463c'), armed = false): Canvas {
   const cv = new Canvas(CELL, CELL);
   plate(cv, 0, 0, CELL, CELL, red, edge, 3);
@@ -1297,6 +1317,7 @@ function main(): void {
     { name: 'part.thruster', canvas: drawThruster() },
     { name: 'part.propeller', canvas: drawPropeller(1) },
     { name: 'part.decoupler', canvas: drawDecoupler() },
+    { name: 'part.dockport', canvas: drawDockPort() },
     { name: 'part.warhead', canvas: drawWarhead() },
     { name: 'part.warhead.armed', canvas: drawWarhead(undefined, undefined, undefined, true) },
     { name: 'part.gyro', canvas: drawGyro() },

@@ -158,13 +158,19 @@ export class Tracer {
           push(e.robot, 'decoupled', `${e.part} fired${pose !== undefined ? ` (robot tilted ${pose.toFixed(1)} deg)` : ''}`);
           break;
         }
+        case 'docked':
+          push(e.robot, 'docked', `CLANK: ${e.name} (${this.letter(e.guest)}) docked into ${e.part} as ${e.scope}`);
+          break;
+        case 'dockBlocked':
+          push(e.robot, 'dockBlocked', `${e.part} refused a snap: ${e.why}`);
+          break;
         case 'coreWoke': {
           const keys = w.controller(e.robot)?.keys ?? [];
           const scripts = w.scripts(e.robot).map((s) => s.id + (s.enabled ? '' : ' (off)'));
           const robot = w.robots.find((r) => r.id === e.robot);
           const waiting = robot?.parts.get(robot.primaryCoreId ?? '')?.inbox?.length ?? 0;
           const inbox = waiting > 0 ? `; ${waiting} message${waiting === 1 ? '' : 's'} waiting in its inbox` : '';
-          push(e.robot, 'woke', `woke: ${robot ? coreLabel(robot) : 'its core'} runs its own controls; keys ${keys.join(', ') || 'none'}; scripts ${scripts.join(', ') || 'none'}${inbox}`);
+          push(e.robot, 'woke', `${e.undocked ? `undocked as ${robot?.name ?? 'itself'}, ` : ''}woke: ${robot ? coreLabel(robot) : 'its core'} runs its own controls; keys ${keys.join(', ') || 'none'}; scripts ${scripts.join(', ') || 'none'}${inbox}`);
           break;
         }
         case 'armed':

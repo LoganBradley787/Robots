@@ -97,6 +97,11 @@ export function Readout({ store, actions }: { store: Store<AppState>; actions: R
           <span>
             <span class="lbl">parts</span> {i.parts}
           </span>
+          {i.seams?.map((m) => (
+            <span key={m.port} title={m.guest !== undefined ? `Dock port ${m.port}: ${m.guest} is docked here. The seam is the weaker of the two ports: shot through, the guest wakes and flies off as itself.` : `Dock port ${m.port}: nothing docked`}>
+              <span class="lbl">port {m.port}</span> {m.guest !== undefined ? `${m.guest} ${m.percent}%` : 'free'}
+            </span>
+          ))}
           <span>
             <span class="lbl">mass</span> {massText(i.massKg)}
           </span>

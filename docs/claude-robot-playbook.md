@@ -364,6 +364,14 @@ Repair is "choose a cell, choose a part, make it, heal it". `make()` drops the o
 ## Debris fades (Batch)
 - Pieces that broke off something and have no core (a blown-off wing, a wrecked missile's frame) are removed once every body of the piece has been nearly still for 10 s, and the oldest go first past 200 such pieces. A coreless robot you spawn on purpose (a wall, a target, a bomb) is never removed. So a long fight's wreckage does not pile up, and a `run` report shows `removed` events for it: a piece "gone at t=..." after a fight may have faded, not been destroyed. Pieces that woke with a core (missiles) are robots, not debris. A piece holding an armed part (a charge dropped as a ground charge) never fades.
 
+## Dock ports
+- `dockport` (1x1, 2 kg, 80 hp, 50 W while pulling): one flat magnetic port; any port docks with any other port. Its clamp face is the way it `acts` (N at rot 0: `"rot": 180` faces down).
+- Inputs `latch` (1: open, pulls a latched port of another robot within 4 m) and `release` (lets go). Outputs `docked`, `pulling`, `open`/`range`/`bearing`/`facing` (the nearest open port that faces this one, up to 300 m), `resting` (seconds it pulls nothing after coming undocked: 2).
+- Both robots must latch. On the snap the heavier robot hosts: its scripts drive both, the lighter one's core sleeps and its parts answer to the host port's tag as scope (`set('bay1.lift', ...)`, `own({ of: 'bay1' })`). Its batteries join the host's pool, and the host's repair can heal them.
+- Release either port and the guest wakes as itself, scripts from `setup()`. Plan the pilot for that.
+- `"docked": [{ "port": "<host port tag>", "recipe": "<recipe name>", "at": "<the recipe's port, if it has more than one>" }]` starts a robot with guests docked; `BAD_DOCKED` says what does not fit. `pnpm sim show <bp> --docked` prints the combined grid.
+- Examples: `dock-mother` + `dock-pup`, `dock-car` + `dock-jet` (flying car), `hermit` (a gun car whose drone core leaves when the shell is shot up), `tender` (a carrier whose drones come home to recharge and be mended).
+
 ## Sensors, teams, and homing (M8)
 - **Teams:** every robot has a team (0 is Logan's, 1 the enemy; more later). Pieces keep their robot's team. Scripts only see `side`, so one blueprint works on either team.
 - **Handing a missile its target:** the launcher's script picks a contact and calls `send(<missile's scope or core id>, { x, y, vx, vy, id })`, then fires the decoupler on the same tick. The missile's guide reads it from `inbox` in `setup()`. See `launcher-seeker.fire.js` (it finds its missile by looking for the core that is not its own) and `missile-seeker.guide.js`.

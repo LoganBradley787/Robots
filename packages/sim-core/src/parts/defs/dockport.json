@@ -1,0 +1,30 @@
+{
+  "id": "dockport",
+  "name": "Dock port",
+  "category": "Joints",
+  "about": "A flat magnetic port. Two latched ports on different robots pull each other in face to face and weld the two robots into one: the heavier robot runs the pair, the lighter one's core sleeps. Release lets go and both fly on as themselves. Any port fits any port.",
+  "footprint": [{ "x": 0, "y": 0, "faces": ["N", "E", "S", "W"] }],
+  "mass": 2,
+  "health": 80,
+  "build": 1,
+  "symmetry": 4,
+  "inputs": [
+    { "name": "latch", "min": 0, "max": 1, "default": 0 },
+    { "name": "release", "min": 0, "max": 1, "default": 0 }
+  ],
+  "outputs": [
+    { "name": "docked", "min": 0, "max": 1, "default": 0 },
+    { "name": "pulling", "min": 0, "max": 1, "default": 0 },
+    { "name": "open", "min": 0, "max": 1, "default": 0 },
+    { "name": "range", "min": 0, "max": 300, "default": 300 },
+    { "name": "bearing", "min": -3.15, "max": 3.15, "default": 0 },
+    { "name": "facing", "min": -3.15, "max": 3.15, "default": 0 },
+    { "name": "resting", "min": 0, "max": 10, "default": 0 }
+  ],
+  "busy": ["pulling", "release"],
+  "powerDraw": 50,
+  "acts": "N",
+  "behavior": "dockPort",
+  "behaviorConfig": { "reach": 4, "pull": 600, "align": 150, "snapMeters": 0.3, "snapDegrees": 10, "snapSpeed": 3, "separation": 8, "seek": 300, "rest": 2 },
+  "sprite": { "frame": "part.dockport" }
+}

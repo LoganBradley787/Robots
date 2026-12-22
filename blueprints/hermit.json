@@ -1,0 +1,147 @@
+{
+  "format": 1,
+  "name": "hermit",
+  "kind": "yours",
+  "grid": [
+    ".  .  .  .  .  h  .  .",
+    ".  .  d  .  .  s  .  .",
+    "F  F  F  C  F  F  r  g",
+    "F  B  B  O  B  F  .  .",
+    ".  W  .  .  .  W  .  ."
+  ],
+  "legend": {
+    "W": {
+      "part": "wheel",
+      "tags": [
+        "wheels"
+      ],
+      "auto": false
+    },
+    "A": {
+      "part": "armorplate"
+    },
+    "d": {
+      "part": "dockport",
+      "tags": [
+        "hatch"
+      ],
+      "auto": false
+    },
+    "r": {
+      "part": "rotator",
+      "tags": [
+        "gun-turret1",
+        "gun-turret1.rot"
+      ],
+      "auto": false,
+      "rot": 270
+    },
+    "g": {
+      "part": "gun",
+      "tags": [
+        "gun-turret1",
+        "gun-turret1.gun"
+      ],
+      "rot": 270
+    },
+    "s": {
+      "part": "rotator",
+      "tags": [
+        "gun-turret2",
+        "gun-turret2.rot"
+      ],
+      "auto": false,
+      "rot": 0
+    },
+    "h": {
+      "part": "gun",
+      "tags": [
+        "gun-turret2",
+        "gun-turret2.gun"
+      ],
+      "rot": 0
+    }
+  },
+  "autoControls": false,
+  "scripts": [
+    {
+      "id": "drive",
+      "source": {
+        "file": "hermit.drive.js"
+      }
+    },
+    {
+      "id": "turrets",
+      "source": {
+        "file": "hermit.turrets.js"
+      }
+    }
+  ],
+  "docked": [
+    {
+      "port": "hatch",
+      "recipe": "hermit-core"
+    }
+  ],
+  "recipes": {
+    "hermit-core": {
+      "format": 1,
+      "name": "hermit-core",
+      "grid": [
+        "p  p  G  p  p",
+        "F  O  C  B  F",
+        "r  .  d  .  .",
+        "g  .  .  .  ."
+      ],
+      "legend": {
+        "p": {
+          "part": "propeller",
+          "tags": [
+            "lift"
+          ],
+          "auto": false
+        },
+        "d": {
+          "part": "dockport",
+          "rot": 180,
+          "tags": [
+            "port"
+          ],
+          "auto": false
+        },
+        "r": {
+          "part": "rotator",
+          "rot": 180,
+          "tags": [
+            "gun-turret1",
+            "gun-turret1.rot"
+          ],
+          "auto": false
+        },
+        "g": {
+          "part": "gun",
+          "rot": 180,
+          "tags": [
+            "gun-turret1",
+            "gun-turret1.gun"
+          ]
+        }
+      },
+      "autoControls": false,
+      "scripts": [
+        {
+          "id": "pilot",
+          "source": {
+            "file": "hermit.hermit-core.pilot.js"
+          }
+        },
+        {
+          "id": "turrets",
+          "source": {
+            "file": "hermit.hermit-core.turrets.js"
+          }
+        }
+      ]
+    }
+  }
+}

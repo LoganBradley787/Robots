@@ -11,7 +11,7 @@ const RUN_FLAGS = ['world', 'seconds', 'seed', 'x', 'y', 'keys', 'unlimited', 'n
 export const COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   run: [...RUN_FLAGS, 'json'],
   determinism: RUN_FLAGS,
-  show: [],
+  show: ['docked'],
   validate: [],
   parts: ['json'],
   replay: ['json'],
