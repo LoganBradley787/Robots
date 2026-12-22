@@ -1,14 +1,16 @@
 import type { BodyId, PhysicsWorld } from '../physics/PhysicsWorld';
-import { faceDir, rotateCell } from '../parts/faces';
-import { dockFace, dockRole } from '../behaviors/dock';
+import { faceDir, opposite, rotateCell } from '../parts/faces';
+import { partMass } from '../parts/footprint';
+import { dockFace, isPort } from '../behaviors/dock';
 import type { PartInstance, Robot } from './Robot';
 import { atan2, cos, hypot, sin } from '../math/fdlibm';
 
 /**
- * Combine: the magnet pass (once a tick, after behaviors, before the physics step). Every latching dock socket pulls
- * the nearest latching plug of the same key on another robot toward its clamp face and turns the two faces together;
- * a plug close enough, square enough and slow enough is snapped (the world welds its robot into the socket's robot,
- * `World.absorb`). Pairs are found in robot id, then part order. Robots without dock parts cost a cached empty list.
+ * Combine: the magnet pass (once a tick, after behaviors, before the physics step). Every latched dock port pulls the
+ * nearest latched port of another robot toward its own clamp face and turns the two faces together. Any port fits any
+ * port: there is no male or female half. A pair close enough, square enough and slow enough snaps: the heavier robot
+ * hosts (ties: the older robot, the lower id) and the world welds the other into it (`World.absorb`). Pairs are found
+ * in robot id, then part order. Robots without ports cost a cached empty list and nothing else.
  */
 
 export interface DockHost {
@@ -17,16 +19,16 @@ export interface DockHost {
   /** Whether a core is in charge of the robot: a wreck latches nothing. */
   controlled(robot: Robot): boolean;
   input(robot: Robot, part: PartInstance, name: string): number;
-  /** Whether a plug's sensor cannot see from a to b: a jammer's bubble or a smoke cloud in the way, as for any sensor. */
+  /** Whether a port's sensor cannot see from a to b: a jammer's bubble or a smoke cloud in the way, as for any sensor. */
   blind(ax: number, ay: number, bx: number, by: number): boolean;
 }
 
-/** A socket and plug ready to weld. */
+/** Two ports ready to weld: the host keeps running, the guest's core sleeps in it. */
 export interface Snap {
   host: Robot;
-  socket: PartInstance;
+  hostPort: PartInstance;
   guest: Robot;
-  plug: PartInstance;
+  guestPort: PartInstance;
 }
 
 interface DockParts {
@@ -38,17 +40,17 @@ interface DockParts {
 
 const cache = new WeakMap<Robot, DockParts>();
 
-/** The robot's dock parts in its part order, cached while the robot is as it was. */
+/** The robot's dock ports in its part order, cached while the robot is as it was. */
 export function dockParts(robot: Robot): PartInstance[] {
   const had = cache.get(robot);
   if (had && had.version === robot.version && had.parts === robot.parts && had.size === robot.parts.size) return had.list;
   const list: PartInstance[] = [];
-  for (const p of robot.parts.values()) if (dockRole(p.def) !== undefined) list.push(p);
+  for (const p of robot.parts.values()) if (isPort(p.def)) list.push(p);
   cache.set(robot, { version: robot.version, parts: robot.parts, size: robot.parts.size, list });
   return list;
 }
 
-/** A dock part's clamp in the world: the middle of its clamp face, and the face's outward normal. */
+/** A port's clamp in the world: the middle of its clamp face, and the face's outward normal. */
 interface Clamp {
   robot: Robot;
   part: PartInstance;
@@ -57,8 +59,6 @@ interface Clamp {
   y: number;
   nx: number;
   ny: number;
-  angle: number;
-  key: number;
   latch: number;
 }
 
@@ -66,34 +66,13 @@ function clampOf(physics: PhysicsWorld, robot: Robot, part: PartInstance, latch:
   const group = robot.groups[part.group];
   const face = dockFace(part);
   if (!group || face === undefined) return undefined;
-  const cells = part.footprint ?? part.def.footprint;
-  let cx = 0;
-  let cy = 0;
-  for (const fc of cells) {
-    const r = rotateCell(fc, part.rot);
-    cx += r.x;
-    cy += r.y;
-  }
-  cx /= cells.length;
-  cy /= cells.length;
   const d = faceDir(face);
-  const lx = part.localX + cx + 0.5 * d.x;
-  const ly = part.localY + cy + 0.5 * d.y;
+  const lx = part.localX + 0.5 * d.x;
+  const ly = part.localY + 0.5 * d.y;
   const s = physics.state(group.bodyId);
   const c = cos(s.angle);
   const n = sin(s.angle);
-  return {
-    robot,
-    part,
-    body: group.bodyId,
-    x: s.x + c * lx - n * ly,
-    y: s.y + n * lx + c * ly,
-    nx: c * d.x - n * d.y,
-    ny: n * d.x + c * d.y,
-    angle: s.angle,
-    key: part.def.behaviorConfig?.key ?? 0,
-    latch,
-  };
+  return { robot, part, body: group.bodyId, x: s.x + c * lx - n * ly, y: s.y + n * lx + c * ly, nx: c * d.x - n * d.y, ny: n * d.x + c * d.y, latch };
 }
 
 /** The clamp face's middle and outward normal in the world, for drawing. Read only. */
@@ -102,19 +81,21 @@ export function clampPose(physics: PhysicsWorld, robot: Robot, part: PartInstanc
   return c ? { x: c.x, y: c.y, nx: c.nx, ny: c.ny } : undefined;
 }
 
-/** Whether the socket has a part of its own robot across its clamp face, attached back through it: a guest hangs on. */
-export function hasGuest(robot: Robot, socket: PartInstance): PartInstance | undefined {
-  const face = dockFace(socket);
-  if (face === undefined || (socket.cut ?? []).includes(face)) return undefined;
+/**
+ * The port of the same robot that sits face to face with this one across its clamp face, neither face cut: the two
+ * are docked. Ports built face to face in one blueprint are docked from the start, the same way.
+ */
+export function partner(robot: Robot, port: PartInstance): PartInstance | undefined {
+  const face = dockFace(port);
+  if (face === undefined || (port.cut ?? []).includes(face)) return undefined;
   const d = faceDir(face);
-  for (const fc of socket.footprint ?? socket.def.footprint) {
-    const r = rotateCell(fc, socket.rot);
-    const x = socket.x + r.x + d.x;
-    const y = socket.y + r.y + d.y;
-    for (const p of robot.parts.values()) {
-      if (p === socket || dockRole(p.def) !== 'plug') continue;
-      if (p.x === x && p.y === y) return p;
-    }
+  const back = opposite(face);
+  const r = rotateCell({ x: 0, y: 0 }, port.rot);
+  const x = port.x + r.x + d.x;
+  const y = port.y + r.y + d.y;
+  for (const p of dockParts(robot)) {
+    if (p === port || p.x !== x || p.y !== y) continue;
+    if (dockFace(p) === back && !(p.cut ?? []).includes(back)) return p;
   }
   return undefined;
 }
@@ -138,167 +119,144 @@ function wrap(a: number): number {
   return r;
 }
 
+/** The robot's mass by its live parts (kg), what decides who hosts. */
+export function robotMass(robot: Robot): number {
+  let m = 0;
+  for (const p of robot.parts.values()) m += partMass(p.def, p.footprint ?? p.def.footprint);
+  return m;
+}
+
+/** Which of two robots hosts when their ports snap: the heavier one, and on equal mass the older one (lower id). */
+export function hostOf(a: Robot, b: Robot): Robot {
+  const ma = robotMass(a);
+  const mb = robotMass(b);
+  if (ma !== mb) return ma > mb ? a : b;
+  return a.id < b.id ? a : b;
+}
+
 /**
- * The pass: writes each dock part's state, pushes pulled pairs together, and returns the pairs ready to snap, at most
- * one per robot. Nothing at all happens for a world without dock parts.
+ * The pass: writes each port's state, pushes pulled pairs together, and returns the pairs ready to snap, at most one
+ * per robot. Nothing at all happens for a world without ports.
  */
 export function runDocks(host: DockHost, dt: number): Snap[] {
   const { physics } = host;
-  const robots = [...host.robots].sort((a, b) => a.id - b.id);
-  const sockets: Clamp[] = [];
-  const plugs: Clamp[] = [];
-  let any = false;
+  let robots: Robot[] | undefined;
+  for (const robot of host.robots) if (dockParts(robot).length > 0) (robots ??= []).push(robot);
+  if (!robots) return [];
+  robots.sort((a, b) => a.id - b.id);
+  const open: Clamp[] = [];
+  const seekers: Clamp[] = [];
   for (const robot of robots) {
-    const list = dockParts(robot);
-    if (list.length === 0) continue;
-    any = true;
     const controlled = host.controlled(robot);
-    for (const part of list) {
-      const role = dockRole(part.def);
+    for (const part of dockParts(robot)) {
       const latch = controlled ? host.input(robot, part, 'latch') : 0;
-      if (role === 'socket') {
-        const guest = hasGuest(robot, part);
-        if (guest || latch > 0.5 || part.dock) {
-          const st = (part.dock ??= { docked: 0, pulling: 0, grant: 1, guestMass: 0, open: 0, range: 0, bearing: 0 });
-          st.docked = guest ? 1 : 0;
-          st.pulling = 0;
-          st.guestMass = guest ? guestMass(robot, part, guest) : 0;
-          delete st.toX;
-          delete st.toY;
-          delete st.fromX;
-          delete st.fromY;
-        }
-        if (!guest && latch > 0.5) {
-          const c = clampOf(physics, robot, part, latch);
-          if (c) sockets.push(c);
-        }
-      } else if (role === 'plug') {
-        const docked = isPlugged(robot, part);
-        const st = (part.dock ??= { docked: 0, pulling: 0, grant: 1, guestMass: 0, open: 0, range: cfg(part, 'seek', 300), bearing: 0 });
-        st.docked = docked ? 1 : 0;
-        st.open = 0;
-        st.range = cfg(part, 'seek', 300);
-        st.bearing = 0;
-        delete st.toX;
-        delete st.toY;
-        if (!docked && controlled) {
-          const c = clampOf(physics, robot, part, latch);
-          if (c) plugs.push(c);
-        }
-      }
+      const mate = partner(robot, part);
+      if (!part.dock && !mate && latch <= 0.5) continue;
+      const st = (part.dock ??= { docked: 0, pulling: 0, grant: 1, open: 0, range: 0, bearing: 0, facing: 0, rest: 0 });
+      // Just came undocked (released, or the other side shot off): pulls nothing for a while, so the two get clear.
+      if (st.docked === 1 && !mate) st.rest = cfg(part, 'rest', 2);
+      else if (st.rest > 0) st.rest = Math.max(0, st.rest - dt);
+      st.docked = mate ? 1 : 0;
+      st.pulling = 0;
+      st.open = 0;
+      st.range = cfg(part, 'seek', 300);
+      st.bearing = 0;
+      st.facing = 0;
+      delete st.toX;
+      delete st.toY;
+      delete st.fromX;
+      delete st.fromY;
+      if (mate || !controlled) continue;
+      const c = clampOf(physics, robot, part, latch);
+      if (!c) continue;
+      seekers.push(c);
+      if (latch > 0.5 && st.rest === 0) open.push(c);
     }
   }
-  if (!any) return [];
 
-  // The plug's sensor: range and bearing to the nearest latching socket of its key on another robot.
-  for (const p of plugs) {
+  // The port's sensor: range and bearing to the nearest open port of another robot, and the way that port faces.
+  for (const p of seekers) {
     const seek = cfg(p.part, 'seek', 300);
     let best: Clamp | undefined;
     let bestD = seek;
-    for (const s of sockets) {
-      if (s.robot === p.robot || s.key !== p.key) continue;
+    for (const s of open) {
+      if (s.robot === p.robot) continue;
       const d = hypot(s.x - p.x, s.y - p.y);
       if (d < bestD && !host.blind(p.x, p.y, s.x, s.y)) {
         bestD = d;
         best = s;
       }
     }
-    if (best && p.part.dock) {
-      p.part.dock.open = 1;
-      p.part.dock.range = bestD;
-      p.part.dock.bearing = atan2(best.y - p.y, best.x - p.x);
+    const st = p.part.dock;
+    if (best && st) {
+      st.open = 1;
+      st.range = bestD;
+      st.bearing = atan2(best.y - p.y, best.x - p.x);
+      st.facing = atan2(best.ny, best.nx);
     }
   }
 
-  // Magnets, socket by socket.
+  // Magnets: each open port, in order, takes the nearest open port of another robot not yet taken.
   const taken = new Set<PartInstance>();
   const snaps: Snap[] = [];
   const snapped = new Set<Robot>();
-  for (const s of sockets) {
-    const reach = cfg(s.part, 'reach', 4);
+  for (const a of open) {
+    if (taken.has(a.part)) continue;
     let best: Clamp | undefined;
-    let bestD = reach;
-    for (const p of plugs) {
-      if (p.robot === s.robot || p.key !== s.key || taken.has(p.part)) continue;
-      if (p.latch <= 0.5) continue;
-      const d = hypot(p.x - s.x, p.y - s.y);
-      if (d < bestD) {
+    let bestD = Infinity;
+    for (const b of open) {
+      if (b.robot === a.robot || taken.has(b.part)) continue;
+      const d = hypot(b.x - a.x, b.y - a.y);
+      if (d < Math.min(cfg(a.part, 'reach', 4), cfg(b.part, 'reach', 4)) && d < bestD) {
         bestD = d;
-        best = p;
+        best = b;
       }
     }
     if (!best) continue;
-    taken.add(best.part);
-    const st = s.part.dock;
-    const grant = st?.grant ?? 1;
-    if (st) {
-      st.pulling = 1;
-      st.toX = best.x;
-      st.toY = best.y;
-      st.fromX = s.x;
-      st.fromY = s.y;
-    }
-    const pst = best.part.dock;
-    if (pst) {
-      pst.toX = s.x;
-      pst.toY = s.y;
-    }
-    // Pull toward the face, falling off to 0 at reach, plus damping of the closing speed so it settles, not bangs.
-    const pull = cfg(s.part, 'pull', 600) * grant;
+    const b = best;
+    taken.add(a.part);
+    taken.add(b.part);
+    const sa = a.part.dock;
+    const sb = b.part.dock;
+    if (sa) Object.assign(sa, { pulling: 1, fromX: a.x, fromY: a.y, toX: b.x, toY: b.y });
+    if (sb) Object.assign(sb, { pulling: 1, fromX: b.x, fromY: b.y, toX: a.x, toY: a.y });
+    // Each port pulls with its half, scaled by its grant: a port without power is still a lump of iron.
+    const ga = sa?.grant ?? 1;
+    const gb = sb?.grant ?? 1;
+    const reach = Math.min(cfg(a.part, 'reach', 4), cfg(b.part, 'reach', 4));
+    const pull = 0.5 * (cfg(a.part, 'pull', 600) * ga + cfg(b.part, 'pull', 600) * gb);
     const d = bestD;
-    const ux = d > 1e-6 ? (s.x - best.x) / d : 0;
-    const uy = d > 1e-6 ? (s.y - best.y) / d : 0;
-    const vp = velocityAt(physics, best.body, best.x, best.y);
-    const vs = velocityAt(physics, s.body, s.x, s.y);
-    const rvx = vp.vx - vs.vx;
-    const rvy = vp.vy - vs.vy;
-    const damp = cfg(s.part, 'damp', 0.1) * cfg(s.part, 'pull', 600) * grant;
+    const ux = d > 1e-6 ? (a.x - b.x) / d : 0;
+    const uy = d > 1e-6 ? (a.y - b.y) / d : 0;
+    const vb = velocityAt(physics, b.body, b.x, b.y);
+    const va = velocityAt(physics, a.body, a.x, a.y);
+    const rvx = vb.vx - va.vx;
+    const rvy = vb.vy - va.vy;
+    // Pull toward each other, falling off to 0 at reach, plus damping of the closing speed so it settles, not bangs.
+    const damp = 0.1 * pull;
     const fx = pull * (1 - d / reach) * ux - damp * rvx;
     const fy = pull * (1 - d / reach) * uy - damp * rvy;
-    physics.addForceAt(best.body, fx, fy, best.x, best.y);
-    physics.addForceAt(s.body, -fx, -fy, s.x, s.y);
-    // Turn the plug's face against the socket's: its normal toward the reverse of the socket's.
-    const err = wrap(atan2(-s.ny, -s.nx) - atan2(best.ny, best.nx));
-    const align = cfg(s.part, 'align', 150) * grant;
-    const torque = align * sin(err) - 0.3 * align * (vp.w - vs.w);
-    physics.addTorque(best.body, torque);
-    physics.addTorque(s.body, -torque);
+    physics.addForceAt(b.body, fx, fy, b.x, b.y);
+    physics.addForceAt(a.body, -fx, -fy, a.x, a.y);
+    // Turn the faces against each other: b's normal toward the reverse of a's.
+    const err = wrap(atan2(-a.ny, -a.nx) - atan2(b.ny, b.nx));
+    const align = 0.5 * (cfg(a.part, 'align', 150) * ga + cfg(b.part, 'align', 150) * gb);
+    const torque = align * sin(err) - 0.3 * align * (vb.w - va.w);
+    physics.addTorque(b.body, torque);
+    physics.addTorque(a.body, -torque);
     // Snap: close, square and slow.
     const rel = hypot(rvx, rvy);
     const degrees = (Math.abs(err) * 180) / Math.PI;
-    if (d <= cfg(s.part, 'snapMeters', 0.3) && degrees <= cfg(s.part, 'snapDegrees', 10) && rel <= cfg(s.part, 'snapSpeed', 3)) {
-      if (snapped.has(s.robot) || snapped.has(best.robot)) continue;
-      snapped.add(s.robot);
-      snapped.add(best.robot);
-      snaps.push({ host: s.robot, socket: s.part, guest: best.robot, plug: best.part });
+    const near = Math.min(cfg(a.part, 'snapMeters', 0.3), cfg(b.part, 'snapMeters', 0.3));
+    const square = Math.min(cfg(a.part, 'snapDegrees', 10), cfg(b.part, 'snapDegrees', 10));
+    const slow = Math.min(cfg(a.part, 'snapSpeed', 3), cfg(b.part, 'snapSpeed', 3));
+    if (d <= near && degrees <= square && rel <= slow) {
+      if (snapped.has(a.robot) || snapped.has(b.robot)) continue;
+      snapped.add(a.robot);
+      snapped.add(b.robot);
+      const h = hostOf(a.robot, b.robot);
+      snaps.push(h === a.robot ? { host: a.robot, hostPort: a.part, guest: b.robot, guestPort: b.part } : { host: b.robot, hostPort: b.part, guest: a.robot, guestPort: a.part });
     }
   }
-  void dt;
   return snaps;
-}
-
-/** Whether the plug hangs on a socket of its own robot through its clamp face. */
-function isPlugged(robot: Robot, plug: PartInstance): boolean {
-  const face = dockFace(plug);
-  if (face === undefined) return false;
-  const d = faceDir(face);
-  const x = plug.x + d.x;
-  const y = plug.y + d.y;
-  for (const p of robot.parts.values()) {
-    if (dockRole(p.def) !== 'socket') continue;
-    for (const fc of p.footprint ?? p.def.footprint) {
-      const r = rotateCell(fc, p.rot);
-      if (p.x + r.x === x && p.y + r.y === y && hasGuest(robot, p) === plug) return true;
-    }
-  }
-  return false;
-}
-
-/** The mass of the guest parts on a socket: parts tagged with the guest plug's scope. */
-function guestMass(robot: Robot, _socket: PartInstance, plug: PartInstance): number {
-  const scope = plug.tags[0];
-  if (scope === undefined) return plug.def.mass;
-  let m = 0;
-  for (const p of robot.parts.values()) if (p.tags[0] === scope) m += p.def.mass;
-  return m;
 }

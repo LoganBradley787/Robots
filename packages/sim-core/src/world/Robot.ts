@@ -95,8 +95,8 @@ export interface PartInstance {
   /** What a container part (one with `resource` in its def) holds now. Starts full. Undefined for other parts, and one burnt out. */
   stored?: number;
   /**
-   * Combine: a dock socket's or plug's state, written by the world's dock pass once a tick (`world/dock.ts`).
-   * Undefined for other parts and for a dock part that never latched or docked. Hashed once set.
+   * Combine: a dock port's state, written by the world's dock pass once a tick (`world/dock.ts`).
+   * Undefined for other parts and for a port that never latched or docked. Hashed once set.
    */
   dock?: DockState;
   /**
@@ -115,21 +115,22 @@ export interface PartInstance {
   localY: number;
 }
 
-/** Combine: a dock part's state (`PartInstance.dock`). */
+/** Combine: a dock port's state (`PartInstance.dock`). */
 export interface DockState {
-  /** 1 while a guest hangs on the socket (or the plug hangs on a socket) through the clamp face. */
+  /** 1 while another port of the same robot sits face to face on its clamp face: the two are docked. */
   docked: number;
-  /** 1 while the socket's magnets pull a plug. */
+  /** 1 while its magnets pull another port. */
   pulling: number;
-  /** The share of its power the socket got this tick: the pull scales by it. */
+  /** The share of its power the port got this tick: its half of the pull scales by it. */
   grant: number;
-  /** A socket: kg of guest parts hanging on it. */
-  guestMass: number;
-  /** A plug: 1 while a latching socket of its key is in seek range; its range (m) and bearing (radians, world). */
+  /** 1 while a latched port of another robot is in seek range; its range (m), bearing (radians, world), and the way its face looks (radians, world). */
   open: number;
   range: number;
   bearing: number;
-  /** For drawing: the pulled pair's other end (world), and the gap. Not hashed. */
+  facing: number;
+  /** Seconds left in which it pulls nothing, after it came undocked: a released robot gets clear first. */
+  rest: number;
+  /** For drawing: the pulled pair's two ends (world). Not hashed. */
   toX?: number;
   toY?: number;
   fromX?: number;

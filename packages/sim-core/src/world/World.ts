@@ -47,7 +47,7 @@ import { WIND_ACT } from '../behaviors/cannon';
 import type { Binding, Blueprint, CoreControls, PlacedPart, ScriptSpec } from '../blueprint/types';
 import { scopedView } from '../control/target';
 import { Grapples, type GrappleHost } from './grapple';
-import { clampPose, dockParts, hasGuest, runDocks, type DockHost, type Snap } from './dock';
+import { clampPose, dockParts, partner, runDocks, type DockHost, type Snap } from './dock';
 import { dockFace } from '../behaviors/dock';
 import { dockAll, dockTurn, guestAnchor, movePart, ownBlueprint, seamCuts, unscopeTags, unscoped } from '../assembly/absorb';
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
@@ -87,7 +87,7 @@ export type WorldEvent =
   | { tick: number; robot: number; kind: 'split'; pieces: number[] }
   /** A decoupler fired; `x`, `y` is the middle of its release face. */
   | { tick: number; robot: number; kind: 'decoupled'; part: string; x: number; y: number }
-  /** Combine: a guest robot docked into a socket of `robot` (CLANK). `guest` is the guest's old robot id, gone now; its parts carry `scope`. */
+  /** Combine: a guest robot docked onto a port of `robot` (CLANK). `guest` is the guest's old robot id, gone now; its parts carry `scope`. */
   | { tick: number; robot: number; kind: 'docked'; part: string; guest: number; name: string; scope: string; x: number; y: number }
   /** Combine: a snap was refused (the guest would overlap the host, or it has joints). The magnets keep holding. */
   | { tick: number; robot: number; kind: 'dockBlocked'; part: string; why: string; x: number; y: number }
@@ -96,8 +96,11 @@ export type WorldEvent =
    * when the whole robot went in the same step (then `removed` follows on the same tick).
    */
   | { tick: number; robot: number; kind: 'coreLost' }
-  /** A piece broke off with exactly one core, which woke up and can be controlled. */
-  | { tick: number; robot: number; kind: 'coreWoke'; from: number }
+  /**
+   * A piece broke off with exactly one core, which woke up and can be controlled. `undocked` when it came off at a dock
+   * port (released, or the other port shot off): a robot leaving a dock, not a piece blown off.
+   */
+  | { tick: number; robot: number; kind: 'coreWoke'; from: number; undocked?: true }
   /** A robot is gone: all its parts were destroyed, or Clear debris took it. */
   | { tick: number; robot: number; kind: 'removed' }
   /** A robot fell off the world: every part is under the ground's surface. `removed` follows on the same tick. */
@@ -850,7 +853,7 @@ export class World {
     if (this.dirty.size > 0) this.rebuildDirty();
     this.runBehaviors(false);
     this.settleReactors();
-    // Combine: magnets pull latched plugs to sockets; a pair close and slow enough welds into one robot.
+    // Combine: latched dock ports pull each other in; a pair close and slow enough welds into one robot.
     for (const snap of runDocks(this.dh(), this.dt)) this.absorb(snap);
     this.applyPendingForces();
     this.grapples.sync(this.gh());
@@ -2128,7 +2131,8 @@ export class World {
           this.channels.set(piece.id, woke.values());
           // A core with controls of its own (a placed missile's) starts its scripts; they first run next tick.
           this.startScripts(piece, restored ? piece.blueprint.scripts : (coreControls(piece)?.scripts ?? []));
-          this.events.push({ tick: this.tickCount, robot: piece.id, kind: 'coreWoke', from: robot.id });
+          const undocked = dockParts(piece).some((p) => p.dock?.docked === 1 && partner(piece, p) === undefined);
+          this.events.push({ tick: this.tickCount, robot: piece.id, kind: 'coreWoke', from: robot.id, ...(undocked ? { undocked: true as const } : {}) });
         } else {
           this.channels.set(piece.id, latchedFor(latched, piece));
         }
@@ -2330,17 +2334,17 @@ export class World {
   }
 
   private dockHost?: DockHost;
-  /** Combine: the last refusal each socket logged, so a held magnet does not log it every tick. Not hashed (events only). */
+  /** Combine: the last refusal each port logged, so a held magnet does not log it every tick. Not hashed (events only). */
   private readonly dockRefused = new WeakMap<PartInstance, { why: string; tick: number }>();
 
   /**
-   * Combine: welds the guest robot into the host at the socket (the path a fab copy takes, `finishBuild`): its live
-   * parts are placed into the host's blueprint with the socket's tag as their scope, carrying their state; faces that
-   * touch the host other than the plug's are cut; its core sleeps as a dormant core of the host, keeping who it was
+   * Combine: welds the guest robot into the host at the host's port (the path a fab copy takes, `finishBuild`): its
+   * live parts are placed into the host's blueprint with the host port's tag as their scope, carrying their state;
+   * faces that touch the host other than the guest port's clamp face are cut; its core sleeps as a dormant core of the host, keeping who it was
    * (`guestOf`) to wake as itself. The guest robot ends. The merged body moves with the two bodies' summed momentum.
    */
   private absorb(snap: Snap): void {
-    const { host, socket, guest, plug } = snap;
+    const { host, hostPort: socket, guest, guestPort: plug } = snap;
     if (this.byId.get(host.id) !== host || this.byId.get(guest.id) !== guest) return;
     if (host.parts.get(socket.id) !== socket || guest.parts.get(plug.id) !== plug) return;
     const sFace = dockFace(socket);
@@ -2349,7 +2353,7 @@ export class World {
     // A guest with joints (a turret on a rotator, wheels) docks too: its parts go into the host's blueprint and the
     // rebuild works its bodies and joints out again (review fix, 2026-12-18). Its arms go back to their rest pose.
     const turn = dockTurn(sFace, pFace);
-    if (turn === undefined) return this.dockBlocked(host, socket, 'plug cannot face the socket');
+    if (turn === undefined) return this.dockBlocked(host, socket, 'the ports cannot face each other');
     const own = ownBlueprint(guest);
     const rootId = rootPartId(own, this.registry);
     const root = own.parts.find((p) => p.id === rootId);
@@ -2483,9 +2487,8 @@ export class World {
   }
 
   /**
-   * Combine, for drawing: magnet links (a pulling socket's clamp to its plug, with the socket's reach), seams (a docked
-   * socket's clamp face, which way it faces, and the weaker of the socket's and the plug's health), and sleeping guest
-   * cores. Read only.
+   * Combine, for drawing: magnet links (a pulling port's clamp to the port it pulls, with its reach), seams (a docked
+   * pair's meeting face, which way it faces, and the weaker of the two ports' health), and sleeping guest cores. Read only.
    */
   liveDocks(): {
     links: { x1: number; y1: number; x2: number; y2: number; reach: number }[];
@@ -2497,25 +2500,19 @@ export class World {
     const sleepers: { x: number; y: number; robot: number }[] = [];
     for (const robot of this.robots) {
       const list = dockParts(robot);
+      if (list.length === 0) continue;
       for (const part of list) {
         const st = part.dock;
-        if (!st) continue;
-        if (st.pulling === 1 && st.fromX !== undefined && st.fromY !== undefined && st.toX !== undefined && st.toY !== undefined) {
-          links.push({ x1: st.fromX, y1: st.fromY, x2: st.toX, y2: st.toY, reach: part.def.behaviorConfig?.reach ?? 4 });
+        if (st?.pulling === 1 && st.fromX !== undefined && st.fromY !== undefined && st.toX !== undefined && st.toY !== undefined) {
+          // Each pulled pair once: from the port that comes first in the world's order.
+          if (st.fromX < st.toX || (st.fromX === st.toX && st.fromY <= st.toY)) links.push({ x1: st.fromX, y1: st.fromY, x2: st.toX, y2: st.toY, reach: part.def.behaviorConfig?.reach ?? 4 });
         }
-        if (st.docked === 1 && part.def.behavior === 'dockSocket') {
-          const c = clampPose(this.physics, robot, part);
-          if (!c) continue;
-          let health = part.health / part.def.health;
-          const d = faceDir(dockFace(part) ?? 'N');
-          for (const q of list) {
-            if (q === part || q.def.behavior !== 'dockPlug' || q.x !== part.x + d.x || q.y !== part.y + d.y) continue;
-            health = Math.min(health, q.health / q.def.health);
-          }
-          seams.push({ x: c.x, y: c.y, nx: c.nx, ny: c.ny, health });
-        }
+        const mate = partner(robot, part);
+        // Each docked pair once: from the port that comes first in the robot's part order.
+        if (!mate || list.indexOf(mate) < list.indexOf(part)) continue;
+        const c = clampPose(this.physics, robot, part);
+        if (c) seams.push({ x: c.x, y: c.y, nx: c.nx, ny: c.ny, health: Math.min(part.health / part.def.health, mate.health / mate.def.health) });
       }
-      if (list.length === 0) continue;
       for (const part of robot.parts.values()) {
         if (part.guestOf === undefined) continue;
         const at = this.partPose(robot, part);
@@ -2526,26 +2523,26 @@ export class World {
   }
 
   /**
-   * Combine, for the readout: each dock socket of the robot, by its tag: the guest docked there (its name), and the
-   * seam's health, the weaker of the socket's and the plug's (0 to 1). Empty for a robot without sockets. Read only.
+   * Combine, for the readout: each dock port of the robot, by its tag: who is docked on it (a sleeping guest's name, or
+   * the tag of the port it meets), and the seam's health, the weaker of the two ports' (0 to 1). Empty for a robot
+   * without ports. Read only.
    */
-  seams(robotId: number): { socket: string; guest?: string; health: number }[] {
+  seams(robotId: number): { port: string; guest?: string; health: number }[] {
     const robot = this.byId.get(robotId);
     if (!robot) return [];
-    const out: { socket: string; guest?: string; health: number }[] = [];
+    const out: { port: string; guest?: string; health: number }[] = [];
     for (const part of dockParts(robot)) {
-      if (part.def.behavior !== 'dockSocket') continue;
       const name = part.tags.find((t) => t !== part.id) ?? part.id;
-      const plug = part.dock?.docked === 1 ? hasGuest(robot, part) : undefined;
+      const mate = partner(robot, part);
       let health = part.health / part.def.health;
       let guest: string | undefined;
-      if (plug) {
-        health = Math.min(health, plug.health / plug.def.health);
-        const scope = plug.tags[0];
+      if (mate) {
+        health = Math.min(health, mate.health / mate.def.health);
+        const scope = mate.tags[0];
         for (const q of robot.parts.values()) if (q.guestOf !== undefined && q.guestOf.scope === scope) guest = q.guestOf.name;
-        guest ??= scope;
+        guest ??= mate.tags.find((t) => t !== mate.id) ?? mate.id;
       }
-      out.push({ socket: name, ...(guest !== undefined ? { guest } : {}), health });
+      out.push({ port: name, ...(guest !== undefined ? { guest } : {}), health });
     }
     return out;
   }
@@ -4794,6 +4791,7 @@ export class World {
           h.addInt(part.dock.docked);
           h.addInt(part.dock.pulling);
           h.addF64(part.dock.grant);
+          h.addF64(part.dock.rest);
         }
         if (part.guestOf !== undefined) {
           h.addString('guestOf');

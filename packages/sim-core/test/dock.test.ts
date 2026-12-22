@@ -8,23 +8,23 @@ import { defaultRegistry } from '../src/parts/registry';
 const flat = parseWorldFile(flatJson);
 const press = (robot: number, ...keys: string[]) => [{ robot, pressed: keys, released: [] as string[] }];
 
-/** A core with a dock socket on top (acts N), tagged `sock`. L holds the latch, R releases. */
+/** A heavier core robot with a dock port on top (acts N), tagged `sock`. L holds the latch, R releases. */
 const HOST = {
   format: 1,
   name: 'host',
   grid: ['F s F', 'F C F'],
-  legend: { s: { part: 'docksocket', tags: ['sock'] } },
+  legend: { s: { part: 'dockport', tags: ['sock'] } },
   bindings: [
     { key: 'l', mode: 'toggle', target: 'sock', channel: 'latch', value: 1 },
     { key: 'r', mode: 'hold', target: 'sock', channel: 'release', value: 1 },
   ],
 };
-/** A core over a plug that faces down. L latches the plug. */
+/** A lighter core robot over a port that faces down. L latches it. */
 const GUEST = {
   format: 1,
   name: 'guest',
   grid: ['F C', '. k'],
-  legend: { k: { part: 'dockplug', rot: 180, tags: ['plug'] } },
+  legend: { k: { part: 'dockport', rot: 180, tags: ['plug'] } },
   bindings: [{ key: 'l', mode: 'toggle', target: 'plug', channel: 'latch', value: 1 }],
 };
 
@@ -36,8 +36,8 @@ async function dockScene(): Promise<{ w: World; host: number; guest: number }> {
   return { w, host: host.id, guest: guest.id };
 }
 
-describe('combine (dock parts)', () => {
-  it('pulls a latched plug onto a latched socket and welds the guest in, CLANK', async () => {
+describe('combine (dock ports)', () => {
+  it('pulls two latched ports together and welds the lighter robot into the heavier, CLANK', async () => {
     const { w, host, guest } = await dockScene();
     for (let i = 0; i < 240 && !w.events.some((e) => e.kind === 'docked'); i++) w.step();
     const docked = w.events.find((e) => e.kind === 'docked');
@@ -49,7 +49,7 @@ describe('combine (dock parts)', () => {
     expect(h?.parts.size).toBe(9);
     expect([...(h?.parts.values() ?? [])].filter((p) => p.tags.includes('sock.plug')).length).toBe(1);
     w.step();
-    expect(w.partOutput(host, 'docksocket@1,1', 'docked')).toBe(1);
+    expect(w.partOutput(host, 'dockport@1,1', 'docked')).toBe(1);
     w.dispose();
   });
 
@@ -97,7 +97,7 @@ describe('combine (dock parts)', () => {
     w.dispose();
   });
 
-  it('hangs a wide guest on its plug alone: faces touching the hull are cut, so a release lets all of it go', async () => {
+  it('hangs a wide guest on its port alone: faces touching the hull are cut, so a release lets all of it go', async () => {
     const w = await World.create({ seed: 1 }, flat);
     const host = w.spawnBlueprint(HOST, { x: -100, y: 0.5 });
     const guest = w.spawnBlueprint({ ...GUEST, grid: ['F C F', 'F k F'] }, { x: -100, y: 4.5 });
@@ -130,13 +130,13 @@ describe('combine (dock parts)', () => {
 
   it('spawns a robot with guests already docked (docked field), and they burst off as themselves', async () => {
     const w = await World.create({ seed: 1 }, flat);
-    const combined = { ...HOST, docked: [{ socket: 'sock', recipe: 'guest' }], recipes: { guest: GUEST } };
+    const combined = { ...HOST, docked: [{ port: 'sock', recipe: 'guest' }], recipes: { guest: GUEST } };
     const h = w.spawnBlueprint(combined, { x: -100, y: 0.5 });
     expect(h.parts.size).toBe(9);
     expect([...h.parts.values()].filter((p) => p.guestOf?.name === 'guest').length).toBe(1);
     w.step();
     w.step();
-    expect(w.partOutput(h.id, 'docksocket@1,1', 'docked')).toBe(1);
+    expect(w.partOutput(h.id, 'dockport@1,1', 'docked')).toBe(1);
     w.step(press(h.id, 'r'));
     w.step();
     const woke = w.events.find((e) => e.kind === 'coreWoke');
@@ -146,12 +146,66 @@ describe('combine (dock parts)', () => {
 
   it('says what is wrong with a docked list it cannot place', () => {
     const r = defaultRegistry();
-    const bad = validateBlueprint({ ...HOST, docked: [{ socket: 'nope', recipe: 'guest' }], recipes: { guest: GUEST } }, r);
-    expect(bad.issues.find((i) => i.code === 'BAD_DOCKED')?.message).toMatch(/socket 'nope'.*sock/);
-    const missing = validateBlueprint({ ...HOST, docked: [{ socket: 'sock', recipe: 'other' }], recipes: { guest: GUEST } }, r);
+    const bad = validateBlueprint({ ...HOST, docked: [{ port: 'nope', recipe: 'guest' }], recipes: { guest: GUEST } }, r);
+    expect(bad.issues.find((i) => i.code === 'BAD_DOCKED')?.message).toMatch(/port 'nope'.*sock/);
+    const missing = validateBlueprint({ ...HOST, docked: [{ port: 'sock', recipe: 'other' }], recipes: { guest: GUEST } }, r);
     expect(missing.issues.find((i) => i.code === 'BAD_DOCKED')?.message).toMatch(/no recipe named 'other'/);
-    const overlap = validateBlueprint({ ...HOST, grid: ['. F .', 'F s F', 'F C F'], docked: [{ socket: 'sock', recipe: 'guest' }], recipes: { guest: GUEST } }, r);
+    const overlap = validateBlueprint({ ...HOST, grid: ['. F .', 'F s F', 'F C F'], docked: [{ port: 'sock', recipe: 'guest' }], recipes: { guest: GUEST } }, r);
     expect(overlap.issues.find((i) => i.code === 'BAD_DOCKED')?.message).toMatch(/overlap/);
   });
-});
 
+  it('lets the heavier robot host, whichever one came to whom', async () => {
+    const w = await World.create({ seed: 1 }, flat);
+    const light = w.spawnBlueprint(HOST, { x: -100, y: 0.5 });
+    // The same guest with a battery block: heavier than the robot under it.
+    const heavy = w.spawnBlueprint({ ...GUEST, name: 'heavy', grid: ['B B B', 'B B B', 'F C .', '. k .'], legend: { ...GUEST.legend, B: { part: 'battery' } } }, { x: -100, y: 4.5 });
+    w.step([...press(light.id, 'l'), ...press(heavy.id, 'l')]);
+    for (let i = 0; i < 300 && !w.events.some((e) => e.kind === 'docked'); i++) w.step();
+    expect(w.events.find((e) => e.kind === 'docked')).toMatchObject({ robot: heavy.id, guest: light.id, name: 'host' });
+    expect(w.robotById(light.id)).toBeUndefined();
+    w.dispose();
+  });
+
+  it('a release is an undocking: the woken guest is marked undocked, both ports rest, and the two get clear', async () => {
+    const { w, host } = await dockScene();
+    for (let i = 0; i < 240 && !w.events.some((e) => e.kind === 'docked'); i++) w.step();
+    for (let i = 0; i < 30; i++) w.step();
+    w.step(press(host, 'r'));
+    w.step();
+    const woke = w.events.find((e) => e.kind === 'coreWoke') as { robot: number; undocked?: true } | undefined;
+    expect(woke?.undocked).toBe(true);
+    const back = woke?.robot ?? -1;
+    w.step();
+    expect(w.partOutput(host, 'dockport@1,1', 'resting')).toBeGreaterThan(1.5);
+    // Both still latched (the toggles stay on), but nothing pulls while they rest: they come apart.
+    for (let i = 0; i < 60; i++) w.step();
+    expect(w.events.filter((e) => e.kind === 'docked').length).toBe(1);
+    const gap = (): number => {
+      const a = w.robotById(host)!.groups[0]!.bodyId;
+      const b = w.robotById(back)!.groups[0]!.bodyId;
+      return Math.hypot(w.physics.state(a).x - w.physics.state(b).x, w.physics.state(a).y - w.physics.state(b).y);
+    };
+    expect(gap()).toBeGreaterThan(1.6);
+    w.dispose();
+  });
+
+  it('treats two ports built face to face in one blueprint as docked, and lets go of the piece on release', async () => {
+    const w = await World.create({ seed: 1 }, flat);
+    const BOTH = {
+      format: 1,
+      name: 'both',
+      grid: ['. F .', '. b .', 'F a F', 'F C F'],
+      legend: { a: { part: 'dockport', tags: ['low'] }, b: { part: 'dockport', rot: 180, tags: ['high'] } },
+      bindings: [{ key: 'r', mode: 'hold', target: 'low', channel: 'release', value: 1 }],
+    };
+    const r = w.spawnBlueprint(BOTH, { x: -100, y: 0.5 });
+    w.step();
+    w.step();
+    expect(w.partOutput(r.id, 'dockport@1,1', 'docked')).toBe(1);
+    expect(w.partOutput(r.id, 'dockport@1,2', 'docked')).toBe(1);
+    w.step(press(r.id, 'r'));
+    w.step();
+    expect(w.robots.length).toBe(2);
+    w.dispose();
+  });
+});

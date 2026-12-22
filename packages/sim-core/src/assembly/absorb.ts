@@ -9,14 +9,14 @@ import type { PartRegistry } from '../parts/registry';
 
 /**
  * Combine helpers, pure: what a live robot is as a blueprint of its own (to place it into a host), the turn that puts a
- * plug's clamp against a socket's, which guest faces touch the host and are cut, and the guest's own blueprint back
+ * guest port's clamp against the host port's, which guest faces touch the host and are cut, and the guest's own blueprint back
  * from the host's when its piece comes off.
  */
 
-/** The turn that makes the plug's clamp face point against the socket's, or undefined when none does. */
-export function dockTurn(socketFace: Face, plugFace: Face): Rotation | undefined {
-  const want = opposite(socketFace);
-  for (const r of [0, 90, 180, 270] as Rotation[]) if (rotateFace(plugFace, r) === want) return r;
+/** The turn that makes the guest port's clamp face point against the host port's, or undefined when none does. */
+export function dockTurn(hostFace: Face, portFace: Face): Rotation | undefined {
+  const want = opposite(hostFace);
+  for (const r of [0, 90, 180, 270] as Rotation[]) if (rotateFace(portFace, r) === want) return r;
   return undefined;
 }
 
@@ -79,28 +79,19 @@ export function movePart(part: PartInstance, placed: PlacedPart, turn: Rotation)
   return part;
 }
 
-/** Fields of a part instance that move with it into its new robot: everything but where it is and what names it. */
-const PLACE_FIELDS = new Set(['id', 'def', 'x', 'y', 'rot', 'tags', 'footprint', 'holder', 'group', 'localX', 'localY', 'cut', 'sight']);
-
-/** Copies a guest part's state (health, stores, cooldowns, inbox) onto its new instance in the host, its cut faces turned. */
-export function carryState(from: PartInstance, to: PartInstance, turn: Rotation): void {
-  for (const [k, v] of Object.entries(from)) if (!PLACE_FIELDS.has(k)) (to as unknown as Record<string, unknown>)[k] = v;
-  if (from.cut !== undefined && from.cut.length > 0) to.cut = from.cut.map((f) => rotateFace(f, turn));
-}
-
 /**
- * The seam: every face of a placed guest part that touches a host part, except the plug's clamp face on the socket.
- * Returned per guest part id, to be cut, so the guest hangs on by its plug alone.
+ * The seam: every face of a placed guest part that touches a host part, except the guest port's clamp face on the
+ * host port. Returned per guest part id, to be cut, so the guest hangs on by its port alone.
  */
-export function seamCuts(hostParts: readonly PlacedPart[], guestParts: readonly PlacedPart[], plugId: string, registry: PartRegistry): Map<string, Face[]> {
+export function seamCuts(hostParts: readonly PlacedPart[], guestParts: readonly PlacedPart[], portId: string, registry: PartRegistry): Map<string, Face[]> {
   const host = new Set<string>();
   for (const p of hostParts) for (const { cell } of partCells(p, registry)) host.add(`${cell.x},${cell.y}`);
   const out = new Map<string, Face[]>();
   for (const p of guestParts) {
-    const plugFace = p.id === plugId && registry.get(p.part).acts !== undefined ? rotateFace(registry.get(p.part).acts as Face, p.rot) : undefined;
+    const portFace = p.id === portId && registry.get(p.part).acts !== undefined ? rotateFace(registry.get(p.part).acts as Face, p.rot) : undefined;
     for (const { cell, faces } of partCells(p, registry)) {
       for (const f of faces) {
-        if (f === plugFace) continue;
+        if (f === portFace) continue;
         const d = faceDir(f);
         if (!host.has(`${cell.x + d.x},${cell.y + d.y}`)) continue;
         const list = out.get(p.id) ?? [];
@@ -112,11 +103,11 @@ export function seamCuts(hostParts: readonly PlacedPart[], guestParts: readonly 
   return out;
 }
 
-/** Where the guest's root must land so its plug sits on the cell across the socket's clamp face. */
-export function guestAnchor(socket: { x: number; y: number }, socketFace: Face, plug: { x: number; y: number }, root: { x: number; y: number }, turn: Rotation): { x: number; y: number } {
-  const d = faceDir(socketFace);
-  const off = rotateCell({ x: plug.x - root.x, y: plug.y - root.y }, turn);
-  return { x: socket.x + d.x - off.x, y: socket.y + d.y - off.y };
+/** Where the guest's root must land so its port sits on the cell across the host port's clamp face. */
+export function guestAnchor(hostPort: { x: number; y: number }, hostFace: Face, port: { x: number; y: number }, root: { x: number; y: number }, turn: Rotation): { x: number; y: number } {
+  const d = faceDir(hostFace);
+  const off = rotateCell({ x: port.x - root.x, y: port.y - root.y }, turn);
+  return { x: hostPort.x + d.x - off.x, y: hostPort.y + d.y - off.y };
 }
 
 /** Combine: a guest a blueprint starts with docked (`Blueprint.docked`), once placed. */
@@ -128,50 +119,58 @@ export interface StartGuest {
 }
 
 /**
- * Combine: the blueprint with its `docked` guests placed at their sockets, each as a snap would place it (the plug on
- * the cell across the socket's clamp face, the socket's tag its scope), plus the faces of each to cut so it hangs on by
- * its plug, and who each guest is. Pure. An error names the entry and what is wrong.
+ * Combine: the blueprint with its `docked` guests placed at their ports, each as a snap would place it (the guest's
+ * port on the cell across the host port's clamp face, the host port's tag its scope), plus the faces of each to cut so
+ * it hangs on by its port, and who each guest is. Pure. An error names the entry and what is wrong.
  */
 export function dockAll(bp: Blueprint, registry: PartRegistry): { ok: true; blueprint: Blueprint; guests: StartGuest[]; cuts: Map<string, Face[]> } | { ok: false; error: string } {
   let cur: Blueprint = { ...bp };
   delete cur.docked;
   const guests: StartGuest[] = [];
   const cuts = new Map<string, Face[]>();
+  const isPort = (p: PlacedPart): boolean => registry.has(p.part) && registry.get(p.part).behavior === 'dockPort';
   for (const [i, d] of (bp.docked ?? []).entries()) {
     const where = `docked[${i}]`;
-    const isSocket = (p: PlacedPart): boolean => registry.has(p.part) && registry.get(p.part).behavior === 'dockSocket';
-    const sockets = cur.parts.filter((p) => isSocket(p) && (p.id === d.socket || p.tags.includes(d.socket)));
-    if (sockets.length !== 1) {
-      const known = cur.parts.filter(isSocket).flatMap((p) => [p.id, ...p.tags]);
-      return { ok: false, error: `${where}: socket '${d.socket}' must name exactly one dock socket (found ${sockets.length}; the sockets answer to ${known.join(', ') || 'nothing: the robot has no dock socket'})` };
+    const ports = cur.parts.filter((p) => isPort(p) && (p.id === d.port || p.tags.includes(d.port)));
+    if (ports.length !== 1) {
+      const known = cur.parts.filter(isPort).flatMap((p) => [p.id, ...p.tags]);
+      return { ok: false, error: `${where}: port '${d.port}' must name exactly one dock port of this robot (found ${ports.length}; its ports answer to ${known.join(', ') || 'nothing: the robot has no dock port'})` };
     }
-    const socket = sockets[0] as PlacedPart;
+    const hostPort = ports[0] as PlacedPart;
     const recipe = (bp.recipes ?? []).find((r) => r.name === d.recipe);
     if (!recipe) return { ok: false, error: `${where}: no recipe named '${d.recipe}' (the recipes are ${(bp.recipes ?? []).map((r) => r.name).join(', ') || 'none'})` };
-    const sdef = registry.get(socket.part);
-    const plugs = recipe.blueprint.parts.filter((p) => registry.has(p.part) && registry.get(p.part).behavior === 'dockPlug');
-    if (plugs.length !== 1) return { ok: false, error: `${where}: recipe '${d.recipe}' must have exactly one dock plug (it has ${plugs.length})` };
-    const plug = plugs[0] as PlacedPart;
-    const pdef = registry.get(plug.part);
-    if ((pdef.behaviorConfig?.key ?? 0) !== (sdef.behaviorConfig?.key ?? 0)) return { ok: false, error: `${where}: ${plug.part} does not fit ${socket.part} (another key)` };
-    if (sdef.acts === undefined || pdef.acts === undefined) return { ok: false, error: `${where}: dock parts need acts` };
-    const sFace = rotateFace(sdef.acts, socket.rot);
-    const turn = dockTurn(sFace, rotateFace(pdef.acts, plug.rot));
-    if (turn === undefined) return { ok: false, error: `${where}: the plug cannot face the socket` };
+    const theirs = recipe.blueprint.parts.filter((p) => isPort(p) && (d.at === undefined || p.id === d.at || p.tags.includes(d.at)));
+    if (theirs.length !== 1) {
+      const known = recipe.blueprint.parts.filter(isPort).flatMap((p) => [p.id, ...p.tags]);
+      return {
+        ok: false,
+        error:
+          d.at === undefined
+            ? `${where}: recipe '${d.recipe}' has ${theirs.length} dock ports; say which docks with "at" (its ports answer to ${known.join(', ') || 'nothing'})`
+            : `${where}: "at" '${d.at}' must name exactly one dock port of recipe '${d.recipe}' (found ${theirs.length}; its ports answer to ${known.join(', ') || 'nothing'})`,
+      };
+    }
+    const guestPort = theirs[0] as PlacedPart;
+    const hdef = registry.get(hostPort.part);
+    const gdef = registry.get(guestPort.part);
+    if (hdef.acts === undefined || gdef.acts === undefined) return { ok: false, error: `${where}: dock ports need acts` };
+    const hFace = rotateFace(hdef.acts, hostPort.rot);
+    const turn = dockTurn(hFace, rotateFace(gdef.acts, guestPort.rot));
+    if (turn === undefined) return { ok: false, error: `${where}: the guest's port cannot face the host's` };
     const rootId = rootPartId(recipe.blueprint, registry);
     const root = recipe.blueprint.parts.find((p) => p.id === rootId);
     if (!root) return { ok: false, error: `${where}: recipe '${d.recipe}' has no parts` };
-    const at = guestAnchor(socket, sFace, plug, root, turn);
-    const tag = socket.tags.find((t) => t !== socket.id) ?? 'guest';
-    const used = (sc: string): boolean => cur.parts.some((p) => p.id !== socket.id && p.tags.some((t) => t === sc || t.startsWith(`${sc}.`)));
+    const at = guestAnchor(hostPort, hFace, guestPort, root, turn);
+    const tag = hostPort.tags.find((t) => t !== hostPort.id) ?? 'guest';
+    const used = (sc: string): boolean => cur.parts.some((p) => p.id !== hostPort.id && p.tags.some((t) => t === sc || t.startsWith(`${sc}.`)));
     let scope = tag;
     for (let n = 2; used(scope); n++) scope = `${tag}${n}`;
     const before = new Set(cur.parts.map((p) => p.id));
     const result = placeBlueprint(cur, recipe.blueprint, at, registry, { rot: turn, scope });
-    if (!result.ok) return { ok: false, error: `${where}: ${result.error}. Move the socket or change the guest.` };
+    if (!result.ok) return { ok: false, error: `${where}: ${result.error}. Move the port or change the guest.` };
     const added = result.blueprint.parts.filter((p) => !before.has(p.id));
-    const newPlug = added[recipe.blueprint.parts.indexOf(plug)] as PlacedPart;
-    for (const [id, faces] of seamCuts(cur.parts, added, newPlug.id, registry)) cuts.set(id, faces);
+    const newPort = added[recipe.blueprint.parts.indexOf(guestPort)] as PlacedPart;
+    for (const [id, faces] of seamCuts(cur.parts, added, newPort.id, registry)) cuts.set(id, faces);
     const coreAt = recipe.blueprint.parts.indexOf(root);
     const core = registry.get(root.part).role === 'core' ? added[coreAt]?.id : undefined;
     guests.push({ core, name: recipe.blueprint.name, scope });

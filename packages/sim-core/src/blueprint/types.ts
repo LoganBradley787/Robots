@@ -135,16 +135,18 @@ export interface Blueprint {
    */
   modules?: Recipe[];
   /**
-   * Combine: guests that start docked, in order: each is a recipe placed at a dock socket (by tag or id) as if it had
+   * Combine: guests that start docked, in order: each is a recipe placed at a dock port (by tag or id) as if it had
    * flown in and snapped. Absent when there are none.
    */
   docked?: DockedGuest[];
 }
 
-/** Combine: one guest that starts docked into a socket. */
+/** Combine: one guest that starts docked onto a port. */
 export interface DockedGuest {
-  /** The socket: a tag or a part id. */
-  socket: string;
+  /** The host's port: a tag or a part id. */
+  port: string;
   /** The recipe that docks there. */
   recipe: string;
+  /** Which of the recipe's ports docks (a tag or part id); needed only when it has more than one. */
+  at?: string;
 }
