@@ -1,0 +1,19 @@
+{
+  "format": 1,
+  "name": "servo-walker",
+  "kind": "yours",
+  "grid": [
+    "F F F F F C B F F F F",
+    "h . . h . . . h . . h",
+    "F . . F . . . F . . F",
+    "F . . F . . . F . . F",
+    "k . . k . . . k . . k",
+    "F . . F . . . F . . F",
+    "F . . F . . . F . . F"
+  ],
+  "legend": {
+    "h": { "part": "rotator", "rot": 180, "tags": ["legs", "hip"], "auto": false },
+    "k": { "part": "rotator", "rot": 180, "tags": ["legs", "knee"], "auto": false }
+  },
+  "scripts": [{ "id": "gait", "source": { "file": "servo-walker.gait.js" } }]
+}
