@@ -589,6 +589,8 @@ export class World {
   private drives = new Map<number, ScriptWrite[]>();
   /** This tick's orders so far, by robot id (`drive()` writes, see `queueDrive`). */
   private driveNow = new Map<number, ScriptWrite[]>();
+  /** The robots each commander drove on the last tick, for the overlay (`drivenBy`). Not hashed. */
+  private driving = new Map<number, number[]>();
   /** Whether two robots have a radio link this tick, by `a * 2^20 + b` (`linked`). Cleared every tick. */
   private links: { tick: number; known: Map<number, boolean> } = { tick: -1, known: new Map() };
   /** When each sender and receiver pair last got a `sent` event. Reporting only. */
@@ -3101,6 +3103,7 @@ export class World {
    * channel values, and write the script layer. A crash disables only that script; the world keeps stepping.
    */
   private runScripts(): void {
+    if (this.driving.size > 0) this.driving = new Map();
     this.shareSight(() => {
       this.runEveryScript();
       if (this.driveNow.size > 0 || this.drives.size > 0) this.applyDrives();
@@ -3122,6 +3125,9 @@ export class World {
     if (!from || !to || to === from || to.team !== from.team || !isRemote(to) || !this.linked(from, to)) return;
     let list = this.driveNow.get(id);
     if (!list) this.driveNow.set(id, (list = []));
+    let drove = this.driving.get(robotId);
+    if (!drove) this.driving.set(robotId, (drove = []));
+    if (drove[drove.length - 1] !== id && !drove.includes(id)) drove.push(id);
     if (list.length < DRIVES_PER_ROBOT) list.push({ target: w.target.slice(slash + 1), channel: w.channel, value: w.value });
   }
 
@@ -3923,6 +3929,11 @@ export class World {
       this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'sent', to: `radio:${to}`, data: json });
     }
     return true;
+  }
+
+  /** Remote (2026-12-21): the robots this robot's scripts drove over radio on the last tick, for the overlay. Not hashed. */
+  drivenBy(robotId: number): readonly number[] {
+    return this.driving.get(robotId) ?? [];
   }
 
   /** What a robot's scripts marked when they last ran (M8), for the overlay and reports. */

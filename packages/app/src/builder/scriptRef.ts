@@ -176,6 +176,8 @@ export const SCRIPT_API: readonly ApiEntry[] = [
 
   { name: 'send', sig: 'send(to, data)', about: 'a message to another core on this robot', insert: 'send("", {})', caret: 6, section: 'Messages', needs: 'others' },
   { name: 'inbox', sig: 'inbox', about: 'messages sent to this core, oldest first', insert: 'inbox', section: 'Messages', needs: 'others' },
+  { name: 'remotes', sig: 'remotes()', about: 'the remote teammates in radio reach, to drive', insert: 'remotes()', section: 'Messages', more: 'Each is { id, name, pos, vel, angle, angVel, mass, energy, parts, age } of a teammate whose core is "remote": true and that has a working radio linked to one of yours. One host call for all of them.' },
+  { name: 'drive', sig: 'drive(id, target, channel, value)', about: 'set an input on a remote teammate, over radio', insert: 'drive(, "", "", 0)', caret: 6, section: 'Messages', more: 'Like set() on that robot, for this tick. A remote robot that hears nothing new keeps doing what it was last told. At most 64 writes a robot a tick.' },
 
   { name: 'param', sig: 'param(name, value, { min, max })', about: 'a number you set with a slider in the builder', insert: 'const x = param("x", 1, { min: 0, max: 10 }); // what it means', section: 'Settings and memory', more: 'Written once at the top. The comment after it on the same line is shown under the slider.' },
   { name: 'state', sig: 'state', about: 'remembers things between ticks', insert: 'state.', section: 'Settings and memory', more: 'Emptied when the script is switched on; setup() fills it.' },
