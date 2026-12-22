@@ -2,8 +2,8 @@
   "format": 1,
   "name": "heat-car",
   "grid": [
-    ". . F t l = . . . . .",
-    ". F F . F F . . . . .",
+    ". . A t l = . . . . .",
+    ". A A . A A . . . . .",
     "Hr< rc Z O F F F F A A A",
     "Hr< rc Z Z C Z Z F A A A",
     "Hr< Z Z Z Z Z Z F A A A",
