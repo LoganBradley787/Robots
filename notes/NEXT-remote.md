@@ -36,6 +36,7 @@ Branch `next/remote`, from main `88405283`. Design doc: `docs/design/04-control-
 - Jam: `--drop "jam-post@10:15,1:enemy"` lights a jammer next to the nest at 13 s: "0 in reach" for the pod's 5 s, the wasps hold their orders and drift, then link again and recover. None lost. With the post at x 28 (lit at 15 s) the same, but one wasp hit another as the jam ended right when the wall began.
 - X (the nest's radio toggle): tapped at 10 s and 12 s headless, "0 in reach" then "12 in reach" again.
 - Shoot the commander: `--drop "bomb@25:1.2,30"` blows the nest's radio off: every wasp keeps its last orders and they fly off or crash. Turning the nest's radio off with X does the same.
+- Full suite: 218 files, 2158 tests pass (`vitest --maxWorkers=2`).
 - Tests: `packages/sim-core/test/remote.test.ts` (9 tests: reach and range, hold and resume, jam, enemy cannot drive, scan, validator, determinism, messages to all, to an id, to a tag, enemy and out of range and radio-less hear nothing, jammed sender). The wasp nest gives the same hash on QuickJS and V8 (duel against armored-car, 60 s: `c87f6470` both).
 - App: the `?duel=wasp-nest,armored-car` page loads and runs in a headless browser with no console errors (35 s of sim, text only, no screenshots).
 
