@@ -24,6 +24,17 @@ export interface Shell {
   push: number;
   /** Ticks it has left. */
   left: number;
+  /** How much gravity pulls it (the gun's `gravity`). Undefined is 1. */
+  fall?: number;
+  /** An ion shell (`weapons/ion.ts`): what it does where it lands, in place of damage. Undefined for every other shell. */
+  ion?: IonShot;
+}
+
+/** An ion shell's burst: radius in meters, how many ticks it lasts, and whether it surges (full power) or cuts. */
+export interface IonShot {
+  radius: number;
+  ticks: number;
+  surge: boolean;
 }
 
 /** A gun's sight after the last physics step (M13). */

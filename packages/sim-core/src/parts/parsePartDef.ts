@@ -65,7 +65,7 @@ function join(path: string, key: string): string {
 }
 
 const DEF_KEYS = [
-  'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage',
+  'id', 'name', 'category', 'about', 'footprint', 'mass', 'health', 'symmetry', 'inputs', 'outputs', 'powerDraw', 'role', 'behavior', 'shellDamage', 'beamDamage', 'electric', 'ionShield',
   'behaviorConfig', 'acts', 'autoControl', 'joint', 'collider', 'resource', 'onDestroyed', 'impact', 'crash', 'arming', 'sensor', 'radio', 'decoy', 'jammer', 'gun', 'laser', 'cannon', 'solar', 'reactor', 'fuse', 'charge', 'smoke', 'grapple', 'fabricate', 'build', 'juice', 'busy', 'stretch', 'sprite', 'sound', 'defaultTags',
 ] as const;
 
@@ -195,6 +195,14 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
       def.onDestroyed = {};
     }
   }
+  if (o.electric !== undefined) {
+    if (typeof o.electric !== 'boolean') r.fail('electric', 'must be true or false (whether an ion burst cuts its power)');
+    def.electric = o.electric as boolean;
+  }
+  if (o.ionShield !== undefined) {
+    if (typeof o.ionShield !== 'boolean') r.fail('ionShield', 'must be true or false (whether it shields what is behind it from an ion burst)');
+    def.ionShield = o.ionShield as boolean;
+  }
   if (o.shellDamage !== undefined) {
     const f = r.num(o, 'shellDamage', '');
     if (f < 0 || f > 10) r.fail('shellDamage', 'must be 0 to 10 (the share of a shell\'s damage the part takes)');
@@ -253,7 +261,7 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
     def.jammer = { radius: r.positive(j, 'radius', 'jammer'), seconds: r.positive(j, 'seconds', 'jammer'), ...(j.near !== undefined ? { near: r.positive(j, 'near', 'jammer') } : {}) };
   }
   if (o.gun !== undefined) {
-    const g = r.obj(o.gun, 'gun', ['speed', 'damage', 'rate', 'life', 'recoil', 'range', 'spread']);
+    const g = r.obj(o.gun, 'gun', ['speed', 'damage', 'rate', 'life', 'recoil', 'range', 'spread', 'energy', 'gravity', 'ion']);
     if (def.acts === undefined) r.fail('gun', 'a gun needs "acts" (the way it fires)');
     if (!def.inputs.some((c) => c.name === 'fire')) r.fail('gun', 'a gun must have a "fire" input');
     for (const out of GUN_OUTPUTS) if (!def.outputs.some((c) => c.name === out)) r.fail('gun', `a gun must have a "${out}" output`);
@@ -264,7 +272,27 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
     if (spread < 0 || spread > 45) r.fail('gun.spread', 'must be 0 to 45 degrees');
     const sight = def.outputs.find((c) => c.name === 'sight');
     if (sight && sight.max !== range) r.fail('gun', `its "sight" output's max must be its range (${range})`);
-    def.gun = { speed: r.positive(g, 'speed', 'gun'), damage: r.positive(g, 'damage', 'gun'), rate: r.positive(g, 'rate', 'gun'), life: r.positive(g, 'life', 'gun'), recoil, range, spread };
+    let ion: { radius: number; seconds: number } | undefined;
+    if (g.ion !== undefined) {
+      const io = r.obj(g.ion, 'gun.ion', ['radius', 'seconds']);
+      ion = { radius: r.positive(io, 'radius', 'gun.ion'), seconds: r.positive(io, 'seconds', 'gun.ion') };
+    }
+    const damage = ion !== undefined && g.damage === 0 ? 0 : r.positive(g, 'damage', 'gun');
+    def.gun = { speed: r.positive(g, 'speed', 'gun'), damage, rate: r.positive(g, 'rate', 'gun'), life: r.positive(g, 'life', 'gun'), recoil, range, spread };
+    if (g.energy !== undefined) {
+      const e = r.num(g, 'energy', 'gun');
+      if (e < 0) r.fail('gun.energy', `must be 0 or more (joules a shot takes), got ${e}`);
+      def.gun.energy = e;
+    }
+    if (g.gravity !== undefined) {
+      const v = r.num(g, 'gravity', 'gun');
+      if (v < 0 || v > 1) r.fail('gun.gravity', `must be 0 to 1 (how much gravity pulls its shells), got ${v}`);
+      def.gun.gravity = v;
+    }
+    if (ion !== undefined) {
+      def.gun.ion = ion;
+      if (!def.inputs.some((c) => c.name === 'surge')) r.fail('gun.ion', 'an ion gun must have a "surge" input (above 0.5: a surge shot)');
+    }
   }
   if (o.laser !== undefined) {
     const l = r.obj(o.laser, 'laser', ['dps', 'range']);

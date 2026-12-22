@@ -14,6 +14,8 @@ export interface WorldChange {
   skip?: number[];
   /** The sandbox rule that turns off what smoke clouds and jammers do to sensors (and clouds to beams). */
   noSmokeOrJam?: boolean;
+  /** Ion, Faraday rule (an experiment): armor plates shield what is behind them from an ion burst. Absent: off. */
+  faraday?: boolean;
   /**
    * Robots picked up and put down by hand (the sandbox's Move), in the order it was done, before this tick: each one's
    * reference body (its core's, else its first) put at (x, y) turned to `angle`, standing still (`World.moveRobot`).

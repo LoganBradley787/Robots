@@ -201,6 +201,24 @@ export interface GunSpec {
    * out from the world's seed, the tick, and the gun, not drawn from a random stream). 0 when absent.
    */
   spread: number;
+  /** Joules each shot takes from its chunk's pool; a shot the pool cannot pay is not fired. 0 when absent (shells are free). */
+  energy?: number;
+  /** How much gravity pulls its shells, 0 to 1 (0: they fly straight, a bolt of energy). 1 when absent. */
+  gravity?: number;
+  /** An ion gun: its shells do no damage but cut power where they land (`IonSpec`, `weapons/ion.ts`). */
+  ion?: IonSpec;
+}
+
+/**
+ * An ion shell's burst (`weapons/ion.ts`): where it lands (a part, or the ground), every electric part (`PartDef.electric`)
+ * of any robot whose cells reach within `radius` meters goes dead for `seconds`: it makes, holds, gives and uses no
+ * energy, and a dead core's scripts sit out and its robot's controls go to rest. Nothing is hurt. A new hit sets the
+ * time again (no immunity). With the gun's `surge` input above 0.5 the shot is a surge instead: the same parts are held
+ * at full (every input at its max) for `seconds`.
+ */
+export interface IonSpec {
+  radius: number;
+  seconds: number;
 }
 
 /**
@@ -369,6 +387,16 @@ export interface PartDef {
    * two laser titans tunnelled to cores and armor stopped mattering). 1 when absent. Armor plates are 0.25.
    */
   beamDamage?: number;
+  /**
+   * Ion (`weapons/ion.ts`): whether an ion burst cuts this part's power. When absent it is worked out from the def:
+   * a part that draws power, holds energy, makes it (a reactor, a solar panel), or fires (a gun) is electric.
+   */
+  electric?: boolean;
+  /**
+   * Ion, Faraday rule (an experiment, off unless the world turns it on): the part shields what is behind it from an ion
+   * burst, as seen from where the burst landed. Armor plates.
+   */
+  ionShield?: boolean;
   /**
    * M10: the part is safe until armed. It needs an `arm` input (above 0.5 arms it for good) and an `armed` output.
    * Unarmed, `onDestroyed.explode` and `impact` do not apply, and its behavior may ignore its triggers (a warhead's

@@ -145,6 +145,9 @@ export class Tracer {
           this.blasts.push({ x: e.x, y: e.y });
           push(e.robot, 'explosion', `explosion at (${f2(e.x)}, ${f2(e.y)}), radius ${Math.round(e.radius * 100) / 100} m`);
           break;
+        case 'ionBurst':
+          push(e.robot, 'ionBurst', `${e.surge ? 'surge' : 'ion'} burst at (${f2(e.x)}, ${f2(e.y)}), ${e.parts} part${e.parts === 1 ? '' : 's'} ${e.surge ? 'held at full' : 'dead'}${e.robots.length > 0 ? ` on ${e.robots.map((id) => this.letter(id)).join(', ')}` : ''}`);
+          break;
         case 'split':
           push(e.robot, 'split', `split: ${e.pieces.map((id) => this.letter(id)).join(', ')} broke off`);
           break;
