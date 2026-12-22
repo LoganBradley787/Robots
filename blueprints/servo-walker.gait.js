@@ -2,8 +2,8 @@
 // is its hip). Every hip with a knee is a leg; the script finds them, measures them, and walks them in two groups that
 // take turns (every other leg from the front), placing each foot by two-link IK and setting the rotators' `target`.
 // No leg parts: the rotators are servos while `target` is written.
-// Knees point the way it walks (it walks far better that way): to turn around it stops, straightens its legs and bends
-// its knees the other way, then walks off.
+// Knees point the way it walks (it walks far better that way): to turn around it stops and swings its knees round
+// through straight, two legs at a time with their feet lifted while the other two stand, then walks off.
 // D walks right, A walks left, W stands taller, S crouches.
 const speed = param('speed', 0.6, { min: 0.1, max: 4 }); // steps per second
 const step = param('step', 0.32, { min: 0.05, max: 0.6 }); // step length as a share of the leg's reach
@@ -17,7 +17,9 @@ function setup() {
   state.dir = 0;
   state.height = stand;
   state.legs = null;
-  state.bend = 1; // knees forward for walking right (+1), back for walking left (-1); between while flipping
+  // Each group's knees: forward for walking right (+1), back for walking left (-1), between while flipping.
+  state.bends = [1, 1];
+  state.flip = null; // { group, to } while a group swings its knees round
 }
 
 /** The legs, from the robot's parts as built: each hip, its knee, and their lengths. Found again when parts change. */
@@ -64,11 +66,11 @@ function legs() {
 }
 
 /** Hip and knee angles (radians, 0 straight down, counterclockwise) that put the foot at (x, y) from the hip. */
-function ik(l, x, y) {
+function ik(l, x, y, bend) {
   const d = Math.min(Math.hypot(x, y), (l.l1 + l.l2) * 0.999);
   const cb = clamp((d * d - l.l1 * l.l1 - l.l2 * l.l2) / (2 * l.l1 * l.l2), -1, 1);
   // A negative knee angle puts the knee to the right of the hip-foot line: forward for walking right.
-  const b = -state.bend * Math.acos(cb);
+  const b = -bend * Math.acos(cb);
   const a = Math.atan2(x, -y) - Math.atan2(l.l2 * Math.sin(b), l.l1 + l.l2 * Math.cos(b));
   return { a, b };
 }
@@ -78,12 +80,17 @@ function tick() {
   if (keys.down('w')) state.height = Math.min(0.97, state.height + 0.3 * dt);
   if (keys.down('s')) state.height = Math.max(0.6, state.height - 0.3 * dt);
   // Walking the way the knees point; the other way waits until they have flipped.
-  const facing = state.bend > 0 ? 1 : -1;
-  const go = want !== 0 && want !== facing && Math.abs(state.bend) === 1 ? 0 : want;
-  if (want !== 0 && want !== facing && Math.abs(state.dir) < 0.02) state.bend = clamp(state.bend + 3 * want * dt, -1, 1);
-  else if (Math.abs(state.bend) < 1 && Math.abs(state.dir) < 0.02) state.bend = clamp(state.bend + 3 * sign(state.bend || want || 1) * dt, -1, 1);
+  const facing = state.bends[1] > 0 ? 1 : -1;
+  if (!state.flip && want !== 0 && want !== facing && Math.abs(state.dir) < 0.02 && Math.abs(self.vel.x) < 0.3) state.flip = { group: 0, to: want };
+  const f = state.flip;
+  if (f) {
+    const b = clamp(state.bends[f.group] + 2.5 * f.to * dt, -1, 1);
+    state.bends[f.group] = b;
+    if (b === f.to) state.flip = f.group === 0 ? { group: 1, to: f.to } : null;
+  }
+  const go = state.flip || (want !== 0 && want !== facing) ? 0 : want;
   // Ease the walking direction so a reverse is a slowdown, not a jolt.
-  state.dir += clamp((Math.abs(state.bend) === 1 ? go : 0) - state.dir, -2 * dt, 2 * dt);
+  state.dir += clamp(go - state.dir, -2 * dt, 2 * dt);
   const moving = Math.abs(state.dir) > 0.01;
   if (moving) state.phase = (state.phase + speed * dt) % 1;
   const list = legs();
@@ -103,12 +110,15 @@ function tick() {
       fx = -half + 2 * half * (0.5 - 0.5 * Math.cos(Math.PI * u));
       fy += lift * reach * Math.sin(Math.PI * u);
     }
+    // A leg swinging its knee round lifts its foot clear (most at straight, halfway round).
+    const bend = state.bends[l.group];
+    if (state.flip && state.flip.group === l.group) fy += 0.15 * reach * (1 - Math.abs(bend));
     // Level: a leg on the low side of a tilted hull reaches further down.
     fy -= level * tilt * l.x * 0.1 * reach;
     // From the world's frame (feet under the hips, ground level) into the hull's.
     const x = c * fx - s * fy;
     const y = s * fx + c * fy;
-    const j = ik(l, x, y);
+    const j = ik(l, x, y, bend);
     set(l.hip, 'target', clamp(j.a / l.range, -1, 1));
     set(l.knee, 'target', clamp(j.b / l.krange, -1, 1));
   }
