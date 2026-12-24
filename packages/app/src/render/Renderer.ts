@@ -13,8 +13,6 @@ export class Renderer {
   readonly debug = new Graphics();
   /** The builder screen's scene; shown instead of `world` while building. */
   readonly builder = new Container();
-  /** Screen-space overlays shown only with the world (the stress X-ray's key). */
-  readonly worldHud = new Container();
 
   async init(parent: HTMLElement): Promise<void> {
     await this.app.init({
@@ -26,7 +24,7 @@ export class Renderer {
       preference: 'webgl',
     });
     parent.appendChild(this.app.canvas);
-    this.app.stage.addChild(this.sky, this.world, this.builder, this.worldHud);
+    this.app.stage.addChild(this.sky, this.world, this.builder);
     this.builder.visible = false;
     this.world.addChild(this.backdrop, this.bodies, this.debug);
   }
@@ -34,7 +32,6 @@ export class Renderer {
   showScene(scene: 'world' | 'builder'): void {
     this.sky.visible = scene === 'world';
     this.world.visible = scene === 'world';
-    this.worldHud.visible = scene === 'world';
     this.builder.visible = scene === 'builder';
   }
 

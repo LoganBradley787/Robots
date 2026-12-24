@@ -7,7 +7,7 @@ import type { Renderer } from '../render/Renderer';
 import { drawDebug } from '../render/DebugDraw';
 import { drawSensors, type SensorOverlay } from '../render/SensorDraw';
 import { DrillsView } from '../render/DrillsView';
-import { StressView, seamText, xrayLegend } from '../render/StressView';
+import { StressView, seamText } from '../render/StressView';
 import { Text } from 'pixi.js';
 import { interpolateState } from '../render/interpolate';
 import { burnRing } from '../render/burnRing';
@@ -176,8 +176,6 @@ export class WorldScreen {
   /** Stress (prototype): seams, cracks and the X-ray. */
   private readonly stressView = new StressView();
   private readonly drills = new DrillsView();
-  /** The X-ray's color key, on the screen (not the world), bottom left. */
-  private readonly xrayKey = xrayLegend();
   private readonly seamLabel = new Text({ text: '', style: { fontFamily: 'monospace', fontSize: 12, fill: 0xffffff, stroke: { color: 0x000000, width: 3 } } });
   /** M15: the world's sound. It only listens. */
   readonly sound: SoundScene;
@@ -309,8 +307,6 @@ export class WorldScreen {
     renderer.world.addChildAt(this.drills.root, renderer.world.getChildIndex(renderer.bodies) + 1);
     renderer.world.addChildAt(this.stressView.root, renderer.world.getChildIndex(renderer.bodies) + 1);
     this.stressView.root.addChild(this.seamLabel);
-    this.xrayKey.visible = false;
-    renderer.worldHud.addChild(this.xrayKey);
     renderer.world.addChildAt(this.shells.root, renderer.world.getChildIndex(this.effects.root) + 1);
     renderer.world.addChildAt(this.smoke.root, renderer.world.getChildIndex(this.shells.root) + 1);
     renderer.world.addChildAt(this.ropes.root, renderer.world.getChildIndex(this.shells.root) + 1);
@@ -951,7 +947,7 @@ export class WorldScreen {
     this.world.setStructure(on);
   }
 
-  /** Stress: the X-ray view (View menu): robots dim, every seam colored by its load. */
+  /** Stress: the X-ray view (View menu): the loaded seams, colored by load. */
   toggleXray(): void {
     this.stressView.xray = !this.stressView.xray;
   }
@@ -1426,13 +1422,10 @@ export class WorldScreen {
       );
     }
     const simDt = time.paused ? 0 : (ticker.deltaMS / 1000) * time.timeScale;
-    // Stress: the X-ray dims every robot so its seams show; cracked seams under load spit sparks.
-    const xray = this.stressView.xray && this.world.structure;
-    // A robot held by Move keeps its own dimming (0.35).
-    for (const [id, v] of this.views) v.root.alpha = xray ? 0.3 : id === this.held?.id ? 0.35 : 1;
-    this.xrayKey.visible = xray;
-    if (xray) this.xrayKey.position.set(24, this.renderer.screenHeight - 120);
+    // A robot held by Move is dimmed.
+    for (const [id, v] of this.views) v.root.alpha = id === this.held?.id ? 0.35 : 1;
     const pointerAt = this.pointer ? screenToWorld(this.cam, this.pointer.sx, this.pointer.sy, this.renderer.screenWidth, this.renderer.screenHeight) : undefined;
+    // Stress: seams, cracks and the X-ray's bars; cracked seams under load spit sparks.
     this.stressView.draw(this.world, alpha, simDt, pointerAt);
     for (const spot of this.stressView.sparkSpots(this.world)) if (Math.random() < simDt * 6) this.effects.creak(spot.x, spot.y);
     for (const spot of this.stressView.groanSpots(this.world)) this.sound.groan(spot.x, spot.y, spot.ratio, simDt);

@@ -1,15 +1,16 @@
-import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { World } from '@robots/sim-core';
 import { interpolateState } from './interpolate';
 import { PIXELS_PER_METER, toScreen } from './units';
 
-/** Load ratio stops for the X-ray colors: blue at rest, yellow at 65%, white-hot at 100%, red past 150%. */
+/** Seams loaded less than this share of what they hold are not drawn: most of a robot, most of the time. */
+export const STRESS_SHOWN = 0.65;
+
+/** Load ratio stops for the X-ray colors: yellow at 65%, orange at 100%, red from 150%. */
 const STOPS: readonly [number, number][] = [
-  [0, 0x1d3dff],
-  [0.3, 0x18b4ff],
-  [0.65, 0xffd23a],
-  [1, 0xfff6e8],
-  [1.5, 0xff3420],
+  [STRESS_SHOWN, 0xffd23a],
+  [1, 0xff8a1a],
+  [1.5, 0xff2410],
 ];
 
 function mixColor(a: number, b: number, t: number): number {
@@ -20,7 +21,7 @@ function mixColor(a: number, b: number, t: number): number {
 
 /** The X-ray color of a seam at a load ratio. */
 export function loadColor(ratio: number): number {
-  if (ratio <= 0) return STOPS[0]![1];
+  if (ratio <= STRESS_SHOWN) return STOPS[0]![1];
   for (let i = 1; i < STOPS.length; i++) {
     const [r1, c1] = STOPS[i]!;
     const [r0, c0] = STOPS[i - 1]!;
@@ -48,28 +49,36 @@ interface Pose {
   s: number;
 }
 
-/** One body's seams as last solved, and its X-ray bars (one sprite a seam, in the body's own frame). */
+/** One body's seams as last read, and its X-ray bars (one sprite a loaded seam over a dark edge, in the body's frame). */
 interface BodySeams {
   body: number;
-  robot: number;
   bonds: Bond[];
   root: Container;
-  bars: Sprite[];
-  glows: Sprite[];
-  /** Bars over what they hold, which pulse. */
-  over: Sprite[];
+  edges: Container;
+  bars: Container;
+}
+
+/** One robot's seams, by body, when they were read, and the loads its bars show (by seam, only those drawn). */
+interface RobotSeams {
+  at: number;
+  xray: boolean;
+  bodies: BodySeams[];
+  shown: Map<string, number>;
 }
 
 /** Ticks between reads of the loads: the sim solves each robot 10 times a second. */
 const REFRESH = 6;
+/** A bar's load rises at once and falls this slowly (s), and fades in over this much load: no blinking at the edge. */
+const FALL = 0.3;
+const FADE_IN = 0.1;
 
 /**
  * Stress (prototype): draws every robot's seams under the `structure` rule. Always: cracks on tired seams (a hairline
- * past 25% fatigue, a wide crack past 60% that glows orange while loaded past its rating). With the X-ray on: robots
- * dim, and every seam is a bar across its joint colored by load over rating (blue, yellow, white-hot, red), cracks
- * in white. The loads are read only as often as the sim solves them, and the bars are sprites that move with their
- * body: a titan has thousands of seams, and drawing each one anew every frame was most of the frame. Cosmetic only:
- * Math.random and frame time are fine here.
+ * past 25% fatigue, a wide crack past 60% that glows orange while loaded past its rating). With the X-ray on: a bar
+ * across every seam at STRESS_SHOWN of what it holds or more, colored by load (yellow, orange, red), over the robot as
+ * it is. A robot's loads are read as often as the sim solves them, and at once when it was rebuilt (a part lost or
+ * made: all its bodies are new). The bars are sprites that move with their body. Cosmetic only: Math.random and
+ * frame time are fine here.
  */
 export class StressView {
   readonly root = new Container();
@@ -79,10 +88,8 @@ export class StressView {
   xray = false;
   /** The seam nearest the pointer (world meters) within half a cell, found while drawing. */
   hovered: SeamUnderPointer | undefined;
-  private seams = new Map<number, BodySeams>();
+  private robots = new Map<number, RobotSeams>();
   private world: World | undefined;
-  private readAt = -1;
-  private barsShown = false;
 
   constructor() {
     this.root.addChild(this.bars, this.g);
@@ -93,35 +100,34 @@ export class StressView {
     g.clear();
     this.t += dt;
     this.hovered = undefined;
-    if (!world.structure) {
-      if (this.seams.size > 0) this.clear();
-      return;
-    }
-    if (world !== this.world || world.tick < this.readAt || world.tick >= this.readAt + REFRESH || this.xray !== this.barsShown) this.read(world);
+    if (!world.structure || world !== this.world) this.clear();
+    this.world = world;
+    if (!world.structure) return;
+    this.read(world);
     this.bars.visible = this.xray;
-    const pulse = 0.75 + 0.25 * Math.sin(this.t * 18);
     let bestD = 0.5 * 0.5;
-    for (const s of this.seams.values()) {
-      const pose = this.poseOf(world, s.body, alpha);
-      s.root.visible = pose !== undefined;
-      if (!pose) continue;
-      if (this.xray) {
-        const at = toScreen(pose);
-        s.root.position.set(at.x, at.y);
-        s.root.rotation = -Math.atan2(pose.s, pose.c);
-        for (const bar of s.over) bar.alpha = 0.95 * pulse;
-      }
-      for (const b of s.bonds) if (b.fatigue > 0.25) this.crack(b, pose);
-      if (!pointer) continue;
-      const dx = pointer.x - pose.x;
-      const dy = pointer.y - pose.y;
-      const px = pose.c * dx + pose.s * dy;
-      const py = -pose.s * dx + pose.c * dy;
-      for (const b of s.bonds) {
-        const d = (px - b.lx) * (px - b.lx) + (py - b.ly) * (py - b.ly);
-        if (d < bestD) {
-          bestD = d;
-          this.hovered = { robot: s.robot, a: b.a, b: b.b, load: b.load, rating: b.rating, ratio: b.ratio, fatigue: b.fatigue };
+    for (const [robot, r] of this.robots) {
+      for (const s of r.bodies) {
+        const pose = this.poseOf(world, s.body, alpha);
+        s.root.visible = pose !== undefined;
+        if (!pose) continue;
+        if (this.xray) {
+          const at = toScreen(pose);
+          s.root.position.set(at.x, at.y);
+          s.root.rotation = -Math.atan2(pose.s, pose.c);
+        }
+        for (const b of s.bonds) if (b.fatigue > 0.25) this.crack(b, pose);
+        if (!pointer) continue;
+        const dx = pointer.x - pose.x;
+        const dy = pointer.y - pose.y;
+        const px = pose.c * dx + pose.s * dy;
+        const py = -pose.s * dx + pose.c * dy;
+        for (const b of s.bonds) {
+          const d = (px - b.lx) * (px - b.lx) + (py - b.ly) * (py - b.ly);
+          if (d < bestD) {
+            bestD = d;
+            this.hovered = { robot, a: b.a, b: b.b, load: b.load, rating: b.rating, ratio: b.ratio, fatigue: b.fatigue };
+          }
         }
       }
     }
@@ -131,8 +137,8 @@ export class StressView {
   sparkSpots(world: World): { x: number; y: number }[] {
     const out: { x: number; y: number }[] = [];
     if (!world.structure || world !== this.world) return out;
-    for (const s of this.seams.values()) {
-      for (const b of s.bonds) if (b.fatigue > 0.6 && b.ratio > 1) out.push(this.spot(world, b));
+    for (const r of this.robots.values()) {
+      for (const s of r.bodies) for (const b of s.bonds) if (b.fatigue > 0.6 && b.ratio > 1) out.push(this.spot(world, b));
     }
     return out;
   }
@@ -140,71 +146,95 @@ export class StressView {
   /** Where each robot groans: its worst seam, when that is over its rating (the creak sound), with its load ratio. */
   groanSpots(world: World): { x: number; y: number; ratio: number }[] {
     if (!world.structure || world !== this.world) return [];
-    const worst = new Map<number, Bond>();
-    for (const s of this.seams.values()) {
-      for (const b of s.bonds) if (b.ratio > 1 && b.ratio > (worst.get(s.robot)?.ratio ?? 0)) worst.set(s.robot, b);
+    const out: { x: number; y: number; ratio: number }[] = [];
+    for (const r of this.robots.values()) {
+      let worst: Bond | undefined;
+      for (const s of r.bodies) for (const b of s.bonds) if (b.ratio > 1 && b.ratio > (worst?.ratio ?? 0)) worst = b;
+      if (worst) out.push({ ...this.spot(world, worst), ratio: worst.ratio });
     }
-    return [...worst.values()].map((b) => ({ ...this.spot(world, b), ratio: b.ratio }));
+    return out;
   }
 
-  /** Reads every robot's seams as last solved, sorts them by body and, with the X-ray on, colors their bars. */
+  /** Reads the seams of every robot that is due: REFRESH ticks on, rebuilt since (a body gone), or not solved yet. */
   private read(world: World): void {
-    this.world = world;
-    this.readAt = world.tick;
-    this.barsShown = this.xray;
-    const seen = new Set<number>();
+    const live = new Set<number>();
     for (const robot of world.robots) {
+      live.add(robot.id);
+      const old = this.robots.get(robot.id);
+      const due =
+        !old ||
+        world.tick < old.at ||
+        world.tick >= old.at + REFRESH ||
+        old.xray !== this.xray ||
+        (world.tick > old.at && (old.bodies.length === 0 ? robot.parts.size > 1 : old.bodies.some((s) => !world.physics.hasBody(s.body))));
+      if (!due) continue;
       const lists = new Map<number, Bond[]>();
       for (const b of world.bondView(robot.id)) {
         const list = lists.get(b.body);
         if (list) list.push(b);
         else lists.set(b.body, [b]);
       }
-      for (const [body, bonds] of lists) {
-        seen.add(body);
-        let s = this.seams.get(body);
-        if (!s) {
-          s = { body, robot: robot.id, bonds, root: new Container(), bars: [], glows: [], over: [] };
-          this.bars.addChild(s.root);
-          this.seams.set(body, s);
-        }
-        s.robot = robot.id;
-        s.bonds = bonds;
-        if (this.xray) this.color(s);
+      const bodies: BodySeams[] = [];
+      for (const s of old?.bodies ?? []) {
+        const bonds = lists.get(s.body);
+        if (bonds) {
+          s.bonds = bonds;
+          bodies.push(s);
+          lists.delete(s.body);
+        } else s.root.destroy({ children: true });
       }
+      for (const [body, bonds] of lists) {
+        const s: BodySeams = { body, bonds, root: new Container(), edges: new Container(), bars: new Container() };
+        s.root.addChild(s.edges, s.bars);
+        this.bars.addChild(s.root);
+        bodies.push(s);
+      }
+      const r: RobotSeams = { at: world.tick, xray: this.xray, bodies, shown: new Map() };
+      if (this.xray) {
+        const keep = old ? Math.exp((-Math.max(0, world.tick - old.at) * world.dt) / FALL) : 0;
+        for (const s of bodies) this.color(s, old?.shown, r.shown, keep);
+      }
+      this.robots.set(robot.id, r);
     }
-    for (const [body, s] of this.seams) {
-      if (seen.has(body)) continue;
-      s.root.destroy({ children: true });
-      this.seams.delete(body);
+    for (const [id, r] of this.robots) {
+      if (live.has(id)) continue;
+      for (const s of r.bodies) s.root.destroy({ children: true });
+      this.robots.delete(id);
     }
   }
 
-  private color(s: BodySeams): void {
-    s.over = [];
-    let hot = 0;
-    s.bonds.forEach((b, i) => {
-      const over = b.ratio > 1;
-      const tint = loadColor(b.ratio);
-      const bar = (s.bars[i] ??= this.sprite(s.root));
-      this.place(bar, b, 0.84, over ? 0.275 : 0.22);
-      bar.tint = tint;
-      bar.alpha = 0.95;
-      if (over) s.over.push(bar);
-      if (b.ratio <= 0.65) return;
-      // A soft glow over hot seams.
-      const glow = (s.glows[hot++] ??= this.sprite(s.root));
-      this.place(glow, b, 1.1, 0.57);
-      glow.tint = tint;
-      glow.alpha = 0.18 * Math.min(1, b.ratio);
-    });
-    for (const [list, used] of [[s.bars, s.bonds.length], [s.glows, hot]] as const) for (let i = used; i < list.length; i++) (list[i] as Sprite).visible = false;
+  /** Lays a body's bars: its seams showing STRESS_SHOWN or more, where `keep` is how much of a fallen load still shows. */
+  private color(s: BodySeams, was: Map<string, number> | undefined, shown: Map<string, number>, keep: number): void {
+    const falling = was !== undefined && was.size > 0;
+    let used = 0;
+    for (const b of s.bonds) {
+      if (!falling && b.ratio <= STRESS_SHOWN) continue;
+      const key = `${b.a}|${b.b}`;
+      const before = was?.get(key) ?? 0;
+      const load = before > b.ratio ? b.ratio + (before - b.ratio) * keep : b.ratio;
+      if (load <= STRESS_SHOWN) continue;
+      shown.set(key, load);
+      const alpha = Math.min(1, (load - STRESS_SHOWN) / FADE_IN);
+      const edge = this.sprite(s.edges, used);
+      this.place(edge, b, 0.92, 0.32);
+      edge.tint = 0x14110f;
+      edge.alpha = 0.6 * alpha;
+      const bar = this.sprite(s.bars, used);
+      this.place(bar, b, 0.84, 0.22);
+      bar.tint = loadColor(load);
+      bar.alpha = alpha;
+      used++;
+    }
+    for (const list of [s.edges, s.bars]) for (let i = used; i < list.children.length; i++) list.children[i]!.visible = false;
   }
 
-  private sprite(root: Container): Sprite {
+  /** The `i`th sprite of a layer, made when it has none yet. */
+  private sprite(layer: Container, i: number): Sprite {
+    const had = layer.children[i] as Sprite | undefined;
+    if (had) return had;
     const sprite = new Sprite(Texture.WHITE);
     sprite.anchor.set(0.5);
-    root.addChild(sprite);
+    layer.addChild(sprite);
     return sprite;
   }
 
@@ -239,9 +269,8 @@ export class StressView {
     }
     g.lineTo(e.x, e.y);
     const hot = wide && b.ratio > 1;
-    const color = this.xray ? 0xffffff : hot ? 0xff8a2a : 0x14110f;
-    g.stroke({ color, width: wide ? 3 : 1.4, alpha: this.xray ? 0.95 : hot ? 0.75 + 0.25 * Math.sin(this.t * 22) : 0.85 });
-    if (hot && !this.xray) g.moveTo(a.x, a.y).lineTo(e.x, e.y).stroke({ color: 0xff6a1a, width: 9, alpha: 0.25, cap: 'round' });
+    g.stroke({ color: hot ? 0xff8a2a : 0x14110f, width: wide ? 3 : 1.4, alpha: hot ? 0.75 + 0.25 * Math.sin(this.t * 22) : 0.85 });
+    if (hot) g.moveTo(a.x, a.y).lineTo(e.x, e.y).stroke({ color: 0xff6a1a, width: 9, alpha: 0.25, cap: 'round' });
   }
 
   private poseOf(world: World, body: number, alpha: number): Pose | undefined {
@@ -257,37 +286,9 @@ export class StressView {
   }
 
   private clear(): void {
-    for (const s of this.seams.values()) s.root.destroy({ children: true });
-    this.seams.clear();
-    this.readAt = -1;
+    for (const r of this.robots.values()) for (const s of r.bodies) s.root.destroy({ children: true });
+    this.robots.clear();
   }
-}
-
-/** The X-ray's key, in screen pixels: a color bar from 0 to 160% of rating with its marks. */
-export function xrayLegend(): Container {
-  const root = new Container();
-  const g = new Graphics();
-  const w = 260;
-  const h = 12;
-  g.roundRect(-10, -26, w + 20, 62, 6).fill({ color: 0x0b0d12, alpha: 0.72 });
-  const steps = 64;
-  for (let i = 0; i < steps; i++) g.rect((i * w) / steps, 0, w / steps + 0.5, h).fill(loadColor((1.6 * i) / steps));
-  root.addChild(g);
-  const style = { fontFamily: 'monospace', fontSize: 11, fill: 0xe8eef5 };
-  const title = new Text({ text: 'X-ray   seam load / what it holds', style });
-  title.position.set(0, -20);
-  root.addChild(title);
-  for (const [r, label] of [[0, '0%'], [0.65, '65%'], [1, '100%'], [1.5, '150%+']] as const) {
-    const x = (r / 1.6) * w;
-    g.rect(x - 0.5, h, 1, 4).fill(0xe8eef5);
-    const t = new Text({ text: label, style });
-    t.position.set(Math.min(w - 30, Math.max(0, x - 10)), h + 4);
-    root.addChild(t);
-  }
-  const cracks = new Text({ text: 'white lines: cracks', style: { ...style, fill: 0xffffff } });
-  cracks.position.set(w - 120, -20);
-  root.addChild(cracks);
-  return root;
 }
 
 /** The hover readout of a seam, as lines. */

@@ -5468,20 +5468,28 @@ export class World {
 
   /**
    * Stress, for views: a robot's seams as last solved, world frame: middle, direction across the seam (a to b), load
-   * over rating, fatigue, load and rating. Empty while the rule is off.
+   * over rating, fatigue, load and rating. Empty while the rule is off. A robot rebuilt since its last solve (a part
+   * lost or made: all its bodies are new) shows the seams it still has, on the bodies they are on now.
    */
   bondView(robotId: number): { a: string; b: string; x: number; y: number; nx: number; ny: number; body: BodyId; lx: number; ly: number; lnx: number; lny: number; faces: number; ratio: number; fatigue: number; load: number; rating: number }[] {
     const robot = this.byId.get(robotId);
     const graph = robot ? this.graphs.get(robot) : undefined;
-    // A graph from before the robot was rebuilt (a split this tick) is stale until the next tick's solve.
-    if (!robot || !graph || !this.structureOn || graph.version !== robot.version || graph.chunks !== robot.chunks) return [];
+    if (!robot || !graph || !this.structureOn) return [];
     const out: ReturnType<World['bondView']> = [];
+    const poses = robot.groups.map((g) => {
+      const st = this.physics.state(g.bodyId);
+      return { body: g.bodyId, x: st.x, y: st.y, c: cos(st.angle), s: sin(st.angle) };
+    });
     for (const gg of graph.groups) {
-      if (!robot.groups[gg.group]) continue;
       for (const b of gg.bonds) {
-        if (gg.gone[b.ia] === 1 || gg.gone[b.ib] === 1) continue;
-        const w = this.seamWorld(robot, b);
-        out.push({ a: b.a.id, b: b.b.id, ...w, body: robot.groups[gg.group]?.bodyId ?? 0, lx: b.mx, ly: b.my, lnx: b.nx, lny: b.ny, faces: b.faces, ratio: b.ratio, fatigue: b.a.strain?.get(b.b.id) ?? 0, load: b.load, rating: b.rating });
+        if (robot.parts.get(b.a.id) !== b.a || robot.parts.get(b.b.id) !== b.b || b.a.group !== b.b.group) continue;
+        // Snapped on the last solve: cut, though both parts may still hang on the same body.
+        if (b.cutPart.cut !== undefined && b.cutFaces.every((f) => b.cutPart.cut?.includes(f))) continue;
+        const p = poses[b.a.group];
+        if (!p) continue;
+        const lx = b.mx + b.a.localX - b.ax;
+        const ly = b.my + b.a.localY - b.ay;
+        out.push({ a: b.a.id, b: b.b.id, x: p.x + p.c * lx - p.s * ly, y: p.y + p.s * lx + p.c * ly, nx: p.c * b.nx - p.s * b.ny, ny: p.s * b.nx + p.c * b.ny, body: p.body, lx, ly, lnx: b.nx, lny: b.ny, faces: b.faces, ratio: b.ratio, fatigue: b.a.strain?.get(b.b.id) ?? 0, load: b.load, rating: b.rating });
       }
     }
     return out;

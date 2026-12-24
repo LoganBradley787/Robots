@@ -116,7 +116,7 @@ Shared laptop (i5-1240P: 4 fast cores, 8 slow ones). Unpinned runs land on eithe
 - **The ground carries what is above it** (`shareGround`, `World.groundLoads`). The engine pushes evenly along a flat hull whatever its weight does, which bends a 180 m hull on its own. Total push and balance point are the engine's.
 - Woodpecker on the ground: worst seam 5% (was over 200%), no snaps in 20 s, 73% of parts left with the rule on or off. Either fix alone still snaps it. The thin wing demo still snapped at 3.6 s (5.9 s after the retune).
 - The titan table and the seam strength in `NEXT-stress.md` were measured with the bug. Measured again after the fix: strength is now 2000 N per point of health, new table there.
-- **X-ray:** one sprite a seam, recolored only when the sim solves (10 a second), in place of strokes drawn anew every frame.
+- **X-ray:** sprites for the seams at 65% load or more only, recolored when the sim solves (10 a second) or the robot is rebuilt, in place of strokes drawn anew every frame. Robots no longer dim and there is no color key (Logan, 2026-12-24). It used to go blank for up to 0.1 s after every rebuild (about 11% of the time on a mending titan): `World.bondView` now follows a robot's seams into its new bodies.
 - **Ropes** were drawn twice a frame (a merge slip), the second time without smoothing.
 - **Faraday rule removed** (Logan: the regular ion cannon is plenty).
 - Demo page wording corrected where it misled.

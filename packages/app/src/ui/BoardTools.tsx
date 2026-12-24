@@ -33,7 +33,7 @@ export function BoardTools({ store, registry, actions }: { store: Store<AppState
         <button class="btn" aria-pressed={measure} title="Show the width and height of the robot or selection" onClick={() => setMeasure(!measure)}>
           <Icon name="ruler" />Measure
         </button>
-        <button class="btn" aria-pressed={xray} title="Color every seam by the load it carries with all engines at full throttle: blue light, yellow 65%, white-hot at what it holds, red past 150%" onClick={() => actions.toggleXray()}>X-ray</button>
+        <button class="btn" aria-pressed={xray} title="Mark the seams under heavy load with all engines at full throttle: yellow from 65% of what they hold, orange at 100% (blinking: it will snap), red from 150%. No marks: nothing is over 65%" onClick={() => actions.toggleXray()}>X-ray</button>
         <button class="btn" title="Fit the whole robot in view (Home)" onClick={() => actions.fitView()}><Icon name="fit" />Fit</button>
         {selection.length > 0 && <button class="btn" title="Fit selected parts in view (Shift+Home)" onClick={() => actions.fitView(true)}>Fit selected</button>}
       </div>

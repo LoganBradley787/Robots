@@ -29,7 +29,7 @@ const partOf = (r: Robot, kind: string): PartInstance => {
 };
 /** Marks a part dead from an ion hit for `ticks`, as a burst would (the world lists it to clear later). */
 const killFor = (w: World, part: PartInstance, ticks: number): void => {
-  if (ionize(part, w.tick + ticks, false)) (w as unknown as { ionized: PartInstance[] }).ionized.push(part);
+  if (ionize(part, w.tick + ticks)) (w as unknown as { ionized: PartInstance[] }).ionized.push(part);
 };
 
 describe('ion against remote control', () => {

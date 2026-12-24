@@ -133,7 +133,7 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
               state={v.xray && !v.structure ? 'on, needs Structure' : onOff(v.xray)}
               on={v.xray}
               onPick={actions.toggleXray}
-              title="Dims the robots and colors every seam by its load: blue light, yellow 65%, white-hot at its rating, red past 150%. Cracks in white. Hover a seam for its numbers. Needs the Structure rule on (Sandbox menu)."
+              title="Marks the seams under heavy load: yellow from 65% of what they hold, orange at 100%, red from 150%. Hover a seam for its numbers. Needs the Structure rule on (Sandbox menu)."
             />
             <div class="mi-sep" />
             <Row

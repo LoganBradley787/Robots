@@ -177,6 +177,9 @@ export interface Bond {
   my: number;
   nx: number;
   ny: number;
+  /** Where part `a` was in the body frame when the graph was built (views follow a seam into a rebuilt body by it). */
+  ax: number;
+  ay: number;
   /** Load on its worst face, N (ratio times rating), the raw ratio of the last solve, and the averaged ratio. */
   load: number;
   raw: number;
@@ -433,7 +436,7 @@ function buildGroup(group: number, nodes: PartInstance[]): GroupGraph {
         if (known === undefined) {
           bond = bonds.length;
           byPair.set(pk, bond);
-          bonds.push({ a: pa, b: pb, ia: lo, ib: hi, cutPart: smallA ? pa : pb, cutFaces: [cutFace], faces: 0, rating: 0, mx: 0, my: 0, nx: sign * d.x, ny: sign * d.y, load: 0, raw: 0, ratio: 0 });
+          bonds.push({ a: pa, b: pb, ia: lo, ib: hi, cutPart: smallA ? pa : pb, cutFaces: [cutFace], faces: 0, rating: 0, mx: 0, my: 0, nx: sign * d.x, ny: sign * d.y, ax: pa.localX, ay: pa.localY, load: 0, raw: 0, ratio: 0 });
         } else bond = known;
         const b = bonds[bond] as Bond;
         if (!b.cutFaces.includes(cutFace)) b.cutFaces.push(cutFace);

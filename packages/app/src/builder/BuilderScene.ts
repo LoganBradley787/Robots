@@ -1,7 +1,7 @@
 import { boundsOf } from './measure';
 import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import { dockAll, movePartsBy, partAt, partCells, type Blueprint, type PartRegistry, type PlacedPart, type Rotation, type StaticSeam } from '@robots/sim-core';
-import { loadColor } from '../render/StressView';
+import { STRESS_SHOWN, loadColor } from '../render/StressView';
 import { applyCamera } from '../render/cameraView';
 import { createCamera, screenToWorld, zoomAt, ZOOM_MIN, type CameraState } from '../render/camera';
 import { addPartSprites } from '../render/partDraw';
@@ -367,23 +367,26 @@ export class BuilderScene {
   }
 
   /**
-   * Stress: draws the seams of `seams` (undefined clears it) as bars across each joint colored by load at full
-   * throttle; the parts dim while it shows. Seams over their rating go on a second layer that blinks.
+   * Stress: draws the loaded seams of `seams` (undefined clears it) as bars across each joint colored by load at full
+   * throttle, as the world's X-ray does (none under STRESS_SHOWN). Seams over their rating go on a second layer that blinks.
    */
   drawStress(seams: readonly StaticSeam[] | undefined): void {
     const g = this.stressG;
     const hot = this.stressHot;
     g.clear();
     hot.clear();
-    this.parts.alpha = seams ? 0.35 : 1;
     if (!seams) return;
-    for (const s of seams) {
-      const tx = -s.ny;
-      const ty = s.nx;
-      const a = toScreen({ x: s.x - tx * 0.42, y: s.y - ty * 0.42 });
-      const b = toScreen({ x: s.x + tx * 0.42, y: s.y + ty * 0.42 });
-      const layer = s.ratio >= 1 ? hot : g;
-      layer.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: loadColor(s.ratio), width: 0.22 * PIXELS_PER_METER, alpha: 0.95, cap: 'round' });
+    // Dark edges first, so none lies over a neighbor's bar.
+    for (const edge of [true, false]) {
+      for (const s of seams) {
+        if (s.ratio < STRESS_SHOWN) continue;
+        const tx = -s.ny;
+        const ty = s.nx;
+        const a = toScreen({ x: s.x - tx * 0.42, y: s.y - ty * 0.42 });
+        const b = toScreen({ x: s.x + tx * 0.42, y: s.y + ty * 0.42 });
+        const layer = s.ratio >= 1 ? hot : g;
+        layer.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: edge ? 0x14110f : loadColor(s.ratio), width: (edge ? 0.32 : 0.22) * PIXELS_PER_METER, alpha: edge ? 0.6 : 0.95, cap: 'round' });
+      }
     }
   }
 

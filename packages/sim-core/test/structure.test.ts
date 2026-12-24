@@ -124,6 +124,33 @@ describe('structure (stress)', () => {
     expect(w.bondView(r.id)).toEqual([]);
   });
 
+  it('the seams of a robot that keeps losing parts are there every tick, on the bodies it has now', async () => {
+    const { w, r } = await spawned(['F F F C F F F']);
+    for (let t = 0; t < 12; t++) w.step();
+    const whole = w.bondView(r.id).length;
+    expect(whole).toBe(6);
+    let bodies = 0;
+    let body = r.groups[0]!.bodyId;
+    for (const [n, id] of ['frame@0,0', 'frame@6,0', 'frame@1,0'].entries()) {
+      r.parts.get(id)!.health = 0;
+      for (let t = 0; t < 8; t++) {
+        w.step();
+        if (r.groups[0]!.bodyId !== body) bodies++;
+        body = r.groups[0]!.bodyId;
+        const seams = w.bondView(r.id);
+        expect(seams).toHaveLength(whole - n - 1);
+        for (const b of seams) {
+          expect(b.body).toBe(body);
+          // Midway between its two parts, wherever the new body has them.
+          const [p, q] = [r.parts.get(b.a)!, r.parts.get(b.b)!];
+          expect(b.lx).toBeCloseTo((p.localX + q.localX) / 2, 9);
+          expect(b.ly).toBeCloseTo((p.localY + q.localY) / 2, 9);
+        }
+      }
+    }
+    expect(bodies).toBe(3);
+  });
+
   it('the bench solve (builder X-ray, show --stress) puts the thin wing root past what it holds and the braced one under', () => {
     const worst = (name: string): number => Math.max(...staticStress(expandBlueprint(bp(name)).blueprint!, defaultRegistry())!.map((s) => s.ratio));
     expect(worst('stress-wing')).toBeGreaterThan(1);
