@@ -58,19 +58,3 @@ export function ionExpire(part: PartInstance, tick: number): boolean {
   if (!live && st.sputter === undefined) part.status = undefined;
   return live;
 }
-
-/**
- * Faraday rule: whether a shield cell (middle at `s`) stands between the burst at `h` and the cell at `c`: its middle
- * within half a cell of the straight line between them, past the burst and at least 0.3 m short of the cell.
- */
-export function shields(h: { x: number; y: number }, c: { x: number; y: number }, s: { x: number; y: number }): boolean {
-  const dx = c.x - h.x;
-  const dy = c.y - h.y;
-  const len2 = dx * dx + dy * dy;
-  if (len2 < 1e-9) return false;
-  const len = Math.sqrt(len2);
-  const t = ((s.x - h.x) * dx + (s.y - h.y) * dy) / len;
-  if (t < -0.5 || t > len - 0.3) return false;
-  const perp = Math.abs((s.x - h.x) * dy - (s.y - h.y) * dx) / len;
-  return perp < 0.5;
-}

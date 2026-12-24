@@ -114,7 +114,6 @@ export function parseReplay(raw: unknown): ReplayFile {
     if (world && world.unlimitedEnergy !== undefined && typeof world.unlimitedEnergy !== 'boolean') throw new ReplayError(`inputs[${i}].world.unlimitedEnergy must be true or false`);
     if (world && world.structure !== undefined && typeof world.structure !== 'boolean') throw new ReplayError(`inputs[${i}].world.structure must be true or false`);
     if (world && world.noSmokeOrJam !== undefined && typeof world.noSmokeOrJam !== 'boolean') throw new ReplayError(`inputs[${i}].world.noSmokeOrJam must be true or false`);
-    if (world && world.faraday !== undefined && typeof world.faraday !== 'boolean') throw new ReplayError(`inputs[${i}].world.faraday must be true or false`);
     if (world && world.limp !== undefined && typeof world.limp !== 'boolean') throw new ReplayError(`inputs[${i}].world.limp must be true or false`);
     if (world && world.heat !== undefined && typeof world.heat !== 'boolean') throw new ReplayError(`inputs[${i}].world.heat must be true or false`);
     if (world && world.clearDebris !== undefined && world.clearDebris !== true) throw new ReplayError(`inputs[${i}].world.clearDebris must be true when present`);
@@ -136,7 +135,6 @@ export function parseReplay(raw: unknown): ReplayFile {
               ...(Array.isArray(world.remove) ? { remove: [...(world.remove as number[])] } : {}),
               ...(Array.isArray(world.skip) ? { skip: [...(world.skip as number[])] } : {}),
               ...(world.noSmokeOrJam === undefined ? {} : { noSmokeOrJam: world.noSmokeOrJam as boolean }),
-              ...(world.faraday === undefined ? {} : { faraday: world.faraday as boolean }),
               ...(world.limp === undefined ? {} : { limp: world.limp as boolean }),
               ...(world.heat === undefined ? {} : { heat: world.heat as boolean }),
               ...(world.structure === undefined ? {} : { structure: world.structure as boolean }),
@@ -200,7 +198,6 @@ export class ReplayPlayer {
     const change = this.log.worldAt(world.tick);
     if (change?.unlimitedEnergy !== undefined) world.setUnlimitedEnergy(change.unlimitedEnergy);
     if (change?.noSmokeOrJam !== undefined) world.setNoSmokeOrJam(change.noSmokeOrJam);
-    if (change?.faraday !== undefined) world.setFaraday(change.faraday);
     if (change?.limp !== undefined) world.setLimp(change.limp);
     if (change?.heat !== undefined) world.setHeat(change.heat);
     if (change?.structure !== undefined) world.setStructure(change.structure);

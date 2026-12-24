@@ -109,3 +109,14 @@ Shared laptop (i5-1240P: 4 fast cores, 8 slow ones). Unpinned runs land on eithe
 1. From this worktree: `cd packages/app && pnpm exec vite --port <free port> --host` (5180 is yours; 5190, 5191, 5210 were taken).
 2. Open `http://100.91.244.73:<port>/try.html`. Pick the script engine at the top (your saved setting, QuickJS, or Fast scripts); every link then carries it.
 3. Duel pages open paused: Space plays, `\` is the debug overlay, `.` steps, `/` the stress X-ray. Each row says what to look for and when, and its keys.
+
+## After Logan played it (2026-12-23)
+
+- **Stress solver bug fixed.** A part's own cells were joined only through the faces its def offers to other parts, so a fab bay, cannon, reactor, laser, lance or drill counted as loose cells, and their weight bent the rest of the robot. `buildGroup` now always joins a part's own cells.
+- **The ground carries what is above it** (`shareGround`, `World.groundLoads`). The engine pushes evenly along a flat hull whatever its weight does, which bends a 180 m hull on its own. Total push and balance point are the engine's.
+- Woodpecker on the ground: worst seam 5% (was over 200%), no snaps in 20 s, 73% of parts left with the rule on or off. Either fix alone still snaps it. The thin wing demo still snaps at 3.6 s.
+- The titan table and the 1500 N per health scale in `NEXT-stress.md` were measured with the bug, so they need measuring again.
+- **X-ray:** one sprite a seam, recolored only when the sim solves (10 a second), in place of strokes drawn anew every frame.
+- **Ropes** were drawn twice a frame (a merge slip), the second time without smoothing.
+- **Faraday rule removed** (Logan: the regular ion cannon is plenty).
+- Demo page wording corrected where it misled.

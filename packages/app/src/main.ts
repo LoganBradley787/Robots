@@ -430,7 +430,6 @@ async function boot(): Promise<void> {
     },
     toggleNoSmokeOrJam: () => worldScreen.toggleNoSmokeOrJam(),
     toggleLimp: () => worldScreen.toggleLimp(),
-    toggleFaraday: () => worldScreen.toggleFaraday(),
     toggleHeat: () => worldScreen.toggleHeat(),
     toggleStructure: () => worldScreen.toggleStructure(),
     toggleXray: () => {
@@ -813,8 +812,6 @@ async function boot(): Promise<void> {
   // The world rule Limping: off unless `?limp=1` (or the Sandbox menu). A replay starts it off: its own log turns it on
   // if it was made with it.
   if (!replay && ['1', 'on', 'true'].includes((query.get('limp') ?? '').trim())) worldScreen.setLimp(true);
-  // Ion experiment: armor shields (`?faraday=1`, or the Sandbox menu). Off by default, off in replays unless logged.
-  if (!replay && ['1', 'on', 'true'].includes((query.get('faraday') ?? '').trim())) worldScreen.setFaraday(true);
   if (loading && replay) {
     const card = loading;
     const { file, commit } = replay;

@@ -65,7 +65,6 @@ export interface WorldActions {
   /** The world rule Limping: hurt parts work worse, smoke and sputter. */
   toggleLimp(): void;
   /** Ion experiment: armor plates shield what is behind them from an ion burst. */
-  toggleFaraday(): void;
   /** World rule Heat: lasers and guns warm and slow when hot, radiators cool them. */
   toggleHeat(): void;
   /** Stress (prototype): the structure rule and its X-ray view. */
@@ -163,13 +162,6 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
             <Row label="Structure: seams crack and snap" state={onOff(v.structure)} on={v.structure} onPick={actions.toggleStructure} title="Every seam between two parts carries a load: thrust, weight, hits and rams, worked out across every line through the robot like a beam. A face holds what its weaker part holds (tougher parts hold more, damaged parts less; wide joints hold bending as width squared). Past that it tires and cracks, and it snaps for good when worn out or hit hard: the robot splits there." />
             <div class="mi-note">Seams carry loads, crack and snap</div>
             <Row label="Stress X-ray  [/]" state={onOff(v.xray)} on={v.xray} onPick={actions.toggleXray} title="Dims the robots and colors every seam by its load: blue light, yellow 65%, white-hot at its rating, red past 150%. Cracks in white. Hover a seam for its numbers. Needs Structure on." />
-            <Row
-              label="Ion test: armor shields"
-              state={onOff(v.faraday)}
-              on={v.faraday}
-              onPick={actions.toggleFaraday}
-              title="An experiment for the ion cannon: armor plates shield the parts behind them (seen from where the bolt landed) from losing power, like a Faraday cage. Off: an ion burst reaches every powered part within 6 m, armor or not."
-            />
             <Row label="Unlimited energy" state={onOff(v.unlimitedEnergy)} on={v.unlimitedEnergy} onPick={actions.toggleUnlimitedEnergy} title="Every part gets all the energy it asks for, and nothing drains" />
             <Row
               label="Smooth: slow scripts may skip ticks"

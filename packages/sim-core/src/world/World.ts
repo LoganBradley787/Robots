@@ -37,7 +37,7 @@ import { footprintMiddle, partMass } from '../parts/footprint';
 import { rebuildRobot, type BodyMotion } from '../assembly/rebuild';
 import { blastEffects, hotBlast, type BlastCell } from '../damage/explosion';
 import { hashStatus } from '../damage/status';
-import { ionDead, ionExpire, ionize, isElectric, shields } from '../weapons/ion';
+import { ionDead, ionExpire, ionize, isElectric } from '../weapons/ion';
 import { leakingParts, leakThisTick, limpFactor, limpSpread, sputtering } from '../damage/limp';
 import { noise } from '../rng/noise';
 import { faceDir, opposite, rotateCell, rotateFace } from '../parts/faces';
@@ -61,7 +61,7 @@ import { dockAll, dockTurn, guestAnchor, movePart, ownBlueprint, seamCuts, unsco
 import { hashRepairs, juiceOf, repairCall, repairViews, runRepairs, type RepairHost, type RepairView, type RobotJuice } from '../repair/repair';
 import { busyTicks, jobSeconds, scrapGives, healCost, worth, worthNow } from '../repair/numbers';
 import { atan2, cos, hypot, powInt, sin } from '../math/fdlibm';
-import { buildGraph, carryLoads, cellKey, fatigueStep, MAX_SNAPS, pruneGone, SETTLE, SNAP_NOW, solveGroup, spreadContacts, STRIDE, type Bond, type GroupGraph, type RobotGraph } from '../structure/structure';
+import { buildGraph, carryLoads, cellKey, fatigueStep, GROUND_GAP, MAX_SNAPS, pruneGone, SETTLE, shareGround, SNAP_NOW, solveGroup, spreadContacts, STRIDE, type Bond, type GroupGraph, type RobotGraph } from '../structure/structure';
 
 export interface SpawnRecord {
   tick: number;
@@ -499,9 +499,6 @@ export class World {
   private ionized: PartInstance[] = [];
   /** Ion bursts landed this tick, waiting for the end of the gun pass. Transient. */
   private ionHits: { x: number; y: number; robot: number; shot: IonShot }[] = [];
-  /** Ion, Faraday rule (experiment): armor plates (`ionShield`) shield what is behind them. Logged, hashed while on. */
-  private faradayRule = false;
-  private pendingFaraday: boolean | undefined;
   /**
    * World rule Limping: hurt parts work worse (`damage/limp.ts`). Off unless set, so every replay and world from before
    * it runs as it did. Simulation state, logged, and hashed only while on.
@@ -912,11 +909,6 @@ export class World {
       this.noSmokeJam = this.pendingNoSmokeJam;
     }
     this.pendingNoSmokeJam = undefined;
-    if (this.pendingFaraday !== undefined) {
-      change.faraday = this.pendingFaraday;
-      this.faradayRule = this.pendingFaraday;
-    }
-    this.pendingFaraday = undefined;
     if (this.pendingLimp !== undefined) {
       change.limp = this.pendingLimp;
       this.limpRule = this.pendingLimp;
@@ -5036,15 +5028,6 @@ export class World {
     return this.pendingNoSmokeJam ?? this.noSmokeJam;
   }
 
-  /** Ion, Faraday rule (an experiment): armor plates shield what is behind them from an ion burst. Next tick, logged. */
-  setFaraday(on: boolean): void {
-    this.pendingFaraday = on === this.faradayRule ? undefined : on;
-  }
-
-  get faraday(): boolean {
-    return this.pendingFaraday ?? this.faradayRule;
-  }
-
   /** Ion: parts dead (`'ion'`) or held at full (`'surge'`) now, for drawing. Read only. */
   ionState(part: PartInstance): 'ion' | 'surge' | undefined {
     const st = part.status;
@@ -5077,8 +5060,8 @@ export class World {
 
   /**
    * Ion: each burst that landed this tick marks every electric part (any robot's, its shooter's too) with a cell within
-   * its radius, dead or surged for its ticks from the next one. Under the Faraday rule a part with a shield part
-   * (`ionShield`) between it and the burst is spared. In the order the shells landed.
+   * its radius, dead or surged for its ticks from the next one. Armor shields nothing.
+   * In the order the shells landed.
    */
   private ionBursts(): void {
     const hits = this.ionHits;
@@ -5090,18 +5073,9 @@ export class World {
       const robots: number[] = [];
       for (const robot of this.robots) {
         let caught: PartInstance[] | undefined;
-        let shieldCells: { x: number; y: number }[] | undefined;
-        if (this.faradayRule) {
-          for (const part of robot.parts.values()) {
-            if (part.def.ionShield !== true || part.health <= 0) continue;
-            for (const c of this.cellsNear(robot, part, b.x, b.y, r2 + 4 * b.shot.radius + 4)) (shieldCells ??= []).push(c);
-          }
-        }
         for (const part of robot.parts.values()) {
           if (part.health <= 0 || !isElectric(part.def)) continue;
-          const near = this.cellsNear(robot, part, b.x, b.y, r2);
-          if (near.length === 0) continue;
-          if (shieldCells && near.every((c) => (shieldCells as { x: number; y: number }[]).some((s) => shields(b, c, s)))) continue;
+          if (this.cellsNear(robot, part, b.x, b.y, r2).length === 0) continue;
           (caught ??= []).push(part);
         }
         if (!caught) continue;
@@ -5312,6 +5286,16 @@ export class World {
           if (!o) continue;
           const node = ownerId !== undefined ? (o.gg.idNode.get(ownerId) ?? -1) : -1;
           const i = cellAt(o, ct.px, ct.py, node);
+          // The ground under it (nothing owns it, and it pushes up more than sideways): shared at the solve.
+          const up = sign * ct.jy * inv;
+          if ((o === o1 ? ct.owner2 : ct.owner1) === undefined && up > 0 && up >= Math.abs(ct.jx * inv)) {
+            const q = o.gg.ground;
+            q.kx += sign * ct.jx * inv;
+            q.ky += up;
+            q.km += up * (ct.px - o.x);
+            q.cell = i;
+            continue;
+          }
           o.gg.kx[i] = (o.gg.kx[i] as number) + sign * ct.jx * inv;
           o.gg.ky[i] = (o.gg.ky[i] as number) + sign * ct.jy * inv;
         }
@@ -5339,6 +5323,7 @@ export class World {
           continue;
         }
         const st = this.physics.state(body);
+        this.groundLoads(gg, body, ticks);
         solveGroup(gg, { w: st.w, gravity: this.gravityY, cos: cos(st.angle), sin: sin(st.angle), dt, ticks });
         if (settling) continue;
         // Nothing over what it holds and nothing left to snap: no seam tires (the usual solve).
@@ -5376,6 +5361,78 @@ export class World {
         this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'snap', a: b.a.id, b: b.b.id, x: at.x, y: at.y, nx: at.nx, ny: at.ny, load: b.load, rating: b.rating });
       }
     }
+  }
+
+  /**
+   * Stress: puts the ground's push since the last solve on the cells that rest on the ground: those whose way down to
+   * the terrain is at most GROUND_GAP longer than the shortest. The engine's total and balance point are kept, its split
+   * over a hull's many touching points is not (`shareGround`).
+   */
+  private groundLoads(gg: GroupGraph, body: BodyId, ticks: number): void {
+    const q = gg.ground;
+    const { fx, fy, fm } = q;
+    q.fx = 0;
+    q.fy = 0;
+    q.fm = 0;
+    if (!(fy > 0)) return;
+    const st = this.physics.state(body);
+    const c = cos(st.angle);
+    const s = sin(st.angle);
+    // Down, in the body's frame, to the nearest cell: only a cell with nothing of its own group under it can rest on the ground.
+    const downX = Math.round(-s);
+    const downY = Math.round(-c);
+    const terrain = (_: BodyId, owner: string | undefined): boolean => owner !== undefined;
+    const cells: number[] = [];
+    const gaps: number[] = [];
+    let least = Infinity;
+    for (let i = 0; i < gg.cx.length; i++) {
+      const node = gg.cnode[i] as number;
+      if (gg.outer[node] !== 1 || gg.gone[node] === 1) continue;
+      const lx = gg.cx[i] as number;
+      const ly = gg.cy[i] as number;
+      const under = gg.cellAt.get(cellKey(lx + downX, ly + downY));
+      if (under !== undefined && gg.gone[gg.cnode[under] as number] !== 1) continue;
+      const h = this.physics.castRay(st.x + c * lx - s * ly, st.y + s * lx + c * ly, 0, -1, 2, terrain);
+      if (!h) continue;
+      cells.push(i);
+      gaps.push(h.distance);
+      if (h.distance < least) least = h.distance;
+    }
+    const on = cells.filter((_, k) => (gaps[k] as number) <= least + GROUND_GAP);
+    if (on.length === 0) on.push(q.cell);
+    const across = (i: number): number => c * (gg.cx[i] as number) - s * (gg.cy[i] as number);
+    on.sort((a, b) => across(a) - across(b) || a - b);
+    const x = on.map(across);
+    // What each has over it: every cell goes to the nearest one on the ground, with its mass and what presses it down.
+    const mass = x.map(() => 0);
+    const press = x.map(() => 0);
+    let total = 0;
+    let pressed = 0;
+    for (let i = 0; i < gg.cx.length; i++) {
+      if (gg.gone[gg.cnode[i] as number] === 1) continue;
+      const at = across(i);
+      let lo = 0;
+      let hi = x.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (((x[mid] as number) + (x[mid + 1] as number)) / 2 < at) lo = mid + 1;
+        else hi = mid;
+      }
+      const w = gg.cmass[i] as number;
+      const down = -w * this.gravityY * ticks - (gg.fy[i] as number);
+      mass[lo] = (mass[lo] as number) + w;
+      press[lo] = (press[lo] as number) + down;
+      total += w;
+      pressed += down;
+    }
+    // Push past what presses down speeds the whole robot up, each part by its mass.
+    const base = x.map((_, k) => (press[k] as number) + (total > 0 ? ((fy - pressed) * (mass[k] as number)) / total : 0));
+    const shares = shareGround(x, base, fy, fm);
+    on.forEach((i, k) => {
+      const share = shares[k] as number;
+      gg.fy[i] = (gg.fy[i] as number) + share;
+      gg.fx[i] = (gg.fx[i] as number) + (fx * share) / fy;
+    });
   }
 
   /** A seam's middle and direction in the world. */
@@ -5838,8 +5895,6 @@ export class World {
     }
     // The sandbox rule turning smoke and jammers off. Off adds nothing, so worlds without it hash as before.
     if (this.noSmokeJam) h.addString('noSmokeOrJam');
-    // Ion's Faraday rule (experiment). Off adds nothing.
-    if (this.faradayRule) h.addString('faraday');
     if (this.limpRule) h.addString('limp');
     // World rule Heat. Off adds nothing, so worlds without it hash as before.
     if (this.heatOn) h.addString('heat');

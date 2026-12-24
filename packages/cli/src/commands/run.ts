@@ -18,8 +18,6 @@ export interface RunOptions {
   noSmokeOrJam?: boolean;
   /** The world rule Limping, from tick 0 (`--limp on`). */
   limp?: boolean;
-  /** Ion's Faraday rule (an experiment), from tick 0 (`--faraday on`): armor plates shield what is behind them. */
-  faraday?: boolean;
   /** World rule Heat from the start. */
   heat?: boolean;
   structure?: boolean;
@@ -109,7 +107,6 @@ export async function runSim(file: WorldFile, blueprint: unknown, opts: RunOptio
     if (opts.unlimited) world.setUnlimitedEnergy(true);
     if (opts.noSmokeOrJam) world.setNoSmokeOrJam(true);
     if (opts.limp) world.setLimp(true);
-    if (opts.faraday) world.setFaraday(true);
     if (opts.heat) world.setHeat(true);
     const heat = opts.heat ? new HeatTally() : undefined;
     const heatLines: string[] = [];

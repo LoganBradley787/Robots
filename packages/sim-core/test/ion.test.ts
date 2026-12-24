@@ -22,12 +22,11 @@ function vy(w: World, r: Robot): number {
   return w.physics.state(r.groups[partOf(r, 'core').group]!.bodyId).vy;
 }
 
-async function setup(opts: { faraday?: boolean; target?: object; surge?: boolean; gravity?: boolean } = {}) {
+async function setup(opts: { target?: object; surge?: boolean; gravity?: boolean } = {}) {
   // A replay keeps the world file and seed, not a gravity override: the replay test runs with gravity.
   const w = await World.create({ seed: 1, ...(opts.gravity ? {} : { gravityY: 0 }) }, space);
   const a = w.spawnBlueprint(SHOOTER, { x: 0, y: 100 });
   const b = w.spawnBlueprint(opts.target ?? TARGET, { x: 20, y: 100 }, { team: 1 });
-  if (opts.faraday) w.setFaraday(true);
   w.step([{ robot: a.id, pressed: opts.surge ? ['f', 's'] : ['f'], released: [] }]);
   // The bolt flies 40 m/s: about half a second to cross 20 m.
   let burst = -1;
@@ -88,24 +87,11 @@ describe('ion cannon', () => {
     w.dispose();
   });
 
-  it('Faraday rule: an armor plate in front shields what is behind it, and only with the rule on', async () => {
-    const shielded = { format: 1, name: 'shielded', grid: ['A P', 'A C', 'A B'] };
-    const off = await setup({ target: shielded });
-    expect(partOf(off.b, 'core').status?.ion).toBeDefined();
-    off.w.dispose();
-    const on = await setup({ target: shielded, faraday: true });
-    expect(on.burst).toBeGreaterThan(0);
-    expect(partOf(on.b, 'core').status).toBeUndefined();
-    expect(partOf(on.b, 'battery').status).toBeUndefined();
-    on.w.dispose();
-  });
-
-  it('replays to the same hash, the Faraday rule logged', async () => {
-    const { w, burst } = await setup({ faraday: true, gravity: true });
+  it('replays to the same hash', async () => {
+    const { w, burst } = await setup({ gravity: true });
     expect(burst).toBeGreaterThan(0);
     for (let i = 0; i < 60; i++) w.step();
     const replay = parseReplay(JSON.parse(JSON.stringify(buildReplay(w))));
-    expect(replay.inputs.some((e) => e.world?.faraday === true)).toBe(true);
     const played = await runReplay(replay);
     expect(played.matches).toBe(true);
     expect(played.hash).toBe(w.hash());

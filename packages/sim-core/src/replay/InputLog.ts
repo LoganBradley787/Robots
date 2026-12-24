@@ -14,8 +14,6 @@ export interface WorldChange {
   skip?: number[];
   /** The sandbox rule that turns off what smoke clouds and jammers do to sensors (and clouds to beams). */
   noSmokeOrJam?: boolean;
-  /** Ion, Faraday rule (an experiment): armor plates shield what is behind them from an ion burst. Absent: off. */
-  faraday?: boolean;
   /** World rule: hurt parts work worse (`damage/limp.ts`). Absent in every replay made before it: off. */
   limp?: boolean;
   /** World rule Heat turned on or off (`world/heat.ts`). */

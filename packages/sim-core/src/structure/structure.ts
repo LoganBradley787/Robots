@@ -72,6 +72,63 @@ export function spreadContacts(g: GroupGraph, dt: number): void {
     kx[i] = 0;
     ky[i] = 0;
   }
+  const q = g.ground;
+  q.hx += (q.kx - q.hx) * a;
+  q.hy += (q.ky - q.hy) * a;
+  q.hm += (q.km - q.hm) * a;
+  q.fx += q.hx;
+  q.fy += q.hy;
+  q.fm += q.hm;
+  q.kx = 0;
+  q.ky = 0;
+  q.km = 0;
+}
+
+/** How much further from the ground than the nearest cell a cell may be and still help carry the robot (m). */
+export const GROUND_GAP = 0.1;
+
+/**
+ * Shares the ground's push over the cells resting on it. A rigid body on many touching points has no one right answer
+ * for how much each carries. Rapier pushes evenly along a flat hull however its weight lies, and over a 180 m hull three
+ * cells high that mismatch alone bends it past what it holds. A real hull settles until the ground carries what is
+ * above it, so each cell starts from that (`base`: what it must push for the part of the robot over it to move with the
+ * rest), and a straight line along the ground is added to reach the true total push `f` and balance point (`m` = the
+ * sum of push times `x`). No cell pulls. So lying flat loads nothing, while what hangs over a ledge, or a hull landing
+ * on one end, still bends. Returns each cell's share, in the order of `x`.
+ */
+export function shareGround(x: readonly number[], base: readonly number[], f: number, m: number): number[] {
+  const out = x.map(() => 0);
+  if (x.length === 0 || !(f > 0)) return out;
+  let on = x.map((_, i) => i);
+  while (on.length > 1) {
+    let mean = 0;
+    let short = f;
+    let turn = m;
+    for (const i of on) {
+      mean += x[i] as number;
+      short -= base[i] as number;
+      turn -= (base[i] as number) * (x[i] as number);
+    }
+    mean /= on.length;
+    let spread = 0;
+    for (const i of on) spread += ((x[i] as number) - mean) * ((x[i] as number) - mean);
+    if (spread < 1e-9) break;
+    const a = short / on.length;
+    const b = (turn - short * mean) / spread;
+    const push = (i: number): number => (base[i] as number) + a + b * ((x[i] as number) - mean);
+    const keep = on.filter((i) => push(i) >= 0);
+    if (keep.length === on.length) {
+      for (const i of on) out[i] = push(i);
+      return out;
+    }
+    on = keep;
+  }
+  // All of it over one spot (or the balance point is past the last cell): the cell nearest it.
+  const at = m / f;
+  let best = 0;
+  for (let i = 1; i < x.length; i++) if (Math.abs((x[i] as number) - at) < Math.abs((x[best] as number) - at)) best = i;
+  out[best] = f;
+  return out;
 }
 
 /** Solves at least between remaking a group's sweep plans after parts are gone (0.5 s at STRIDE 6). */
@@ -179,6 +236,12 @@ export interface GroupGraph {
   ky: Float64Array;
   hx: Float64Array;
   hy: Float64Array;
+  /**
+   * The ground's push on the group: this tick's (`kx`, `ky`, and `km`, its upward push times how far right of the body's
+   * middle it acts), as spread over CONTACT_SPREAD (`hx`, `hy`, `hm`), summed since the last solve (`fx`, `fy`, `fm`),
+   * and the cell it was last on. Shared over the cells on the ground at the solve (`shareGround`).
+   */
+  ground: { kx: number; ky: number; km: number; hx: number; hy: number; hm: number; fx: number; fy: number; fm: number; cell: number };
 }
 
 /** Cells in layers (rows or columns) and the faces between neighboring layers, for one direction of cut. */
@@ -343,11 +406,12 @@ function buildGroup(group: number, nodes: PartInstance[]): GroupGraph {
     const faces = cfaces[ci] as number;
     for (const f of LOW_FACES) {
       // Each face once, from its low cell (N and E).
-      if ((faces & BIT[f]) === 0) continue;
       const d = DIR[f];
       const cj = cellAt.get(cellKey((cxs[ci] as number) + d.x, (cys[ci] as number) + d.y));
-      if (cj === undefined || ((cfaces[cj] as number) & BIT[OPP[f]]) === 0) continue;
+      if (cj === undefined) continue;
       const j = cnodes[cj] as number;
+      // A part's own cells always hold together: its def only lists the faces other parts attach to (a fab bay, a drill).
+      if (j !== i && ((faces & BIT[f]) === 0 || ((cfaces[cj] as number) & BIT[OPP[f]]) === 0)) continue;
       let bond = -1;
       if (j !== i) {
         const lo = i < j ? i : j;
@@ -388,7 +452,7 @@ function buildGroup(group: number, nodes: PartInstance[]): GroupGraph {
   const ffv = Int32Array.from(fv);
   const ffh = Uint8Array.from(fh);
   const sweeps: [SweepLayout, SweepLayout] = [layout(true, cx, cy, ffu, ffh), layout(false, cx, cy, ffu, ffh)];
-  return { group, nodes, px, py, mass, bonds, cx, cy, cnode: Int32Array.from(cnodes), cmass: Float64Array.from(cmass), nodeCells, cellAt, idNode, fu: ffu, fv: ffv, fh: ffh, fbond: Int32Array.from(fbond), falive: new Uint8Array(fbond.length).fill(1), gone: new Uint8Array(n), stale: false, planAge: 0, bondA: Int32Array.from(bonds.map((b) => b.ia)), bondB: Int32Array.from(bonds.map((b) => b.ib)), bondT: new Float64Array(bonds.length), bondRaw: new Float64Array(bonds.length), nodeStrength: new Float64Array(n), over: 0, outer: outerNodes(nodeCells, cxs, cys, cellAt), sweeps, fx: new Float64Array(nc), fy: new Float64Array(nc), kx: new Float64Array(nc), ky: new Float64Array(nc), hx: new Float64Array(nc), hy: new Float64Array(nc) };
+  return { group, nodes, px, py, mass, bonds, cx, cy, cnode: Int32Array.from(cnodes), cmass: Float64Array.from(cmass), nodeCells, cellAt, idNode, fu: ffu, fv: ffv, fh: ffh, fbond: Int32Array.from(fbond), falive: new Uint8Array(fbond.length).fill(1), gone: new Uint8Array(n), stale: false, planAge: 0, bondA: Int32Array.from(bonds.map((b) => b.ia)), bondB: Int32Array.from(bonds.map((b) => b.ib)), bondT: new Float64Array(bonds.length), bondRaw: new Float64Array(bonds.length), nodeStrength: new Float64Array(n), over: 0, outer: outerNodes(nodeCells, cxs, cys, cellAt), sweeps, fx: new Float64Array(nc), fy: new Float64Array(nc), kx: new Float64Array(nc), ky: new Float64Array(nc), hx: new Float64Array(nc), hy: new Float64Array(nc), ground: { kx: 0, ky: 0, km: 0, hx: 0, hy: 0, hm: 0, fx: 0, fy: 0, fm: 0, cell: 0 } };
 }
 
 /** Nodes with a cell that has an empty neighbor (no cell of the group there): only these can touch anything. */

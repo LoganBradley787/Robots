@@ -155,7 +155,6 @@ Goal (Logan): long casual fights without Unlimited energy. A reactor is the part
 - **A dead core**: its scripts sit out (state, inbox and marks wait; no `setup()` again), and its robot's controls rest at their defaults (as if nobody held a key) until it comes back. Held keys work again the tick it does.
 - **No immunity**: a new hit sets the time again from that tick.
 - **Surge** (an experiment): with the cannon's `surge` input above 0.5 the shot holds the same parts at full instead (`status.surge`): every input at its max (throttle 1, spin full, fire on). It still draws power as usual.
-- **Faraday rule** (an experiment, off by default; `--faraday on`, `?faraday=1`, the Sandbox menu): a part with `ionShield` (armor plates) between the burst and a cell spares that cell. Logged as `world.faraday`, hashed only while on.
 - Nothing is hashed unless something was hit: the status slot and the shell's `ion` are added to the hash only when set.
 ## Heat (world rule, as built 2026-12-22)
 Goal (Logan): heat that just works. No pipes, no routing, no housekeeping parts. One part, the radiator, at the edge.

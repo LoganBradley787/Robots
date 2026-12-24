@@ -474,11 +474,6 @@ export interface PartDef {
    * a part that draws power, holds energy, makes it (a reactor, a solar panel), or fires (a gun) is electric.
    */
   electric?: boolean;
-  /**
-   * Ion, Faraday rule (an experiment, off unless the world turns it on): the part shields what is behind it from an ion
-   * burst, as seen from where the burst landed. Armor plates.
-   */
-  ionShield?: boolean;
   /** An ion gun (needs a `gun` block): its shells do no damage but cut power where they land (`IonSpec`, `weapons/ion.ts`). */
   ion?: IonSpec;
   /**

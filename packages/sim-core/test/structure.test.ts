@@ -4,7 +4,7 @@ import flatJson from '../../../worlds/flat.json';
 import { parseWorldFile } from '../src/world/WorldFile';
 import { World } from '../src/world/World';
 import { buildReplay, parseReplay, runReplay } from '../src/replay/replayFile';
-import { buildGraph, fatigueStep, mendSeams, solveGroup, staticStress, strengthOf, STRENGTH_PER_HEALTH } from '../src/structure/structure';
+import { buildGraph, fatigueStep, mendSeams, shareGround, solveGroup, staticStress, strengthOf, STRENGTH_PER_HEALTH } from '../src/structure/structure';
 import { expandBlueprint } from '../src/blueprint/expand';
 import { defaultRegistry } from '../src/parts/registry';
 import type { Robot } from '../src/world/Robot';
@@ -173,4 +173,49 @@ describe('structure (stress)', () => {
     back.world.dispose();
     w.dispose();
   });
+
+  it("a part's own cells hold together whatever faces it offers to others (a fab bay, a drill)", async () => {
+    // Its bare cells used to count as loose bits, whose weight then bent the rest of the robot.
+    const { r } = await spawned(['. .', 'Dr^ .', 'F F', 'C F'], { 'Dr^': { part: 'drill', rot: 0 } });
+    const g = buildGraph(r).groups[0]!;
+    const root = g.cx.reduce<number[]>((a, _, i) => [...a, i], []);
+    const find = (i: number): number => (root[i] === i ? i : find(root[i]!));
+    for (let f = 0; f < g.fu.length; f++) root[find(g.fu[f]!)] = find(g.fv[f]!);
+    expect(new Set(root.map((_, i) => find(i))).size).toBe(1);
+  });
+
+  it('the ground carries what is above it, with the true total and balance point', () => {
+    const sum = (a: number[]): number => a.reduce((p, q) => p + q, 0);
+    const x = [0, 1, 2, 3];
+    // At rest under an uneven load: each cell holds its own.
+    expect(shareGround(x, [10, 1, 1, 10], 22, 33)).toEqual([10, 1, 1, 10]);
+    // More push than the load, off center: total and balance point kept.
+    const s = shareGround(x, [5, 5, 5, 5], 40, 70);
+    expect(sum(s)).toBeCloseTo(40, 9);
+    expect(s[0]! * 0 + s[1]! * 1 + s[2]! * 2 + s[3]! * 3).toBeCloseTo(70, 9);
+    // Balanced past the last cell (it stands on one end): all of it there, and no cell ever pulls.
+    expect(shareGround(x, [5, 5, 5, 5], 20, 80)).toEqual([0, 0, 0, 20]);
+    expect(Math.min(...shareGround(x, [5, 5, 5, 5], 20, 52))).toBeGreaterThanOrEqual(0);
+  });
+
+  it('a 180 m hull lying on flat ground is not bent (titan-woodpecker), and one resting on a step is', async () => {
+    const worst = async (x: number, y: number): Promise<{ peak: number; snaps: number }> => {
+      const w = await World.create({ seed: 1 }, flat);
+      w.setStructure(true);
+      const r = w.spawnBlueprint(bp('titan-woodpecker'), { x, y });
+      let peak = 0;
+      for (let t = 0; t < 240; t++) {
+        w.step();
+        if (t % 30 === 0) for (const b of w.bondView(r.id)) peak = Math.max(peak, b.ratio);
+      }
+      const snaps = w.events.filter((e) => e.kind === 'snap').length;
+      w.dispose();
+      return { peak, snaps };
+    };
+    const lying = await worst(-300, 0.5);
+    expect(lying.snaps).toBe(0);
+    expect(lying.peak).toBeLessThan(0.3);
+    // The flat world's 2 m step at x = 8, under the middle of the hull: balanced on it, it breaks.
+    expect((await worst(0, 2.5)).snaps).toBeGreaterThan(0);
+  }, 60000);
 });

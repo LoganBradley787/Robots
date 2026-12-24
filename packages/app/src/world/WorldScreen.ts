@@ -122,8 +122,6 @@ export interface WorldView {
   noSmokeOrJam: boolean;
   /** The world rule Limping: hurt parts work worse, smoke and sputter. */
   limp: boolean;
-  /** Ion experiment: armor plates shield from ion bursts. */
-  faraday: boolean;
   /** World rule Heat (`world/heat.ts` in sim-core). */
   heat: boolean;
   /** Stress (prototype): the structure rule and the X-ray view. */
@@ -445,7 +443,6 @@ export class WorldScreen {
     next.setUnlimitedEnergy(this.unlimitedWanted);
     next.setNoSmokeOrJam(this.noSmokeJamWanted);
     next.setLimp(this.limpWanted);
-    next.setFaraday(this.faradayWanted);
     next.setHeat(this.heatWanted);
     next.setStructure(this.structureWanted);
     this.home();
@@ -915,18 +912,6 @@ export class WorldScreen {
    * replay that does not name it. Survives Clear robots like the energy switch.
    */
   private limpWanted = false;
-
-  /** Ion experiment: armor plates shield from ion bursts. Off by default; survives Clear robots. */
-  private faradayWanted = false;
-
-  toggleFaraday(): void {
-    this.setFaraday(!this.world.faraday);
-  }
-
-  setFaraday(on: boolean): void {
-    this.faradayWanted = on;
-    this.world.setFaraday(on);
-  }
 
   toggleLimp(): void {
     this.setLimp(!this.world.limpOn);
@@ -1471,7 +1456,6 @@ export class WorldScreen {
     this.ropes.draw(this.world.liveRopes(), alpha);
     this.dockClock += simDt;
     this.docks.draw(this.world.liveDocks(), this.world.tick, this.dockClock);
-    this.ropes.draw(this.world.liveRopes());
     this.canopies.draw(this.world.liveCanopies(), alpha);
     const focus = this.world.robots.find((r) => r.id === this.focusId);
     if (focus) this.cam = followTarget(this.cam, anchorPosition(this.world, focus, alpha), ticker.deltaMS / 1000);
@@ -1546,7 +1530,6 @@ export class WorldScreen {
       smooth,
       noSmokeOrJam: this.world.noSmokeOrJam,
       limp: this.world.limpOn,
-      faraday: this.world.faraday,
       heat: this.world.heat,
       structure: this.world.structure,
       xray: this.stressView.xray,
