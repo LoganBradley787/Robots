@@ -41,6 +41,23 @@ describe('the loop and call guard (fast scripts)', () => {
     expect(guardScript('log(new Error().stack)')).toMatch(/stack/);
   });
 
+  it('sends to QuickJS text the engine may read as other code than the guard does', () => {
+    // What each hides sits in what one of the two takes for a comment.
+    expect(guardScript('// \u2028 while (x) {}')).toMatch(/line ends/);
+    expect(guardScript('// \u2029 while (x) {}')).toMatch(/line ends/);
+    expect(guardScript('// \r while (x) {}')).toMatch(/line ends/);
+    expect(guardScript('a <!-- /*\nwhile (x) {}\n// */ b')).toMatch(/HTML comment/);
+    expect(guardScript('\n--> /*\nwhile (x) {}\n// */')).toMatch(/HTML comment/);
+    expect(guardScript('//# sourceMappingURL=x')).toMatch(/source map/);
+    expect(typeof guardScript('// a\r\nwhile (x) {}\r\n')).toBe('object');
+  });
+
+  it('finds a catch or a promise the text check misses', () => {
+    expect(guardScript('if (1) /[/*]/.test(""); try {} catch (e) {} /* */')).toMatch(/catches errors/);
+    expect(guardScript('globalThis.Promise')).toMatch(/promises/);
+    expect(guardScript('Array.fromAsync(a)')).toMatch(/promises/);
+  });
+
   it('lets plain regular expressions run on V8', () => {
     expect(typeof guardScript('const m = id.match(/@(-?\\d+),(-?\\d+)/);')).toBe('object');
     expect(regexRisk('/^pod\\./')).toBeUndefined();

@@ -54,53 +54,70 @@ export const V8_CLEAN = String.raw`(function (w, unsure) {
   var extra = ['Date', 'Intl', 'Atomics', 'FinalizationRegistry', 'WeakRef', 'console', 'SuppressedError', 'DisposableStack', 'AsyncDisposableStack', 'WebAssembly'];
   for (var i = 0; i < extra.length; i++) delete globalThis[extra[i]];
   delete JSON.rawJSON; delete JSON.isRawJSON; delete Error.captureStackTrace;
-  var abs = Math.abs, finite = isFinite, define = Object.defineProperty;
+  var abs = Math.abs, finite = isFinite, define = Object.defineProperty, RE = RangeError;
+  // An error thrown inside a host function (a stack that runs out there, a bug of ours) is an object of the host's own
+  // realm, whose constructor leads to the host's globals. Each call into the host is wrapped, so that a script only
+  // ever meets an error of its own realm (V8_WRAP does the same for scan, send and repair).
+  function mine(e) { var m = e.message; return new RE(typeof m === 'string' ? m : 'the host stopped this call'); }
+  function tell(why) { try { unsure(why); } catch (e) { throw mine(e); } }
   // What QuickJS has and V8 does not, and what the two engines print differently: the run cannot be trusted (it is
   // run again on QuickJS), whatever the script then does with the result or the error.
-  function missing(name) { return function () { unsure(name + ' (QuickJS has it, V8 does not)'); throw new TypeError(name + ' is not a function'); }; }
+  function missing(name) { return function () { tell(name + ' (QuickJS has it, V8 does not)'); throw new TypeError(name + ' is not a function'); }; }
   define(Math, 'sumPrecise', { value: missing('Math.sumPrecise'), writable: true, enumerable: false, configurable: true });
   define(Map.prototype, 'getOrInsert', { value: missing('Map getOrInsert'), writable: true, enumerable: false, configurable: true });
   define(Map.prototype, 'getOrInsertComputed', { value: missing('Map getOrInsertComputed'), writable: true, enumerable: false, configurable: true });
   define(globalThis, 'InternalError', { value: missing('InternalError'), writable: true, enumerable: false, configurable: true });
   var numberToString = Number.prototype.toString;
   define(Number.prototype, 'toString', { value: function toString(radix) {
-    if (radix !== undefined && +radix !== 10) unsure('a number printed in base ' + radix + ' (V8 and QuickJS print some differently)');
+    if (radix !== undefined && +radix !== 10) tell('a number printed in base ' + radix + ' (V8 and QuickJS print some differently)');
     return numberToString.call(this, radix);
   }, writable: true, enumerable: false, configurable: true });
   function put(f) { define(Math, f.name, { value: f, writable: true, enumerable: false, configurable: true }); }
   var sin_ = w.sin, cos_ = w.cos, tan_ = w.tan, asin_ = w.asin, acos_ = w.acos, atan_ = w.atan, exp_ = w.exp, log_ = w.log, sinh_ = w.sinh, cosh_ = w.cosh, tanh_ = w.tanh, asinh_ = w.asinh, acosh_ = w.acosh, atanh_ = w.atanh, expm1_ = w.expm1, log1p_ = w.log1p, log2_ = w.log2, log10_ = w.log10, cbrt_ = w.cbrt, atan2_ = w.atan2, pow_ = w.pow, hypot_ = w.hypot;
-  put(function sin(x) { return sin_(+x); });
-  put(function cos(x) { return cos_(+x); });
-  put(function tan(x) { return tan_(+x); });
-  put(function asin(x) { return asin_(+x); });
-  put(function acos(x) { return acos_(+x); });
-  put(function atan(x) { return atan_(+x); });
-  put(function exp(x) { return exp_(+x); });
-  put(function log(x) { return log_(+x); });
-  put(function sinh(x) { return sinh_(+x); });
-  put(function cosh(x) { return cosh_(+x); });
-  put(function tanh(x) { return tanh_(+x); });
-  put(function asinh(x) { return asinh_(+x); });
-  put(function acosh(x) { return acosh_(+x); });
-  put(function atanh(x) { return atanh_(+x); });
-  put(function expm1(x) { return expm1_(+x); });
-  put(function log1p(x) { return log1p_(+x); });
-  put(function log2(x) { return log2_(+x); });
-  put(function log10(x) { return log10_(+x); });
-  put(function cbrt(x) { return cbrt_(+x); });
-  put(function atan2(y, x) { y = +y; x = +x; return atan2_(y, x); });
-  put(function pow(x, y) { x = +x; y = +y; return !finite(y) && abs(x) === 1 ? NaN : pow_(x, y); });
+  put(function sin(x) { x = +x; try { return sin_(x); } catch (e) { throw mine(e); } });
+  put(function cos(x) { x = +x; try { return cos_(x); } catch (e) { throw mine(e); } });
+  put(function tan(x) { x = +x; try { return tan_(x); } catch (e) { throw mine(e); } });
+  put(function asin(x) { x = +x; try { return asin_(x); } catch (e) { throw mine(e); } });
+  put(function acos(x) { x = +x; try { return acos_(x); } catch (e) { throw mine(e); } });
+  put(function atan(x) { x = +x; try { return atan_(x); } catch (e) { throw mine(e); } });
+  put(function exp(x) { x = +x; try { return exp_(x); } catch (e) { throw mine(e); } });
+  put(function log(x) { x = +x; try { return log_(x); } catch (e) { throw mine(e); } });
+  put(function sinh(x) { x = +x; try { return sinh_(x); } catch (e) { throw mine(e); } });
+  put(function cosh(x) { x = +x; try { return cosh_(x); } catch (e) { throw mine(e); } });
+  put(function tanh(x) { x = +x; try { return tanh_(x); } catch (e) { throw mine(e); } });
+  put(function asinh(x) { x = +x; try { return asinh_(x); } catch (e) { throw mine(e); } });
+  put(function acosh(x) { x = +x; try { return acosh_(x); } catch (e) { throw mine(e); } });
+  put(function atanh(x) { x = +x; try { return atanh_(x); } catch (e) { throw mine(e); } });
+  put(function expm1(x) { x = +x; try { return expm1_(x); } catch (e) { throw mine(e); } });
+  put(function log1p(x) { x = +x; try { return log1p_(x); } catch (e) { throw mine(e); } });
+  put(function log2(x) { x = +x; try { return log2_(x); } catch (e) { throw mine(e); } });
+  put(function log10(x) { x = +x; try { return log10_(x); } catch (e) { throw mine(e); } });
+  put(function cbrt(x) { x = +x; try { return cbrt_(x); } catch (e) { throw mine(e); } });
+  put(function atan2(y, x) { y = +y; x = +x; try { return atan2_(y, x); } catch (e) { throw mine(e); } });
+  put(function pow(x, y) { x = +x; y = +y; if (!finite(y) && abs(x) === 1) return NaN; try { return pow_(x, y); } catch (e) { throw mine(e); } });
+  function hyp(a, b) { try { return hypot_(a, b); } catch (e) { throw mine(e); } }
   put(function hypot(a, b) {
     var n = arguments.length, r = 0;
     // Two arguments (nearly every call): what the loop below does for them, without reading arguments.
-    if (n === 2) return hypot_(+a, +b);
+    if (n === 2) return hyp(+a, +b);
     if (n > 0) {
       r = +arguments[0];
       if (n === 1) r = abs(r);
-      else for (var i = 1; i < n; i++) r = hypot_(r, +arguments[i]);
+      else for (var i = 1; i < n; i++) r = hyp(r, +arguments[i]);
     }
     return r;
   });
+})`;
+
+/**
+ * A host function as the script's realm sees it: a function of the realm, whose errors are the realm's too (see `mine`
+ * in V8_CLEAN). Run before any script of the context.
+ */
+export const V8_WRAP = String.raw`(function (f) {
+  var RE = RangeError;
+  return function (a, b) {
+    try { return f(a, b); } catch (e) { var m = e.message; throw new RE(typeof m === 'string' ? m : 'the host stopped this call'); }
+  };
 })`;
 
 /**
@@ -517,16 +534,17 @@ export function createV8HostWith(env: V8Env): V8Host {
         const AB = g.ArrayBuffer as ArrayBufferConstructor;
         const seed = new Prng(opts.seed >>> 0).state();
         const services: { current?: Services } = {};
-        g.__scan = (id: unknown, optsText: unknown): string => {
+        const wrap = realm.run(V8_WRAP, 'v8-wrap.js', true) as (f: (a: unknown, b: unknown) => string) => unknown;
+        g.__scan = wrap((id, optsText) => {
           const now = services.current;
           if (!now || typeof id !== 'number' || !Number.isInteger(id)) return 'null';
           const text = typeof optsText === 'string' ? optsText : '';
           const o = text === '' ? {} : readScanText(text);
           if (typeof o === 'string') return `!${o}`;
           return now.scanJson ? now.scanJson(id, o) : JSON.stringify(now.scan(id, o) ?? null);
-        };
-        g.__send = (to: unknown, json: unknown): string => (typeof to === 'string' && typeof json === 'string' && (services.current?.send(to, json) ?? false) ? 'true' : 'false');
-        g.__repair = (op: unknown, json: unknown): string => (typeof op === 'string' && typeof json === 'string' ? (services.current?.repair?.(op, json) ?? 'null') : 'null');
+        });
+        g.__send = wrap((to, json) => (typeof to === 'string' && typeof json === 'string' && (services.current?.send(to, json) ?? false) ? 'true' : 'false'));
+        g.__repair = wrap((op, json) => (typeof op === 'string' && typeof json === 'string' ? (services.current?.repair?.(op, json) ?? 'null') : 'null'));
         const params = JSON.stringify(opts.params ?? {});
         const arena = opts.arena ? JSON.stringify({ x: opts.arena.x, y: opts.arena.y }) : 'null';
         const ground = opts.ground ? JSON.stringify({ x: opts.ground.x, y: opts.ground.y }) : 'null';
@@ -562,14 +580,16 @@ function budgetError(doubt: (why: string) => ScriptError): ScriptError {
   return { kind: 'budget', message: 'ran too long for one tick (an endless loop?)' };
 }
 
-/** An error's text without running any of the script's code where it can be helped (a realm's Error is not ours). */
+/** An error's text without running the script's code (a realm's Error is not ours, and a thrown proxy's traps are its own). */
 function errorText(e: unknown): string {
-  if (e !== null && typeof e === 'object') {
+  if (e === null || (typeof e !== 'object' && typeof e !== 'function')) return String(e);
+  try {
     const d = Object.getOwnPropertyDescriptor(e, 'message');
-    const msg = d && 'value' in d && typeof d.value === 'string' ? d.value : '';
-    return msg === '' ? 'an error' : msg;
+    if (d && 'value' in d && typeof d.value === 'string' && d.value !== '') return d.value;
+  } catch {
+    // A proxy that throws.
   }
-  return String(e);
+  return 'an error';
 }
 
 class V8Instance implements ScriptInstance {
