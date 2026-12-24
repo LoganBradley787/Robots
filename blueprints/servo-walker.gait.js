@@ -12,7 +12,7 @@ const step = param('step', 0.32, { min: 0.05, max: 0.6 }); // step length as a s
 const lift = param('lift', 0.12, { min: 0, max: 0.4 }); // how high a foot lifts, as a share of the leg's reach
 const duty = param('duty', 0.62, { min: 0.5, max: 0.9 }); // share of a cycle each foot is on the ground
 const stand = param('stand', 0.86, { min: 0.6, max: 0.98 }); // how far below the hip the foot stands, as a share of reach
-const level = param('level', 1.0, { min: 0, max: 4 }); // how hard it keeps the hull level (m of leg per radian of tilt per m from the middle)
+const level = param('level', 0.5, { min: 0, max: 4 }); // how hard it keeps the hull level (m of leg per radian of tilt per m from the middle)
 
 function setup() {
   state.phase = 0;
