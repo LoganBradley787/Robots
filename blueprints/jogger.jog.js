@@ -7,38 +7,38 @@
 //   3. The gyro takes out what tilt is left.
 // The left knee points left and the right knee points right, so both ways are the same gait and it never turns round.
 
-const top = param('top', 5.59, { min: 1, max: 12, label: 'speed it aims for (m/s)' });
-const accel = param('accel', 4.61, { min: 0.5, max: 10, label: 'speeding up (m/s2)' });
-const brake = param('brake', 3, { min: 0.5, max: 10, label: 'slowing down (m/s2)' });
+const top = param('top', 4.36, { min: 1, max: 12, label: 'speed it aims for (m/s)' });
+const accel = param('accel', 5.61, { min: 0.5, max: 10, label: 'speeding up (m/s2)' });
+const brake = param('brake', 3.64, { min: 0.5, max: 10, label: 'slowing down (m/s2)' });
 
-const push = param('push', 0.151, { min: 0.1, max: 0.6, label: 'time a foot pushes (s)' });
-const air = param('air', 0.158, { min: 0, max: 0.5, label: 'time both feet are up (s)' });
-const height = param('height', 0.955, { min: 0.6, max: 0.98, label: 'hip height (share of the leg)' });
-const lift = param('lift', 0.13, { min: 0, max: 0.5, label: 'how high a foot swings (share of the leg)' });
+const push = param('push', 0.142, { min: 0.1, max: 0.6, label: 'time a foot pushes (s)' });
+const air = param('air', 0.185, { min: 0, max: 0.5, label: 'time both feet are up (s)' });
+const height = param('height', 0.952, { min: 0.6, max: 0.98, label: 'hip height (share of the leg)' });
+const lift = param('lift', 0.142, { min: 0, max: 0.5, label: 'how high a foot swings (share of the leg)' });
 
-const place = param('place', 0.727, { min: 0, max: 1, label: 'foot distance per m/s of wrong speed (s)' });
-const most = param('most', 0.466, { min: 0, max: 5, label: 'most wrong speed it answers (m/s)' });
-const stride = param('stride', 0.938, { min: 0.2, max: 3, label: 'furthest a foot reaches ahead (m)' });
-const apart = param('apart', 0.973, { min: 0, max: 1, label: 'how much each foot stays under its own hip' });
+const place = param('place', 0.676, { min: 0, max: 1, label: 'foot distance per m/s of wrong speed (s)' });
+const most = param('most', 0.443, { min: 0, max: 5, label: 'most wrong speed it answers (m/s)' });
+const stride = param('stride', 0.6, { min: 0.2, max: 3, label: 'furthest a foot reaches ahead (m)' });
+const apart = param('apart', 1, { min: 0, max: 1, label: 'how much each foot stays under its own hip' });
 
-const tiltPush = param('tiltPush', 50.6, { min: 0, max: 100, label: 'legs against tilt' });
-const spinPush = param('spinPush', 2.33, { min: 0, max: 50, label: 'legs against spin' });
-const pushMost = param('pushMost', 6.38, { min: 0, max: 10, label: 'most the legs do about it (m/s2)' });
-const gyroTilt = param('gyroTilt', 16.4, { min: 0, max: 40, label: 'gyro against tilt' });
-const gyroSpin = param('gyroSpin', 3.33, { min: 0, max: 10, label: 'gyro against spin' });
+const tiltPush = param('tiltPush', 50.2, { min: 0, max: 100, label: 'legs against tilt' });
+const spinPush = param('spinPush', 3.17, { min: 0, max: 50, label: 'legs against spin' });
+const pushMost = param('pushMost', 5.31, { min: 0, max: 10, label: 'most the legs do about it (m/s2)' });
+const gyroTilt = param('gyroTilt', 15.7, { min: 0, max: 40, label: 'gyro against tilt' });
+const gyroSpin = param('gyroSpin', 4.65, { min: 0, max: 10, label: 'gyro against spin' });
 const gyro = param('gyro', 1, { min: 0, max: 1, label: 'gyro strength (0 is off)' });
 
-const spring = param('spring', 1.01, { min: 0, max: 2, label: 'take-off speed against what the air time needs' });
-const rise = param('rise', 1.72, { min: 0, max: 5, label: 'extra take-off speed per metre too low' });
-const press = param('press', 0.124, { min: 0, max: 0.6, label: 'how far the leg aims past where it is (m)' });
-const trust = param('trust', 0.162, { min: 0, max: 1, label: 'how fast the pendulum follows the real hull' });
-const match = param('match', 0.288, { min: 0, max: 1.5, label: 'ground speed a landing foot matches' });
-const quick = param('quick', 0.866, { min: 0.4, max: 1.2, label: 'when a foot is ready to land (share of the air time)' });
-const tuck = param('tuck', 0.374, { min: 0, max: 0.5, label: 'share of the swing done by the other landing' });
-const pass = param('pass', 0.707, { min: 0.5, max: 1, label: 'share of the swing done by the other take-off' });
-const clear = param('clear', 0.0643, { min: 0, max: 0.4, label: 'how far a swinging foot keeps off the ground (m)' });
-const ease = param('ease', 2, { min: 0, max: 20, label: 'how much it slows when it pitches forward (per rad past 0.1)' });
-const plant = param('plant', 2, { min: 0.2, max: 4, label: 'slow enough to stop dead on both feet (m/s)' });
+const spring = param('spring', 0.762, { min: 0, max: 2, label: 'take-off speed against what the air time needs' });
+const rise = param('rise', 1.39, { min: 0, max: 5, label: 'extra take-off speed per metre too low' });
+const press = param('press', 0.125, { min: 0, max: 0.6, label: 'how far the leg aims past where it is (m)' });
+const trust = param('trust', 0.244, { min: 0, max: 1, label: 'how fast the pendulum follows the real hull' });
+const match = param('match', 0.537, { min: 0, max: 1.5, label: 'ground speed a landing foot matches' });
+const quick = param('quick', 1.01, { min: 0.4, max: 1.2, label: 'when a foot is ready to land (share of the air time)' });
+const tuck = param('tuck', 0.35, { min: 0, max: 0.5, label: 'share of the swing done by the other landing' });
+const pass = param('pass', 0.675, { min: 0.5, max: 1, label: 'share of the swing done by the other take-off' });
+const clear = param('clear', 0.0038, { min: 0, max: 0.4, label: 'how far a swinging foot keeps off the ground (m)' });
+const ease = param('ease', 0.564, { min: 0, max: 20, label: 'how much it slows when it pitches forward (per rad past 0.1)' });
+const plant = param('plant', 2.26, { min: 0.2, max: 4, label: 'slow enough to stop dead on both feet (m/s)' });
 const near = param('near', 30, { min: 5, max: 500, label: 'hunting: turns back this close to its enemy (m)' });
 const far = param('far', 70, { min: 5, max: 1000, label: 'hunting: comes closer from this far (m)' });
 const hunt = param('hunt', 0, { min: 0, max: 1, label: '1: with no key held it jogs at what its radar sees' });
