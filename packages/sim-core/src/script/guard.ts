@@ -61,10 +61,25 @@ const PROPS: Record<string, string> = {
   toLocaleString: 'it prints by locale (V8 and QuickJS print differently)',
   toLocaleUpperCase: 'it changes case by locale (V8 and QuickJS may differ)',
   toLocaleLowerCase: 'it changes case by locale (V8 and QuickJS may differ)',
+  Promise: NAMES.Promise ?? '',
+  fromAsync: NAMES.Promise ?? '',
 };
+
+/**
+ * Text the parser here and the engine may read as different code: what one takes for a comment, the other runs, so a
+ * loop, a catch or an import could hide from the counter. Lines that end other than in a newline (the parser ends a
+ * `//` comment only there), and the web's old `<!--` and `-->` comments (the parser does not know them). And a source
+ * map's address, which developer tools fetch when they are open.
+ */
+const UNLIKE: readonly [RegExp, string][] = [
+  [/\r(?!\n)|[\u2028\u2029]/, 'it has line ends other than newlines (the guard could misread it)'],
+  [/<!--|-->/, 'it has an HTML comment mark (the guard could misread it)'],
+  [/sourceMappingURL/, 'it names a source map (developer tools would fetch it)'],
+];
 
 /** The script with a counter call at the top of every loop body and function body, or why it cannot have one. */
 export function guardScript(source: string): Guarded {
+  for (const [mark, why] of UNLIKE) if (mark.test(source)) return why;
   const tree = parser.parse(source);
   let name = '__guard';
   for (let i = 0; source.includes(name); i++) name = `__guard${i}`;
@@ -77,6 +92,7 @@ export function guardScript(source: string): Guarded {
     const type = node.type.name;
     if (node.type.isError) why ??= 'the guard could not read it';
     else if (type === 'async' || type === 'await') why ??= 'it uses async functions (they run after the tick on V8)';
+    else if (type === 'CatchClause') why ??= 'it catches errors (V8 words them differently)';
     else if (type === 'DynamicImport' || type === 'ImportMeta') why ??= 'it imports code';
     else if (type === 'VariableName') {
       const n = source.slice(node.from, node.to);
