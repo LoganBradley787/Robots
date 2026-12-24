@@ -58,6 +58,7 @@ function measure() {
   const c = Math.cos(dir);
   const s = Math.sin(dir);
   const f = { count: parts.length, area: 0, s1: 0, s2: 0, t1: 0, tail: 0, held: 0, inertia: 0, lift: 5, push: 0, pushArm: 0, shell: 300 };
+  const cells = [];
   for (const p of parts) {
     const ax = (p.mid.x - x) * c + (p.mid.y - y) * s; // ahead of the balance point
     const ay = (p.mid.y - y) * c - (p.mid.x - x) * s; // to the left of it
@@ -68,10 +69,7 @@ function measure() {
       f.area += conf.area;
       f.s1 += conf.area * ax;
       f.s2 += conf.area * ax * ax;
-      if (p.tags.includes('tail')) {
-        f.tail += conf.area;
-        f.t1 += conf.area * ax * conf.deflect * DEG;
-      }
+      cells.push({ id: p.id, ax, tail: p.tags.includes('tail'), area: conf.area, turn: conf.deflect * DEG });
     }
     if (p.tags.includes('engine')) {
       f.push += conf.maxForce;
@@ -79,6 +77,14 @@ function measure() {
     }
     if (p.spec.gun) f.shell = p.spec.gun.speed;
   }
+  // The cells it steers with: the tail, or with the tail shot off the back of the wing.
+  let steer = cells.filter((w) => w.tail);
+  if (steer.length === 0) steer = cells.filter((w) => w.ax < -1).sort((a, b) => a.ax - b.ax).slice(0, 4);
+  for (const w of steer) {
+    f.tail += w.area;
+    f.t1 += w.area * w.ax * w.turn;
+  }
+  f.steer = steer.map((w) => w.id);
   // The tail pushes the other way from the wing to hold an angle: the wing area that costs.
   f.held = f.t1 !== 0 ? Math.abs((f.s1 / f.t1) * f.tail * 20 * DEG) : 0;
   state.nose = nose || 0;
@@ -117,9 +123,8 @@ function release(path) {
   if (!grip) return;
   const out = grip.angle + (grip.rot + grip.spec.acts) * DEG;
   if (Math.sin(out) > -0.7 || !(state.pull > 0.7 * G)) return;
-  let bomb;
-  for (const p of parts) if (p.tags.includes('bomb') && Math.hypot(p.pos.x - grip.pos.x, p.pos.y - grip.pos.y) < 1.2) bomb = p;
-  if (bomb) set(bomb.id, 'arm', 1);
+  // A bomb is a row of three warheads under its grip.
+  for (const p of parts) if (p.tags.includes('bomb') && Math.hypot(p.pos.x - grip.pos.x, p.pos.y - grip.pos.y) < 1.6) set(p.id, 'arm', 1);
   set(grip.id, 'fire', 1);
   state.next = time + 0.1;
   state.clear = time + 0.7;
@@ -151,7 +156,7 @@ function tick() {
   const radius = (v * v) / Math.max(1, grip);
   // How high a half loop goes from here: its circle, or less if it runs out of speed on the way (it then falls over).
   const tall = Math.min(1.8 * radius, (v * v) / (2 * G));
-  const top = arena ? Math.min(roof, arena.y - 8) : roof;
+  const top = arena ? Math.min(roof, arena.y - 15) : roof;
   const side = arena ? arena.x : 1e9;
 
   const target = enemy();
@@ -201,7 +206,11 @@ function tick() {
     want = Math.atan2(clamp(cruise - low, -40, 40), right ? 80 : -80);
   }
   // Never out of the arena: turn back while the turn still fits.
-  if (Math.abs(self.pos.x) > side - 60 - 1.3 * radius && self.pos.x * vx > 0) over = true;
+  if (Math.abs(self.pos.x) > side - 80 - 1.6 * radius && self.pos.x * vx > 0) {
+    over = true;
+    state.phase = 'attack';
+    want = right ? Math.PI : 0;
+  }
   let delta = wrap(want - path);
   // A turn right round is a half loop: over the top, or under when there is no room above and there is below. The way
   // is kept until it is nearly round, or the nose would hunt at the top.
@@ -270,7 +279,8 @@ function tick() {
   const acc = quick * quick * (aoa - now) + 1.6 * quick * (spin - self.angVel);
   const torque = f.inertia * acc - f.pushArm * throttle;
   const bent = clamp(now, -14 * DEG, 14 * DEG);
-  if (f.t1 !== 0) set('tail', 'deflect', clamp((torque / q - bent * f.s1 + (self.angVel / v) * f.s2) / f.t1, -1, 1));
+  const plate = f.t1 !== 0 ? clamp((torque / q - bent * f.s1 + (self.angVel / v) * f.s2) / f.t1, -1, 1) : 0;
+  for (const id of f.steer) set(id, 'deflect', plate);
   set('engine', 'throttle', throttle);
   set('guns', 'fire', fire ? 1 : 0);
 }
