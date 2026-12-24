@@ -228,6 +228,11 @@ function tick() {
     state.from = right;
     state.tight = state.loop * (right ? 1 : -1) > 0 && self.pos.y + 2.15 * radius > top;
   }
+  // Out of speed before it got over the top: give it up, and come round again from a dive.
+  if (state.loop !== undefined && right === state.from && v < 0.8 * slowest) {
+    state.loop = undefined;
+    delta = wrap((right ? -20 * DEG : Math.PI + 20 * DEG) - path);
+  }
   if (state.loop !== undefined) {
     if (right !== state.from && Math.abs(delta) < 50 * DEG) state.loop = undefined;
     else delta = state.loop * Math.max(60 * DEG, Math.abs(delta));
@@ -261,8 +266,8 @@ function tick() {
 
   let throttle = state.loop !== undefined || vy > 5 || v < 75 ? 1 : 0.85;
   if (slow) throttle = 0.1;
-  // A loop with no room for it (a wing shot up turns wider): engines off on the way up, so it falls over sooner.
-  if (state.loop !== undefined && state.tight && vy > 0) throttle = 0.2;
+  // A loop with no room for it (a wing shot up turns wider): engines low on the way up, so it bends over lower.
+  if (state.loop !== undefined && state.tight && vy > 0) throttle = 0.35;
   const hand = (keys.down('a') ? 1 : 0) - (keys.down('d') ? 1 : 0);
   if (hand !== 0 || keys.down('f') || keys.down('s')) state.hand = time;
   if (state.hand !== undefined && time - state.hand < 1) {

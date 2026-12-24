@@ -3,16 +3,16 @@
   "name": "warplane",
   "kind": "piece",
   "grid": [
-    "t  t  t  t  .  .  .  .  .  .  .  .  .  .  .  .  .",
-    ".  F  F  .  .  .  .  .  .  .  .  .  .  .  .  .  .",
-    "J> F  F  F  .  .  .  .  .  .  F  O  C  A  .  .  .",
-    "J> F  F  F  F  F  F  F  F  F  F  F  F  F  A  M> .",
-    "J> F  S  B  F  F  F  F  F  F  F  F  F  F  F  F  M>",
-    ".  J> F  F  A  F  F  F  F  F  F  F  F  F  A  M> .",
-    ".  .  .  .  .  w  w  w  w  w  w  w  w  w  w  .  .",
-    ".  .  .  .  .  g  .  .  F  .  .  g  .  .  F  .  .",
-    ".  .  .  .  x  x  x  .  F  .  x  x  x  .  F  .  .",
-    ".  .  .  .  .  .  .  .  W  .  .  .  .  .  W  .  ."
+    "t  t  t  t  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .",
+    ".  F  F  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .  .",
+    ".  J> F  F  .  .  .  .  .  .  .  F  O  C  A  .  .  .  .",
+    ".  J> F  F  F  F  F  F  F  F  F  F  F  F  F  A  M> .  .",
+    "J> F  S  B  F  F  F  F  F  F  F  F  F  F  F  F  F  F  M>",
+    ".  .  J> F  F  A  F  F  F  F  F  F  F  F  F  A  M> .  .",
+    ".  .  .  .  .  .  w  w  w  w  w  w  w  w  w  w  .  .  .",
+    ".  .  .  .  .  .  g  .  .  F  .  .  g  .  .  F  .  .  .",
+    ".  .  .  .  .  x  x  x  .  F  .  x  x  x  .  F  .  .  .",
+    ".  .  .  .  .  .  .  .  .  W  .  .  .  .  .  W  .  .  ."
   ],
   "legend": {
     "t": { "part": "fin", "rot": 90, "tags": ["tail"], "auto": false },
