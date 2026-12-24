@@ -9,13 +9,12 @@
     ". . h . h . .",
     ". . F . F . .",
     ". . k . k . .",
-    ". . F . F . .",
     ". . F . F . ."
   ],
   "legend": {
     "Y": { "part": "heavygyro", "tags": ["gyro"], "auto": false },
     "h": { "part": "heavyrotator", "rot": 180, "tags": ["legs", "hip"], "auto": false },
-    "k": { "part": "rotator", "rot": 180, "tags": ["legs", "knee"], "auto": false }
+    "k": { "part": "heavyrotator", "rot": 180, "tags": ["legs", "knee"], "auto": false }
   },
   "scripts": [{ "id": "jog", "source": { "file": "jogger.jog.js" } }]
 }
