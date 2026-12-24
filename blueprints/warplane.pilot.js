@@ -8,8 +8,8 @@
 // - Bombs go one after another when the next would land on a target on the ground, and only while the belly faces down
 //   (upside down they would fall on the plane): on every other run.
 // Keys take over while held: A turns it left around (counterclockwise), D the other way, F fires, B lets a bomb go, S idles the engines.
-const floor = param('floor', 14, { min: 5, max: 200 }); // m: the lowest it dives to
-const outAt = param('outAt', 30, { min: 15, max: 200 }); // m: the height it flies out at after a run
+const floor = param('floor', 20, { min: 5, max: 200 }); // m: the lowest it dives to (its core: the wheels hang 8 m under it)
+const outAt = param('outAt', 36, { min: 15, max: 200 }); // m: the height it flies in and out at, between dives
 const cruise = param('cruise', 70, { min: 20, max: 400 }); // m: the height it flies at with nothing seen
 const maxG = param('maxG', 6.5, { min: 1, max: 12 }); // the hardest pull it asks for, in g
 const maxAoa = param('maxAoa', 12.5, { min: 2, max: 14 }); // degrees off the path, kept under the stall (14)
@@ -17,6 +17,7 @@ const turn = param('turn', 2.2, { min: 0.2, max: 5 }); // 1/s: how hard it turns
 const standoff = param('standoff', 380, { min: 50, max: 1000 }); // m: how far out it turns back for the next run
 const steep = param('steep', 42, { min: 5, max: 80 }); // degrees: the steepest dive
 const reach = param('reach', 210, { min: 30, max: 300 }); // m: how far off it opens fire
+const roof = param('roof', 240, { min: 60, max: 5000 }); // m: it keeps its loops under this (and under the top of the arena)
 const quick = param('quick', 6, { min: 1, max: 20 }); // 1/s: how fast the tail brings the nose round
 
 const drag = param('drag', 0.0017, { min: 0, max: 0.05 }); // 1/m: the air's drag on a bomb (0.0025 a cell over its mass)
@@ -56,7 +57,7 @@ function measure() {
   const dir = self.angle + (nose || 0);
   const c = Math.cos(dir);
   const s = Math.sin(dir);
-  const f = { count: parts.length, area: 0, s1: 0, s2: 0, t1: 0, tail: 0, inertia: 0, lift: 5, push: 0, pushArm: 0, shell: 300 };
+  const f = { count: parts.length, area: 0, s1: 0, s2: 0, t1: 0, tail: 0, held: 0, inertia: 0, lift: 5, push: 0, pushArm: 0, shell: 300 };
   for (const p of parts) {
     const ax = (p.mid.x - x) * c + (p.mid.y - y) * s; // ahead of the balance point
     const ay = (p.mid.y - y) * c - (p.mid.x - x) * s; // to the left of it
@@ -78,6 +79,8 @@ function measure() {
     }
     if (p.spec.gun) f.shell = p.spec.gun.speed;
   }
+  // The tail pushes the other way from the wing to hold an angle: the wing area that costs.
+  f.held = f.t1 !== 0 ? Math.abs((f.s1 / f.t1) * f.tail * 20 * DEG) : 0;
   state.nose = nose || 0;
   state.f = f;
 }
@@ -90,8 +93,10 @@ function enemy() {
 
 // Whether a bomb let go now comes down on the target: its fall stepped forward, with the air's drag on it.
 function lands(target) {
-  let x = self.pos.x;
-  let y = self.pos.y - 4;
+  const bomb = parts.find((p) => p.tags.includes('bomb'));
+  if (!bomb) return false;
+  let x = bomb.pos.x;
+  let y = bomb.pos.y;
   let vx = self.vel.x;
   let vy = self.vel.y;
   let t = 0;
@@ -103,7 +108,7 @@ function lands(target) {
     y += vy * 0.05;
     t += 0.05;
   }
-  return t > 0.4 && Math.abs(x - target.pos.x - target.vel.x * t) < 3.5;
+  return t > 0.4 && t < 2.2 && Math.abs(x - target.pos.x - target.vel.x * t) < 6;
 }
 
 // Lets one bomb go, if the plane is pulling away from the side they hang on.
@@ -111,11 +116,13 @@ function release(path) {
   const grip = parts.find((p) => p.type === 'decoupler' && p.tags.includes('grip') && p.out.armed > 0.5);
   if (!grip) return;
   const out = grip.angle + (grip.rot + grip.spec.acts) * DEG;
-  if (Math.sin(out) > -0.7) return;
+  if (Math.sin(out) > -0.7 || !(state.pull > 0.7 * G)) return;
   let bomb;
   for (const p of parts) if (p.tags.includes('bomb') && Math.hypot(p.pos.x - grip.pos.x, p.pos.y - grip.pos.y) < 1.2) bomb = p;
   if (bomb) set(bomb.id, 'arm', 1);
   set(grip.id, 'fire', 1);
+  state.next = time + 0.1;
+  state.clear = time + 0.7;
 }
 
 function tick() {
@@ -139,14 +146,19 @@ function tick() {
   }
   const path = v > 4 ? Math.atan2(vy, vx) : nose;
   const right = Math.cos(path) >= 0;
-  const radius = (v * v) / (0.8 * maxG * G);
-  const top = arena ? arena.y : 1e9;
+  // The hardest it can really turn at this speed (its wing at the angle it allows itself), and the circle that makes.
+  const grip = Math.min(maxG * G, (k * v * v * Math.max(0.1, f.area - f.held) * maxAoa * DEG) / self.mass);
+  const radius = (v * v) / Math.max(1, grip);
+  // How high a half loop goes from here: its circle, or less if it runs out of speed on the way (it then falls over).
+  const tall = Math.min(1.8 * radius, (v * v) / (2 * G));
+  const top = arena ? Math.min(roof, arena.y - 8) : roof;
   const side = arena ? arena.x : 1e9;
 
   const target = enemy();
   let want;
   let fire = false;
   let over = false;
+  let slow = false;
   if (target) {
     const dx = target.pos.x - self.pos.x;
     const dy = target.pos.y - self.pos.y;
@@ -160,6 +172,8 @@ function tick() {
       // The guns point along the nose, which sits its angle of attack off the path: bring the nose on, not the path.
       want = d < 1.4 * reach ? aim - wrap(nose - path) : aim;
       if (ahead && Math.sin(want) < -Math.sin(steep * DEG)) want = right ? -steep * DEG : Math.PI + steep * DEG;
+      // A target on the ground is flown up to level, then dived on: skimming in low leaves no room to miss it.
+      if (ahead && target.pos.y - (self.pos.y - low) < 15 && low < outAt + 15 && Math.sin(aim) > -Math.sin(11 * DEG)) want = Math.atan2(outAt - low, right ? 120 : -120);
       if (Math.abs(wrap(aim - nose)) < 1.2 * DEG + Math.atan(2.5 / d) && d < reach) fire = true;
       if (Math.abs(wrap(aim - path)) > 95 * DEG) over = true;
       // Close enough that it has to turn now to miss it, or past it: away.
@@ -174,9 +188,13 @@ function tick() {
       const level = state.under ? Math.max(floor + 8, target.pos.y - 25 - (self.pos.y - low)) : Math.max(outAt, floor + 8);
       const climb = clamp((ahead ? Math.max(level, target.pos.y + 25) : outAt) - low, -30, 45);
       want = Math.atan2(state.under && ahead ? level - low : climb, right ? 80 : -80);
-      if (!ahead && Math.abs(dx) > standoff && Math.abs(low - outAt) < 40) {
-        state.phase = 'attack';
-        over = true;
+      if (!ahead && Math.abs(dx) > standoff) {
+        // No room over it for the loop: slow down first, a slower loop is a lower one.
+        if (self.pos.y + tall > top && v > 1.25 * slowest) slow = true;
+        else {
+          state.phase = 'attack';
+          over = true;
+        }
       }
     }
   } else {
@@ -187,8 +205,8 @@ function tick() {
   let delta = wrap(want - path);
   // A turn right round is a half loop: over the top, or under when there is no room above and there is below. The way
   // is kept until it is nearly round, or the nose would hunt at the top.
-  if (state.loop === undefined && (over || Math.abs(delta) > 110 * DEG)) {
-    const above = top - self.pos.y - 2 * radius - 15;
+  if (state.loop === undefined && state.takeoff !== true && (over || Math.abs(delta) > 110 * DEG)) {
+    const above = top - self.pos.y - tall;
     const under = low - 2.2 * radius - floor;
     state.loop = (right ? 1 : -1) * (above < 0 && under > above ? -1 : 1);
     state.from = right;
@@ -196,6 +214,11 @@ function tick() {
   if (state.loop !== undefined) {
     if (right !== state.from && Math.abs(delta) < 50 * DEG) state.loop = undefined;
     else delta = state.loop * Math.max(60 * DEG, Math.abs(delta));
+  }
+  // Under the roof of the arena: a climb it can no longer bend over in time is pushed level.
+  if (vy > 0 && self.pos.y + radius * (1 - Math.abs(Math.cos(path))) > top && (state.loop === undefined || right === state.from)) {
+    delta = wrap((right ? -5 * DEG : Math.PI + 5 * DEG) - path);
+    state.loop = undefined;
   }
   // Pull out over the floor: a dive bent up at its hardest pull costs radius * (1 - cos(dive)) of height.
   const sink = Math.max(0, -Math.sin(path));
@@ -207,13 +230,22 @@ function tick() {
   }
 
   // Too slow to hold its nose up: let it fall until it flies again.
-  if (!state.takeoff && v < 1.15 * slowest && Math.sin(path) > -0.2 && low > floor + 20) delta = wrap((right ? -20 * DEG : Math.PI + 20 * DEG) - path);
+  if (!state.takeoff && state.loop === undefined && v < 1.15 * slowest && Math.sin(path) > -0.2 && low > floor + 20) delta = wrap((right ? -20 * DEG : Math.PI + 20 * DEG) - path);
 
   // Bombs: a grip opens on the tick the bomb under it is armed.
   const drop = target && !state.takeoff && target.pos.y - self.pos.y < -8 && Math.abs(target.vel.y) < 5 && lands(target);
-  if (drop || keys.pressed('b')) release(path);
+  if ((drop && time > (state.next || 0)) || keys.pressed('b')) release(path);
+
+  // Just let a bomb go: pull off it, never down onto it.
+  if (state.clear > time) {
+    const off = wrap((right ? 12 * DEG : Math.PI - 12 * DEG) - path);
+    if (right ? off > delta : off < delta) delta = off;
+  }
 
   let throttle = state.loop !== undefined || vy > 5 || v < 75 ? 1 : 0.85;
+  if (slow) throttle = 0.1;
+  // A loop that would go through the roof (a wing shot up turns wider): engines off on the way up, so it falls over.
+  if (state.loop !== undefined && vy > 0 && self.pos.y + 0.9 * radius * (right === state.from ? 1 + Math.abs(Math.cos(path)) : 1 - Math.abs(Math.cos(path))) > top + 15) throttle = 0.2;
   const hand = (keys.down('a') ? 1 : 0) - (keys.down('d') ? 1 : 0);
   if (hand !== 0 || keys.down('f') || keys.down('s')) state.hand = time;
   if (state.hand !== undefined && time - state.hand < 1) {
@@ -227,11 +259,11 @@ function tick() {
   const bend = clamp(turn * delta * v, -maxG * G, maxG * G);
   const pull = bend + G * Math.cos(path);
   const q = k * v * v;
-  // The tail pushes the other way from the wing: what it takes away is added back.
-  const held = f.tail > 0 ? Math.abs(f.s1 / Math.max(0.01, Math.abs(f.t1)) / 1) * (f.tail * 20 * DEG) : 0;
-  let aoa = clamp((pull * self.mass) / (q * Math.max(0.1, f.area - held)), -maxAoa * DEG, maxAoa * DEG);
+  let aoa = clamp((pull * self.mass) / (q * Math.max(0.1, f.area - f.held)), -maxAoa * DEG, maxAoa * DEG);
   if (state.takeoff) aoa = v > 0.95 * slowest ? (Math.cos(nose) >= 0 ? 1 : -1) * 10 * DEG : 0;
 
+  // Away from the ground side, for the bombs: how hard it is pulling up right now.
+  state.pull = Math.cos(path) * (q * wrap(nose - path) * f.area) / self.mass;
   // The spin that brings the nose there, and the tail plates that give it: the sum over the cells of lift times arm.
   const now = wrap(nose - path);
   const spin = state.takeoff && low < 5 ? 0 : (pull - G * Math.cos(path)) / v;
