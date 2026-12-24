@@ -43,13 +43,12 @@ export const LOAD_SMOOTH = 0.25;
 /** Seconds a robot's seams settle after it appears (deployed, built, or broken off): solved and shown, nothing tires or snaps. */
 export const SETTLE = 1;
 /**
- * What a face holds, N, per point of a part's full health, when its def has no `bond`. A frame (60) holds 90 kN, an
- * armor plate (250) 375 kN, a booster (25) 37.5 kN, a propeller (15) 22.5 kN. A single face resists bending of a sixth
- * of that, N m (a frame: 15 kN m, 37 boosters' push a meter out). At 500 most titans shed parts in their first ram
- * (Anvil kept half its parts in 30 s); at 1500 Anvil fights as it does without the rule, and only thin parts far
- * out under big engines go (`notes/NEXT-stress.md`).
+ * What a face holds, N, per point of a part's full health, when its def has no `bond`. A frame (60) holds 120 kN, an
+ * armor plate (250) 500 kN, a booster (25) 50 kN, a propeller (15) 30 kN. A single face resists bending of a sixth of
+ * that, N m (a frame: 20 kN m). At 2000 Anvil and Woodpecker hold at full throttle on the bench (86% and 79%) and a
+ * thin wing under big engines still snaps; 2500 gained Anvil nothing in a fight (`notes/NEXT-stress.md`).
  */
-export const STRENGTH_PER_HEALTH = 1500;
+export const STRENGTH_PER_HEALTH = 2000;
 /**
  * Seconds a contact's push is spread over before it loads seams. The physics meets bodies as perfectly rigid, so a ram
  * or a landing is all delivered in one tick (a ram between titans read 250 kN on one armor seam); real hulls give and

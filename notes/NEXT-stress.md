@@ -2,11 +2,31 @@
 
 Branch `next/stress`, from main 88405283. Started from the `build/stress` prototype (squashed in as the first commit) and reworked: new solver, new strength rule, rams counted, four prototype parts dropped. Off by default, as before.
 
+## Retune, 2026-12-23 (read this first)
+
+Everything below this section with a number in it was measured with a solver bug (a part's own cells counted as loose pieces; see `NEXT-all.md`) and at 1500 N per point of health. With the bug fixed I measured again at 1500, 2000 and 2500 and picked **2000**.
+
+| Titan (30 s, rw vs r, seed 1) | Bench, full throttle, 1500 / 2000 | Snaps at 2000 | Parts left, rule on | Rule off | What breaks |
+| --- | --- | --- | --- | --- | --- |
+| Anvil | 115% / 86% | 45 and 5, first at 14.3 s | 86% and 88% | 95% and 92% | Outer booster rows in the first ram |
+| Juggernaut | 32% / 24% | 69 and 220, first at 22.3 s | 88% and 89% | 100% and 100% | Front armor column in the ram |
+| Mirage | 154% / 116% | 25 and 25, first at 3.9 s | 100% and 100% | 100% and 100% | Propeller to propeller seams at the wing tips |
+| Palisade | 426% / 320% | 9 and 5, first at 22.7 s | 13% and 13% | 13% and 13% | A few propellers late (it has mostly come apart by then, rule or not). Its spine is over 100% only on the bench |
+| Woodpecker | 106% / 79% | none | 73% and 73% | 73% and 73% | Nothing |
+| Hive | 47% / 35% | none | 108% and 105% | 108% and 105% | Nothing |
+| Shatter | 32% / 24% | none | 14% and 16% | 14% and 16% | Nothing |
+| Bastion | 0% | none | 100% and 100% | 100% and 100% | Nothing |
+
+- Why 2000: at full throttle no titan but Mirage and Palisade has a seam over 100%, and the thin demo wing still snaps (5.9 s, was 3.6 s) while the braced one holds (53%).
+- Why not 2500: Anvil kept the same parts in the fight (86% and 88%), and the thin wing took 10.5 s to go.
+- What is left is rams: Anvil's and Juggernaut's fronts tear when they hit. That is `CONTACT_SPREAD`, not strength.
+- One seed and 30 s each: enough to pick a scale, not a verdict on who wins.
+
 ## How it works (plain words)
 
 - Turn on the world rule `structure`. Every seam between two parts now carries a load: thrust, weight, recoil, hits, landings, and rams by other robots.
 - How the load is worked out, in one picture: cut the robot along any straight grid line. Whatever is on one side of the cut hangs on the faces in that cut, so those faces carry everything on that side: its push and its twist. That part is exact (plain statics). How the faces in one cut share the twist is the one guess, and it is the beam one: like a plank, the far edges pull hardest, so a cut twice as wide holds about four times the bending.
-- What a seam holds comes from its two parts, never from the robot: each face holds what the weaker of its two parts holds, which is that part's health times 1500 N (a frame 90 kN, an armor plate 375 kN, a booster 37.5 kN, a propeller 22.5 kN). A damaged part holds less, in proportion (a frame at half health holds 45 kN). A part def can set its own `bond` (N per face) to override; none does.
+- What a seam holds comes from its two parts, never from the robot: each face holds what the weaker of its two parts holds, which is that part's health times 2000 N (a frame 120 kN, an armor plate 500 kN, a booster 50 kN, a propeller 30 kN). A damaged part holds less, in proportion (a frame at half health holds 60 kN). A part def can set its own `bond` (N per face) to override; none does.
 - Under what it holds: nothing happens, ever (no hidden clock in 30 minute duels). Over it: the seam tires as (load ratio)^4 and cracks show (150%: snaps in about 4 s, 200%: about 1.3 s). Past 250%: it snaps at once. A snap cuts that seam and the robot splits there, like a decoupler, and the piece flies off still burning. Parts lose no health from stress.
 - What you see: the X-ray (`/`) dims the robots and colors each seam by load (blue, yellow at 65%, white-hot at 100%, red past 150%); cracks show on the hull with the X-ray off; a snap flashes, sparks, shakes and cracks (sound). The builder has the same X-ray (`/` in the builder) on a bench solve at full throttle, and `pnpm sim show <bp> --stress` prints the same thing as a digit grid with warnings.
 - What it means for building: put engines near the mass they push, keep long arms short or make them wider, do not hang big engines off thin necks, and do not put fragile parts (sensors, propellers, energy cells) in the middle of a load path.
@@ -141,7 +161,7 @@ Headless:
 
 ## Next steps
 
-- Decide the two knobs with Logan: strength (1500 N per health point) and how soft rams are (`CONTACT_SPREAD` 0.5 s). Both are single constants in `structure/structure.ts`.
+- Decide with Logan (strength is retuned, see the top): how soft rams are (`CONTACT_SPREAD` 0.5 s). Both are single constants in `structure/structure.ts`.
 - Watch it in a real browser (the X-ray and snap effects on the new solver, and the stress-wing timing).
 - Joint loads: put each joint's force on its mount cell (from the joint's anchor and the child group's acceleration), so turrets, legs and hanging arms load the body.
 - A generic `stress` output on every part (its worst seam's load ratio) in place of the dropped strain gauge, so a pilot script can throttle by it with no extra part.

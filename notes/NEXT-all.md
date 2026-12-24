@@ -114,8 +114,8 @@ Shared laptop (i5-1240P: 4 fast cores, 8 slow ones). Unpinned runs land on eithe
 
 - **Stress solver bug fixed.** A part's own cells were joined only through the faces its def offers to other parts, so a fab bay, cannon, reactor, laser, lance or drill counted as loose cells, and their weight bent the rest of the robot. `buildGroup` now always joins a part's own cells.
 - **The ground carries what is above it** (`shareGround`, `World.groundLoads`). The engine pushes evenly along a flat hull whatever its weight does, which bends a 180 m hull on its own. Total push and balance point are the engine's.
-- Woodpecker on the ground: worst seam 5% (was over 200%), no snaps in 20 s, 73% of parts left with the rule on or off. Either fix alone still snaps it. The thin wing demo still snaps at 3.6 s.
-- The titan table and the 1500 N per health scale in `NEXT-stress.md` were measured with the bug, so they need measuring again.
+- Woodpecker on the ground: worst seam 5% (was over 200%), no snaps in 20 s, 73% of parts left with the rule on or off. Either fix alone still snaps it. The thin wing demo still snapped at 3.6 s (5.9 s after the retune).
+- The titan table and the seam strength in `NEXT-stress.md` were measured with the bug. Measured again after the fix: strength is now 2000 N per point of health, new table there.
 - **X-ray:** one sprite a seam, recolored only when the sim solves (10 a second), in place of strokes drawn anew every frame.
 - **Ropes** were drawn twice a frame (a merge slip), the second time without smoothing.
 - **Faraday rule removed** (Logan: the regular ion cannon is plenty).

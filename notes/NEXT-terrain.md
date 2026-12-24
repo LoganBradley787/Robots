@@ -1,5 +1,15 @@
 # Next build: terrain (flat dirt you dig, drills worth using)
 
+## Changed 2026-12-23, after Logan played it (read this first)
+
+Anything below about a 4 m wide bore, a 2 m reach, or the mole and leech timings is the older drill.
+
+- **The bite matches the part.** A drill cuts 2 m wide and 1 m deep: what its tip touches (it was 4 wide, 2 deep). `terrainDps` doubled to 480 so tunnelling is not hopeless. A robot part still takes 0.25 s.
+- **You see what is being ground** (`DrillsView.ts`): the bit turns, the dirt cells under it darken and throw grit, and the part being ground heats, cracks and shakes.
+- **Hard landings dent dirt** (`Terrain.dent`): only above 8 m/s into the ground, 4000 J a cell, at most 5 deep. A 12 kg car only cracks it; Bastion dropped from 25 m digs 401 cells and loses no parts.
+- **Leech and mole carry two drills** (side by side, stacked) so they fit in their own holes.
+- **The mole is weaker.** Against the burrow it wins at x 100 (89 s) and draws at x 60 and x 200; the old one won at all 13 distances. The leech still wins at x 10, 40, 60 and 100 against the armored car, and draws at x 20.
+
 Branch `next/terrain`, from `main` at 88405283. Started from `build/terrain` and cut it down to what Logan kept.
 
 ## How it works

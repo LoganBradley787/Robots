@@ -123,7 +123,7 @@ describe('structure (stress)', () => {
 
   it('the bench solve (builder X-ray, show --stress) puts the thin wing root past what it holds and the braced one under', () => {
     const worst = (name: string): number => Math.max(...staticStress(expandBlueprint(bp(name)).blueprint!, defaultRegistry())!.map((s) => s.ratio));
-    expect(worst('stress-wing')).toBeGreaterThan(1.2);
+    expect(worst('stress-wing')).toBeGreaterThan(1);
     expect(worst('stress-wing-braced')).toBeLessThan(1);
   });
 
