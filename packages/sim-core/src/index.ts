@@ -29,7 +29,7 @@ export { MATCH_ARENA, inArena } from './world/arena';
 export type { Arena } from './world/arena';
 export { groundOf } from './world/ground';
 export type { Ground } from './world/ground';
-export type { WorldOptions, SpawnOptions, SpawnRecord, WorldEvent, ScriptLog, ScriptWatch } from './world/World';
+export type { WorldOptions, DrillView, SpawnOptions, SpawnRecord, WorldEvent, ScriptLog, ScriptWatch } from './world/World';
 export type { RopeView } from './world/grapple';
 export { CRASH_REACH, CRASH_SAFE } from './world/crash';
 export { HEAT_KNEE, heatScale, heatLists } from './world/heat';

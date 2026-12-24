@@ -6,6 +6,7 @@ import { World, activeControls, keysScriptsRead, orientRaw, partWorldPose, rotat
 import type { Renderer } from '../render/Renderer';
 import { drawDebug } from '../render/DebugDraw';
 import { drawSensors, type SensorOverlay } from '../render/SensorDraw';
+import { DrillsView } from '../render/DrillsView';
 import { StressView, seamText, xrayLegend } from '../render/StressView';
 import { Text } from 'pixi.js';
 import { interpolateState } from '../render/interpolate';
@@ -174,6 +175,7 @@ export class WorldScreen {
   private readonly gridTerrain = new GridTerrainView();
   /** Stress (prototype): seams, cracks and the X-ray. */
   private readonly stressView = new StressView();
+  private readonly drills = new DrillsView();
   /** The X-ray's color key, on the screen (not the world), bottom left. */
   private readonly xrayKey = xrayLegend();
   private readonly seamLabel = new Text({ text: '', style: { fontFamily: 'monospace', fontSize: 12, fill: 0xffffff, stroke: { color: 0x000000, width: 3 } } });
@@ -304,6 +306,7 @@ export class WorldScreen {
     this.lastHash = world.hash();
     this.grid = buildGridView({ minX: -60, maxX: 60, minY: -2, maxY: 30 });
     renderer.world.addChildAt(this.effects.root, renderer.world.getChildIndex(renderer.bodies) + 1);
+    renderer.world.addChildAt(this.drills.root, renderer.world.getChildIndex(renderer.bodies) + 1);
     renderer.world.addChildAt(this.stressView.root, renderer.world.getChildIndex(renderer.bodies) + 1);
     this.stressView.root.addChild(this.seamLabel);
     this.xrayKey.visible = false;
@@ -1447,8 +1450,10 @@ export class WorldScreen {
     this.effects.update(simDt);
     this.shells.draw([...this.world.liveShells(), ...this.world.spentShells()], alpha);
     this.beams.draw(this.world, alpha, simDt, this.cam.zoom);
-    // Terrain: chips fly where a drill grinds a part, a few a frame while the sim runs.
-    if (simDt > 0) for (const [k, g] of this.world.liveGrinds().entries()) this.effects.grind(g.x, g.y, this.world.tick + k * 5);
+    // Drills: the turning bit and what it cuts; hot chips fly off a part, a few a frame while the sim runs.
+    const drills = this.world.liveDrills();
+    this.drills.draw(drills, simDt);
+    if (simDt > 0) for (const [k, d] of drills.entries()) if (d.part) this.effects.grind(d.part.hitX, d.part.hitY, this.world.tick + k * 5);
     this.bolts.draw(this.world, alpha, simDt, this.cam.zoom);
     this.repairs.draw(this.world, alpha, simDt);
     this.trails.draw(this.world, alpha, simDt);

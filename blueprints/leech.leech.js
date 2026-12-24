@@ -42,7 +42,7 @@ function fly(h, vx) {
 
 function tick() {
   const enemy = contacts.find((c) => c.side === 'enemy' && c.core);
-  const biting = get('drill', 'biting') > 0;
+  const biting = parts.some((p) => p.type === 'drill' && p.out.biting > 0);
   if (!enemy) {
     set('drill', 'on', 0);
     fly(height(state.home.y), clamp(0.4 * (state.home.x - self.pos.x), -speed, speed));

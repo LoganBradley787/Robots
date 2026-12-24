@@ -213,4 +213,36 @@ describe('terrain in the world', () => {
     w.dispose();
   });
 
+  it('a drill cuts only what its bit touches: a part a meter aside of it, or two ahead, is safe', async () => {
+    const def = (await World.create({ seed: 1 }, flat)).registry.get('drill');
+    // As wide as the part itself.
+    expect(def.drill!.width).toBe(new Set(def.footprint.map((c) => c.x)).size);
+    const w = await World.create({ seed: 1 }, flat);
+    w.setUnlimitedEnergy(true);
+    const on = [{ key: 'f', mode: 'hold', target: 'drill', channel: 'on', value: 1 }];
+    const rig = w.spawnBlueprint({ format: 1, name: 'drill-rig', grid: ['Z C Dr> .', 'Z Z .   .'], bindings: on }, { x: -2, y: 1.2 });
+    const wall = w.spawnBlueprint({ format: 1, name: 'wall', grid: ['A', 'A', 'C', 'A', 'A'] }, { x: 3.6, y: 3.5 });
+    w.step([{ robot: rig.id, pressed: ['f'], released: [] }]);
+    for (let i = 0; i < 60; i++) w.step();
+    expect(w.liveDrills()).toHaveLength(1);
+    expect(w.liveDrills()[0]!.part).toBeUndefined();
+    expect(w.events.some((e) => e.kind === 'partDestroyed' && e.robot === wall.id)).toBe(false);
+    w.dispose();
+  });
+
+  it('a hard crash dents the dirt, harder the faster it lands, and a soft landing or a plain world does not', async () => {
+    const drop = async (h: number, world = withTerrain(flat, 'flat:w400:d20')): Promise<number> => {
+      const w = await World.create({ seed: 1 }, world);
+      w.spawnBlueprint({ format: 1, name: 'slab', grid: ['A A A A', 'A C A A'] }, { x: 0.3, y: 1.5 + h });
+      for (let i = 0; i < 300; i++) w.step();
+      const lost = w.terra?.stats.cellsLost ?? 0;
+      w.dispose();
+      return lost;
+    };
+    expect(await drop(2)).toBe(0);
+    const some = await drop(20);
+    expect(some).toBeGreaterThan(0);
+    expect(await drop(60)).toBeGreaterThan(some);
+    expect(await drop(60, flat)).toBe(0);
+  });
 });

@@ -3,8 +3,10 @@
   "name": "mole",
   "kind": "piece",
   "grid": [
-    "tu td C  Z  K  sm nu nd Dr> .",
-    "K> Z  Z  Z  Z  G  rc nu .   ."
+    ".  .  .  .  .  .  .  .  Dr> .",
+    "tu td C  Z  K  sm nu nd .   .",
+    "K> Z  Z  Z  Z  G  rc nu Dr> .",
+    ".  .  .  .  .  .  .  .  .   ."
   ],
   "legend": {
     "tu": {

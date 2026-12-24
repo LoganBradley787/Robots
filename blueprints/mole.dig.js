@@ -3,15 +3,19 @@
 // `depth`, levels off, and in the last stretch climbs toward `under` m below the surface before it blows. The bore is
 // wider than the mole, but a sharp bend still jams it, so every change of pitch is eased (`turn`). Pitch comes from
 // two pairs of boosters (nose down with tail up, and the other way): nothing else holds it in a tunnel.
-const depth = param('depth', 8, { min: 2, max: 60 }); // m under its start height it tunnels at
+const depth = param('depth', 5, { min: 2, max: 60 }); // m under its start height it tunnels at
 const lead = param('lead', 400, { min: 5, max: 5000 }); // m before the enemy it starts boring down
 const target = param('target', 0, { min: -5000, max: 5000 }); // world x of the enemy; 0: the mirror of its start, where a duel puts the enemy (it has no radar: smoke took its place)
 const mid = param('mid', 4, { min: 0, max: 20 }); // m from the core to the mole's middle
 const dive = param('dive', 0.3, { min: 0.05, max: 1.1 }); // rad down while going down, up while coming up
+const steep = param('steep', 1.1, { min: 0.05, max: 1.1 }); // rad up at most in the last climb: a steep bend can jam its nose in its own bore
 const under = param('under', 3, { min: 0, max: 30 }); // m under its start height it blows at
 const turn = param('turn', 0.06, { min: 0.005, max: 2 }); // rad/s the bore bends at most
 const trim = param('trim', 0.1, { min: -0.3, max: 0.3 }); // rad nose up it runs level at
 const bore = param('bore', 5, { min: 0.5, max: 10 }); // m/s it pushes at underground (at 3 its tunnel broke into the burrow's foxhole from the side and the burrow lasered it down the tunnel; 5 and 6 won from 60 to 250 m)
+
+const sway = param('sway', 0.15, { min: 0, max: 0.5 }); // rad its nose swings either way as it bores, so its drills cut a hole a little taller than they are
+const beat = param('beat', 10, { min: 0, max: 40 }); // rad/s of that swing
 
 function setup() {
   state.top = self.pos.y;
@@ -85,7 +89,7 @@ function tick() {
   const climb = dx < rise + (dive / turn) * 2 + 2;
   // In the last stretch, aim the nose at the spot `under` m below the enemy's ground: steeper the deeper and
   // nearer it is, so a mole that went too deep (a dodge, an overshoot) still comes up under the enemy, not past it.
-  if (climb) to = clamp(Math.atan2(deep - under, Math.max(dx, 1)), dive, 1.1);
+  if (climb) to = clamp(Math.atan2(deep - under, Math.max(dx, 1)), dive, steep);
   // Going down, the bend to level takes `-want / turn` s, and it keeps sinking through it (about half its sink
   // rate on average): start the bend that much early, or it ends several meters under `depth`.
   else if (deep < depth - 1 - 0.5 * Math.max(0, -self.vel.y) * Math.max(0, -state.want) / turn) to = -dive;
@@ -120,7 +124,7 @@ function tick() {
     state.still = 0;
     log('stuck at x ' + self.pos.x.toFixed(1) + ': pitching ' + (state.dodgeTo > 0 ? 'up' : 'down'));
   }
-  pitch(time < state.dodge ? to : ease(to, climb ? 3 : 1), dir);
+  pitch((time < state.dodge ? to : ease(to, climb ? 3 : 1)) + sway * Math.sin(beat * time), dir);
   if (state.phase === 'down' && to >= 0) {
     state.phase = 'under';
     log('tunneling at depth ' + deep.toFixed(1));

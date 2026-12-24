@@ -25,7 +25,7 @@ import { partWorldPose } from '../metrics/robotMetrics';
 import { CRASH_BOX_HARDNESS, CRASH_FLOOR, CRASH_HARDNESS, CRASH_JOLT, CRASH_LANDED_SHARE, contactWork, crashFelt, crashFraction, crashHit, crashLoad, crashMass, crashWeight, nearestDistance } from './crash';
 import { bakeTerrain, buildWorld, terrainGridOf, type WorldFile } from './WorldFile';
 import { materialByChar, materialIndex } from '../terrain/materials';
-import { Terrain } from '../terrain/Terrain';
+import { DENT_SPEED, Terrain } from '../terrain/Terrain';
 import { defaultRegistry, type PartRegistry } from '../parts/registry';
 import { loadBlueprint, validateBlueprint } from '../blueprint/validate';
 import { newPart, spawnRobot } from '../assembly/spawn';
@@ -463,6 +463,24 @@ interface Report {
   decoy: SeenDecoy | undefined;
 }
 
+
+/** How far past its own sides a drill cuts dirt (m): a hair, so a drill as wide as its hole does not jam in it. */
+const DRILL_OVERCUT = 0.45;
+
+/** A drill at work, for drawing (`World.liveDrills`): its tip, the way it points, and what it is grinding. */
+export interface DrillView {
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  width: number;
+  /** How hard it runs, 0 to 1. */
+  on: number;
+  /** The middles of the dirt cells it is cutting. */
+  dirt: { x: number; y: number }[];
+  /** The part it is grinding: its middle, where the bit meets it, and how much of its health is left (0 to 1). */
+  part?: { x: number; y: number; hitX: number; hitY: number; left: number };
+}
 export class World {
   readonly dt: number;
   readonly seed: number;
@@ -621,8 +639,8 @@ export class World {
   private readonly burns = new Map<number, { ticks: number; damage: number }>();
   /** Terrain: per robot, drill ticks on another robot's part and damage done (`drillStats`). Reporting only. */
   private readonly drillHits = new Map<number, { ticks: number; damage: number }>();
-  /** Terrain: where drills ground parts this tick (`liveGrinds`). Drawing only, not hashed. */
-  private grinds: { x: number; y: number }[] = [];
+  /** Terrain: every drill running this tick and what it ground (`liveDrills`). Drawing only, not hashed. */
+  private drilling: DrillView[] = [];
   /** M13: shells each robot's guns have fired. Reporting only. */
   private readonly shots = new Map<number, number>();
   /** M15: bolts in flight, oldest first. Simulation state, hashed. */
@@ -1896,6 +1914,15 @@ export class World {
       for (const p of c.points.length > 0 ? c.points : [{ x: c.px, y: c.py }]) f.points.push({ x: p.x, y: p.y, j });
       if (j > f.top) f.top = j;
     }
+    // A body that hits dirt hard dents it where it landed, by the energy past a `DENT_SPEED` landing's. A world without
+    // a grid has nothing to dent.
+    if (this.terra) {
+      for (const f of faces.values()) {
+        if (f.a.body === undefined || f.b.body !== undefined) continue;
+        const spare = f.work - 0.5 * (motionOf(f.a.body)?.m ?? 0) * DENT_SPEED * DENT_SPEED;
+        if (spare > 0) this.terra.dent(f.points.filter((p) => p.j >= CRASH_LANDED_SHARE * f.top), spare);
+      }
+    }
     // What every outside interface pushed each body with, for what its joints pushed it with (`crashMass`).
     const outside = new Map<BodyId, { x: number; y: number }>();
     for (const f of faces.values()) {
@@ -2769,8 +2796,8 @@ export class World {
   }
 
   /** Terrain: where each drill ground a part of another robot this tick (for drawing sparks). Not hashed. */
-  liveGrinds(): readonly { x: number; y: number }[] {
-    return this.grinds;
+  liveDrills(): readonly DrillView[] {
+    return this.drilling;
   }
 
   /** M14: how many ticks a robot's lasers have burned, and the damage they did. Reporting only. */
@@ -2978,7 +3005,7 @@ export class World {
    */
   private runDrills(): void {
     let bodies: Map<BodyId, Robot> | undefined;
-    if (this.grinds.length > 0) this.grinds = [];
+    if (this.drilling.length > 0) this.drilling = [];
     for (const robot of this.robots) {
       for (const part of partLists(robot).drills) {
         const spec = part.def.drill;
@@ -2989,12 +3016,14 @@ export class World {
           continue;
         }
         let bit = false;
+        const view: DrillView = { x: m.x, y: m.y, dx: m.dx, dy: m.dy, width: spec.width, on: p, dirt: [] };
+        this.drilling.push(view);
         const terra = this.terra;
         if (terra) {
           const g = terra.grid;
           // The cells within `reach` of the drill's face (a segment across its tip, its width less a cell), ahead of
           // it: a rounded bite, so a drill pitched down eats the ground under its nose too. Never wider than the drill
-          // (cell centers within half its width of its middle line): a wider bore lets what follows it sink a cell at
+          // (cell centers within half its width of its middle line, and a hair more so it fits its own hole): a wider bore lets what follows it sink a cell at
           // a time.
           const half = Math.max(0, spec.width / 2 - 0.5);
           const span = half + spec.reach;
@@ -3012,31 +3041,38 @@ export class World {
               const along = rx * m.dx + ry * m.dy;
               if (along < -1.5) continue;
               const lat = -rx * m.dy + ry * m.dx;
-              if (Math.abs(lat) > spec.width / 2) continue;
+              if (Math.abs(lat) > spec.width / 2 + DRILL_OVERCUT) continue;
               const off = Math.max(0, Math.abs(lat) - half);
               if (along * along + off * off <= spec.reach * spec.reach || (along <= spec.reach && off === 0)) cells.push(k);
             }
           }
-          for (const k of cells) if (terra.damage(k, spec.terrainDps * this.dt * p, 'drill') > 0) bit = true;
+          for (const k of cells) {
+            if (!(terra.damage(k, spec.terrainDps * this.dt * p, 'drill') > 0)) continue;
+            bit = true;
+            view.dirt.push({ x: g.x0 + (k % g.w) + 0.5, y: g.y0 + Math.floor(k / g.w) + 0.5 });
+          }
         }
-        // Parts: the nearest part of another robot on the lines out of the tip, one for each meter of its width (no
+        // Parts: the nearest part of another robot on the lines out of the tip, from edge to edge (no
         // 1 m cell in front of it slips between them). It grinds one part at a time, through in `partSeconds` at full
         // power whatever the part (Logan: about the same time to get through any part, armor included), so staying
         // on is what counts.
         bodies ??= this.bodyOwners();
         const own = bodies;
         let target: PartInstance | undefined;
+        let bodyOf: BodyId = 0;
         let near = Infinity;
         let at = { x: 0, y: 0 };
-        const lines = Math.max(1, Math.round(spec.width));
+        const lines = Math.max(2, Math.ceil(spec.width) + 1);
+        const edge = spec.width / 2 - 0.1;
         for (let n = 0; n < lines; n++) {
-          const off = -spec.width / 2 + ((n + 0.5) * spec.width) / lines;
+          const off = -edge + (2 * edge * n) / (lines - 1);
           const h = this.physics.castRay(m.x - m.dy * off - m.dx * 0.1, m.y + m.dx * off - m.dy * 0.1, m.dx, m.dy, spec.reach + 0.1, (b) => own.get(b) === robot);
           const other = h ? own.get(h.body) : undefined;
           const t = h?.owner === undefined ? undefined : other?.parts.get(h.owner);
           if (!h || !t || t.health <= 0 || !(h.distance < near)) continue;
           near = h.distance;
           target = t;
+          bodyOf = h.body;
           at = { x: m.x - m.dy * off + m.dx * (h.distance - 0.1), y: m.y + m.dx * off + m.dy * (h.distance - 0.1) };
         }
         if (target) {
@@ -3046,7 +3082,8 @@ export class World {
           stats.ticks++;
           stats.damage += dmg;
           this.drillHits.set(robot.id, stats);
-          this.grinds.push(at);
+          const pose = this.partPose(own.get(bodyOf)!, target);
+          view.part = { x: pose.x, y: pose.y, hitX: at.x, hitY: at.y, left: target.health / target.def.health };
           bit = true;
         }
         part.biting = bit ? 1 : 0;

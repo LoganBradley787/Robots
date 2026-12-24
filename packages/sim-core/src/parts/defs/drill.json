@@ -2,7 +2,7 @@
   "id": "drill",
   "name": "Drill",
   "category": "Tools",
-  "about": "Grinds away what is just past its tip while on: a cell of dirt in a quarter second, and any part of another robot, armor included, in a quarter second at full power. One part at a time, so it pays to stay on.",
+  "about": "Grinds away what its bit touches, as wide as itself: dirt in an eighth of a second, and any part of another robot, armor included, in a quarter second at full power. One part at a time, so it pays to stay on. Side by side, drills cut a wider hole.",
   "footprint": [
     { "x": 0, "y": 0, "faces": ["S"] },
     { "x": 1, "y": 0, "faces": ["S"] },
@@ -22,7 +22,7 @@
   "powerDraw": 200,
   "acts": "N",
   "behavior": "drill",
-  "drill": { "terrainDps": 240, "partSeconds": 0.25, "reach": 2, "width": 4 },
+  "drill": { "terrainDps": 480, "partSeconds": 0.25, "reach": 1, "width": 2 },
   "sound": { "run": "laser" },
   "sprite": { "frame": "part.drill" }
 }

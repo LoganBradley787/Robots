@@ -1,9 +1,16 @@
 import type { BodyId, PhysicsWorld } from '../physics/PhysicsWorld';
 import type { StateHasher } from '../replay/StateHasher';
-import { damageFactor, MATERIALS, type TerrainDamageKind } from './materials';
+import { damageFactor, MAT, MATERIALS, type TerrainDamageKind, type TerrainMaterial } from './materials';
 import { CHUNK, TerrainGrid } from './TerrainGrid';
 import { meshChunk } from './mesh';
 import { gridBlocks, gridCast, gridRuns } from './ray';
+
+/** J a hard landing spends on each cell of dirt it presses out (`dent`): a 76 kg car dropped 15 m makes a small hole, a titan a crater. */
+export const DENT_ENERGY = 4000;
+/** The widest and deepest a dent gets at each point it landed on (m). */
+export const DENT_MOST = 5;
+/** A landing slower than this (m/s) leaves no dent: a normal touchdown, a walker's step. */
+export const DENT_SPEED = 8;
 
 /** One tick's terrain changes, for the world's events: cells gone and cells filled, x, y of the middle and material, three numbers a cell. */
 export interface TerrainTick {
@@ -184,6 +191,25 @@ export class Terrain {
         if (d >= radius) continue;
         this.damage(k, damage * (1 - d / radius), 'blast');
       }
+    }
+  }
+
+  /**
+   * A hard landing: `energy` (J) dug out under the points it landed on, shared evenly, a shallow bowl at each. Points
+   * side by side overlap, so a long hull presses a trench and a nose a hole.
+   */
+  dent(at: readonly { x: number; y: number }[], energy: number): void {
+    if (at.length === 0) return;
+    const cells = energy / DENT_ENERGY / at.length;
+    // A bowl of `cells` cells in area, half of it under the ground: never wider than DENT_MOST.
+    const r = Math.min(DENT_MOST, Math.sqrt((2 * cells) / Math.PI));
+    const dirt = MATERIALS[MAT.dirt] as TerrainMaterial;
+    const whole = dirt.health / dirt.blastDamage;
+    for (const p of at) {
+      // As a blast that just breaks dirt `r` m out, and cracks it a little past that.
+      if (r >= 1) this.blast(p.x, p.y, r + 0.5, 2 * whole * (r + 0.5));
+      // Too little for a whole cell: it cracks, and enough of them break it.
+      else this.damageAt(p.x, p.y, 0, -1, whole * cells, 'blast');
     }
   }
 
