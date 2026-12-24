@@ -1,5 +1,7 @@
 # Next build: scriptspeed (fast scripts in the browser)
 
+**2026-12-24: Fast scripts are the default on Chromium browsers** (Logan), after the reach check in `NEXT2-boxcheck.md`. QuickJS elsewhere, or with the menu switch or `?scripts=quickjs`. Lines below that say QuickJS is the default are from before.
+
 Branch `next/scriptspeed`, from `main` at `88405283`. Not merged, not pushed.
 
 ## How it works

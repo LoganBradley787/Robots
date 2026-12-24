@@ -110,8 +110,8 @@ async function boot(): Promise<void> {
   await renderer.init(root);
   const textures = await loadTextures();
   const hud = new Hud(hudEl);
-  // The script sandbox: QuickJS in WASM (the browser build of the same engine the CLI uses), or with Fast scripts on,
-  // the browser's own engine (`app/v8Realm.ts`; same results, several times faster).
+  // The script sandbox: the browser's own engine (Fast scripts, `app/v8Realm.ts`, the default on Chromium), or QuickJS
+  // in WASM (the browser build of the same engine the CLI uses; same results, several times slower).
   // Wrapped in a timer (M9) for the debug overlay's perf readout; the sim never sees the clock.
   // Storage that may be switched off (reading localStorage itself can throw then).
   const settingsStore = (): Storage | undefined => {
@@ -121,9 +121,10 @@ async function boot(): Promise<void> {
       return undefined;
     }
   };
-  const engine = loadScriptEngine(query, settingsStore());
-  // Undefined when this browser cannot have them (v8Realm.ts, realmsWork): QuickJS then, and the readout says so.
-  const v8 = engine === 'v8' ? await createBrowserV8Host() : undefined;
+  const engine = loadScriptEngine(query, settingsStore(), navigator.userAgent);
+  // Undefined when this browser cannot have them (v8Realm.ts, realmsWork) or they would not start: QuickJS then, and
+  // the readout says so.
+  const v8 = engine === 'v8' ? await createBrowserV8Host().catch(() => undefined) : undefined;
   const { host: scriptHost, clock: scriptClock } = timedHost(v8 ?? (await createQuickJsHost(quickjsBrowser)));
   scriptClock.engine = () => engineLine(engine, v8);
   // A duel's scripts read the same edge as `pnpm sim duel` gives them (the global `arena`); a plain sandbox has none.

@@ -7,16 +7,28 @@ const memory = (): { getItem(k: string): string | null; setItem(k: string, v: st
 };
 
 describe('Fast scripts setting', () => {
-  it('is QuickJS unless saved or asked for in the address, and the address wins', () => {
-    const store = memory();
-    expect(loadScriptEngine(new URLSearchParams(''), store)).toBe('quickjs');
-    saveScriptEngine(store, 'v8');
-    expect(loadScriptEngine(new URLSearchParams(''), store)).toBe('v8');
-    expect(loadScriptEngine(new URLSearchParams('scripts=quickjs'), store)).toBe('quickjs');
-    expect(loadScriptEngine(new URLSearchParams('scripts=v8'), undefined)).toBe('v8');
-    expect(loadScriptEngine(new URLSearchParams('scripts=other'), undefined)).toBe('quickjs');
+  const CHROME = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36';
+  const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0';
+  const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15';
+
+  it('is the browser engine on Chromium and QuickJS elsewhere, unless saved, and the address wins', () => {
+    const load = (q: string, store: Parameters<typeof loadScriptEngine>[1], ua = CHROME): string => loadScriptEngine(new URLSearchParams(q), store, ua);
+    expect(load('', memory())).toBe('v8');
+    expect(load('', undefined)).toBe('v8');
+    expect(load('', memory(), FIREFOX)).toBe('quickjs');
+    expect(load('', memory(), SAFARI)).toBe('quickjs');
+    const off = memory();
+    saveScriptEngine(off, 'quickjs');
+    expect(load('', off)).toBe('quickjs');
+    expect(load('scripts=v8', off)).toBe('v8');
+    const on = memory();
+    saveScriptEngine(on, 'v8');
+    expect(load('', on, FIREFOX)).toBe('v8');
+    expect(load('scripts=quickjs', on)).toBe('quickjs');
+    expect(load('scripts=other', undefined)).toBe('v8');
     const blocked = { getItem: (): string | null => { throw new Error('blocked'); }, setItem: (): void => { throw new Error('blocked'); } };
-    expect(loadScriptEngine(new URLSearchParams(''), blocked)).toBe('quickjs');
+    expect(load('', blocked)).toBe('v8');
+    expect(load('', blocked, FIREFOX)).toBe('quickjs');
     expect(() => saveScriptEngine(blocked, 'v8')).not.toThrow();
   });
 
