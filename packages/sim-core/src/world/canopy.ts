@@ -46,7 +46,7 @@ const COLLAPSE_SECONDS = 2;
 const UNFOLD = 0.92;
 /** Share of its full width a packed canopy streams out at. */
 const BUNDLE = 0.12;
-/** For drawing: a point this close (m) to the ground under it lies on it. */
+/** A point this close (m) to the ground under it lies on it. */
 const RESTING = 0.05;
 /** How close (m) a shell must pass a canopy panel or the edge of a bag to tear it. */
 const HIT_REACH = 0.25;
@@ -295,6 +295,7 @@ export class Canopies {
       p.px = p.x;
       p.py = p.y;
     }
+    const resting = cp.nodes.map((p) => lying(host, p));
     for (let step = 0; step < SUBSTEPS; step++) {
       // The canopy's mouth: from its tie (or its first line's end, loose) to the middle of its points.
       let cx = 0;
@@ -353,9 +354,11 @@ export class Canopies {
           b.y -= dy * c;
         }
         // Points further along the cloth than neighbors are pushed apart if they come together, or the row would fold
-        // into a zigzag as narrow as one panel.
+        // into a zigzag as narrow as one panel. Not where it lies on the ground: there it is limp, and sags into a hole.
         for (let i = 0; i + 2 < n; i++) {
+          if (resting[i]) continue;
           for (let j = i + 2; j < n; j++) {
+            if (resting[j]) continue;
             const a = cp.nodes[i] as CanopyNode;
             const b = cp.nodes[j] as CanopyNode;
             const least = spread * (j - i) * UNFOLD;
@@ -511,7 +514,7 @@ export class Canopies {
         id: cp.id,
         width: cp.spec.width,
         line: cp.spec.line,
-        down: cp.nodes.filter((p) => (host.solid ? host.solid(p.x, p.y - RESTING) : p.y <= RESTING)).length / cp.nodes.length,
+        down: cp.nodes.filter((p) => lying(host, p)).length / cp.nodes.length,
         ...(host.solid ? {} : { floor: 0 }),
         ...(cp.loose !== undefined ? { left: LOOSE_SECONDS - cp.loose * host.dt } : {}),
       });
@@ -546,6 +549,11 @@ export class Canopies {
       }
     }
   }
+}
+
+/** Whether a point lies on the ground. */
+function lying(host: CanopyHost, p: { x: number; y: number }): boolean {
+  return host.solid ? host.solid(p.x, p.y - RESTING) : p.y <= RESTING;
 }
 
 /** A line's length at `t` across the canopy (-1 one edge, 1 the other): the middle a little longer, so it domes. */
