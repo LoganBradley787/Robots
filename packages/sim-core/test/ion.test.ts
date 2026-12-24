@@ -8,8 +8,8 @@ import { isElectric } from '../src/weapons/ion';
 import gunJson from '../src/parts/defs/gun.json';
 
 const space = parseWorldFile({ name: 'space', ground: { width: 10, thickness: 2 }, spawn: { x: 0, y: 100 } });
-/** An ion cannon on a core and two batteries, firing right while F is held; `s` turns it to surge shots. */
-const SHOOTER = { format: 1, name: 'shooter', grid: ['B C Io>', 'B B B'], bindings: [{ key: 'f', mode: 'hold', target: 'ioncannon', channel: 'fire', value: 1 }, { key: 's', mode: 'hold', target: 'ioncannon', channel: 'surge', value: 1 }] };
+/** An ion cannon on a core and two batteries, firing right while F is held. */
+const SHOOTER = { format: 1, name: 'shooter', grid: ['B C Io>', 'B B B'], bindings: [{ key: 'f', mode: 'hold', target: 'ioncannon', channel: 'fire', value: 1 }] };
 /** A propeller (lifting while W is held) on a core and a battery. */
 const TARGET = { format: 1, name: 'target', grid: ['P', 'C', 'B'] };
 
@@ -22,12 +22,12 @@ function vy(w: World, r: Robot): number {
   return w.physics.state(r.groups[partOf(r, 'core').group]!.bodyId).vy;
 }
 
-async function setup(opts: { target?: object; surge?: boolean; gravity?: boolean } = {}) {
+async function setup(opts: { target?: object; gravity?: boolean } = {}) {
   // A replay keeps the world file and seed, not a gravity override: the replay test runs with gravity.
   const w = await World.create({ seed: 1, ...(opts.gravity ? {} : { gravityY: 0 }) }, space);
   const a = w.spawnBlueprint(SHOOTER, { x: 0, y: 100 });
   const b = w.spawnBlueprint(opts.target ?? TARGET, { x: 20, y: 100 }, { team: 1 });
-  w.step([{ robot: a.id, pressed: opts.surge ? ['f', 's'] : ['f'], released: [] }]);
+  w.step([{ robot: a.id, pressed: ['f'], released: [] }]);
   // The bolt flies 40 m/s: about half a second to cross 20 m.
   let burst = -1;
   for (let i = 0; i < 120 && burst < 0; i++) {
@@ -74,16 +74,6 @@ describe('ion cannon', () => {
     expect(partOf(b, 'propeller').status).toBeUndefined();
     expect(w.energy(b.id)!.stored).toBeGreaterThan(0);
     expect(vy(w, b)).toBeGreaterThan(0.1);
-    w.dispose();
-  });
-
-  it('a surge shot holds the parts at full: the target climbs with no key held', async () => {
-    const { w, b } = await setup({ surge: true });
-    const ev = w.events.find((e) => e.kind === 'ionBurst');
-    expect(ev && ev.kind === 'ionBurst' && ev.surge).toBe(true);
-    expect(partOf(b, 'propeller').status?.surge).toBeDefined();
-    for (let i = 0; i < 30; i++) w.step();
-    expect(vy(w, b)).toBeGreaterThan(0.5);
     w.dispose();
   });
 

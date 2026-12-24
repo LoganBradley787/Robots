@@ -9,9 +9,8 @@ import { PIXELS_PER_METER, toScreen, toScreenAngle } from './units';
 import { partSprites } from './partSprites';
 import { glowAlpha, glowColor } from './heatGlow';
 
-/** Ion (`weapons/ion.ts`): a part with no power is dark violet; one held at full by a surge glows gold. */
+/** Ion (`weapons/ion.ts`): a part with no power is dark violet. */
 const ION_DEAD_TINT = 0x4a3a78;
-const ION_SURGE_TINT = 0xffd890;
 
 /** Looks up an fx animation's frames by name. */
 export type Animations = (name: string) => Texture[];
@@ -61,7 +60,7 @@ interface PartView {
   health: number;
   /** The heat it was last tinted for, in steps. Undefined until it first is. */
   heat?: number;
-  /** Ion look it was last tinted for: 0 none, 1 dead, 2 surged. */
+  /** Ion look it was last tinted for: 0 none, 1 dead. */
   ion?: number;
   /** The team it was last tinted for: a part that moves to a robot of another team (a dock, an undock) tints again. */
   team?: number;
@@ -491,15 +490,15 @@ export class RobotView {
       if (p.hot) this.showHot(p, part.temp ?? 0);
       const burnt = burnStep(part.burnt ?? 0);
       if (burnt !== (p.burnt ?? 0)) this.showBurn(p, part, burnt);
-      // Ion: a dead part is drawn dark violet, a surged one hot gold, while it lasts (`status`, `weapons/ion.ts`).
-      const ion = part.status?.ion !== undefined ? 1 : part.status?.surge !== undefined ? 2 : 0;
+      // Ion: a dead part is drawn dark violet while it lasts (`status`, `weapons/ion.ts`).
+      const ion = part.status?.ion !== undefined ? 1 : 0;
       if (part.health !== p.health || heat !== p.heat || ion !== (p.ion ?? 0) || this.robot.team !== p.team) {
         p.health = part.health;
         p.heat = heat;
         p.ion = ion;
         p.team = this.robot.team;
         const base = multiplyTint(multiplyTint(damageTint(part.health / part.def.health), heatTint(heat)), teamTint(this.robot.team));
-        const tint = ion === 1 ? multiplyTint(base, ION_DEAD_TINT) : ion === 2 ? multiplyTint(base, ION_SURGE_TINT) : base;
+        const tint = ion === 1 ? multiplyTint(base, ION_DEAD_TINT) : base;
         for (const sprite of p.sprites) sprite.tint = tint;
         if (p.burn) p.burn.tint = tint;
       }

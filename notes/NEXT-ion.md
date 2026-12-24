@@ -1,5 +1,7 @@
 # NEXT: ion cannon, plus limping as a toggle
 
+**2026-12-24: the surge shot is removed** (Logan). Everything about it below is history.
+
 Branch `next/ion`, from main 88405283. Nothing merged, nothing pushed.
 
 ## How it works (plain words)

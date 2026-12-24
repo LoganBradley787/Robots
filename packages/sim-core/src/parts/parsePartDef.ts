@@ -301,10 +301,7 @@ export function parsePartDef(raw: unknown, file: string): PartDef {
       if (v < 0 || v > 1) r.fail('gun.gravity', `must be 0 to 1 (how much gravity pulls its shells), got ${v}`);
       def.gun.gravity = v;
     }
-    if (ion !== undefined) {
-      def.ion = ion;
-      if (!def.inputs.some((c) => c.name === 'surge')) r.fail('ion', 'an ion gun must have a "surge" input (above 0.5: a surge shot)');
-    }
+    if (ion !== undefined) def.ion = ion;
   }
   if (o.ion !== undefined && o.gun === undefined) r.fail('ion', 'is for guns: an ion burst rides a gun\'s shells, so give the part a "gun" block or drop it');
   if (o.laser !== undefined) {

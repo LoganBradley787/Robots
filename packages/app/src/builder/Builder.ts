@@ -492,15 +492,16 @@ export class Builder {
     if (e.key === 'Shift') this.setShift(false);
   }
 
-  /** Returns true when the key was a builder shortcut. */
-  /** Stress (prototype): the X-ray on the bench (the same switch as the world's, key /). */
+  /** Stress (prototype): the X-ray on the bench (the same switch as the world's). */
   private xray = false;
 
   setXray(on: boolean): void {
     this.xray = on;
     this.scene.drawStress(on ? staticStress(this.draft, this.registry) : undefined);
+    this.refresh(false);
   }
 
+  /** Returns true when the key was a builder shortcut. */
   onKeyDown(e: KeyboardEvent): boolean {
     if (e.key === 'Shift') this.setShift(true);
     const mod = e.metaKey || e.ctrlKey;
@@ -682,6 +683,7 @@ export class Builder {
         mirror: e.mirror,
         canUndo: this.history.canUndo,
         canRedo: this.history.canRedo,
+        xray: this.xray,
         issues: this.issues,
         scriptProblems: this.problems,
         stats: this.stats,

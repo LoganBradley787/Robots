@@ -274,7 +274,7 @@ export function xrayLegend(): Container {
   for (let i = 0; i < steps; i++) g.rect((i * w) / steps, 0, w / steps + 0.5, h).fill(loadColor((1.6 * i) / steps));
   root.addChild(g);
   const style = { fontFamily: 'monospace', fontSize: 11, fill: 0xe8eef5 };
-  const title = new Text({ text: 'X-ray  [/]   seam load / what it holds', style });
+  const title = new Text({ text: 'X-ray   seam load / what it holds', style });
   title.position.set(0, -20);
   root.addChild(title);
   for (const [r, label] of [[0, '0%'], [0.65, '65%'], [1, '100%'], [1.5, '150%+']] as const) {

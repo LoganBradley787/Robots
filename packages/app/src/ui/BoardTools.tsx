@@ -9,6 +9,7 @@ import { Icon } from './Icon';
 import { Sprite } from './kit';
 
 export function BoardTools({ store, registry, actions }: { store: Store<AppState>; registry: PartRegistry; actions: BuilderActions }) {
+  const xray = useStore(store, (s) => s.builder.xray);
   const [measure, setMeasure] = useState(true);
   const draft = useStore(store, (s) => s.builder.draft);
   const selection = useStore(store, (s) => s.builder.selection);
@@ -32,6 +33,7 @@ export function BoardTools({ store, registry, actions }: { store: Store<AppState
         <button class="btn" aria-pressed={measure} title="Show the width and height of the robot or selection" onClick={() => setMeasure(!measure)}>
           <Icon name="ruler" />Measure
         </button>
+        <button class="btn" aria-pressed={xray} title="Color every seam by the load it carries with all engines at full throttle: blue light, yellow 65%, white-hot at what it holds, red past 150%" onClick={() => actions.toggleXray()}>X-ray</button>
         <button class="btn" title="Fit the whole robot in view (Home)" onClick={() => actions.fitView()}><Icon name="fit" />Fit</button>
         {selection.length > 0 && <button class="btn" title="Fit selected parts in view (Shift+Home)" onClick={() => actions.fitView(true)}>Fit selected</button>}
       </div>

@@ -3,7 +3,7 @@
  * `KeyboardEvent.code`. A binding on one of these never reaches the robot. `packages/app/src/app/keys.ts` has the
  * actions and a test keeps the two lists in step.
  */
-export const WORLD_KEY_CODES: readonly string[] = ['Space', 'Period', 'BracketLeft', 'BracketRight', 'Backslash', 'Backquote', 'Comma', 'Slash', 'Tab', 'Escape'];
+export const WORLD_KEY_CODES: readonly string[] = ['Space', 'Period', 'BracketLeft', 'BracketRight', 'Backslash', 'Backquote', 'Comma', 'Tab', 'Escape'];
 
 /**
  * Why a key name can never fire on a robot, with the fix, or undefined when it is fine. Key names come from the

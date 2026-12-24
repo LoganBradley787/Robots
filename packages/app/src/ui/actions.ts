@@ -15,6 +15,8 @@ export interface BuilderActions {
   putDown(): void;
   toggleMirror(): void;
   fitView(selection?: boolean): void;
+  /** Stress: the X-ray of seams at full throttle, on or off (the same switch as the world's View menu). */
+  toggleXray(): void;
   startCore(x: number, y: number): void;
   undo(): void;
   redo(): void;

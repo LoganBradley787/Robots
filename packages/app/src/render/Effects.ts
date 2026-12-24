@@ -59,13 +59,13 @@ export class Effects {
 
   /**
    * Ion burst: a violet flash and a ring that grows to the burst's radius and hangs there a moment, so the reach of
-   * the cut is seen; gold for a surge. Crackles of arcs inside it.
+   * the cut is seen. Crackles of arcs inside it.
    */
-  ionBurst(x: number, y: number, radius: number, surge: boolean): void {
+  ionBurst(x: number, y: number, radius: number): void {
     const p = toScreen({ x, y });
     const r = radius * PIXELS_PER_METER;
-    const color = surge ? 0xffc94a : 0xb26bff;
-    const core = surge ? 0xfff3c4 : 0xe9d6ff;
+    const color = 0xb26bff;
+    const core = 0xe9d6ff;
     this.add(p, 0.15, (g, t) => {
       const k = t / 0.15;
       g.circle(0, 0, r * (0.15 + 0.25 * k)).fill({ color: core, alpha: 0.9 * (1 - k) });

@@ -154,7 +154,6 @@ Goal (Logan): long casual fights without Unlimited energy. A reactor is the part
 - **Dead** (`status.ion`, the tick it comes back): it makes, holds, gives and uses nothing. Its behavior asks the pool for nothing and runs with a grant of 0 (a thruster pushes nothing, a wheel coasts, a rotator goes slack, a sensor sees nothing, a laser burns nothing). A dead battery is out of its pool: its charge waits in it. A dead reactor or solar panel makes nothing. A dead gun does not fire. Nothing is hurt.
 - **A dead core**: its scripts sit out (state, inbox and marks wait; no `setup()` again), and its robot's controls rest at their defaults (as if nobody held a key) until it comes back. Held keys work again the tick it does.
 - **No immunity**: a new hit sets the time again from that tick.
-- **Surge** (an experiment): with the cannon's `surge` input above 0.5 the shot holds the same parts at full instead (`status.surge`): every input at its max (throttle 1, spin full, fire on). It still draws power as usual.
 - Nothing is hashed unless something was hit: the status slot and the shell's `ion` are added to the hash only when set.
 ## Heat (world rule, as built 2026-12-22)
 Goal (Logan): heat that just works. No pipes, no routing, no housekeeping parts. One part, the radiator, at the edge.

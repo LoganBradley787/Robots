@@ -75,6 +75,8 @@ export interface BuilderView {
   mirror: { on: boolean; axisHalfCells: number; axisSet: boolean };
   canUndo: boolean;
   canRedo: boolean;
+  /** Stress: the X-ray of seams is on. */
+  xray: boolean;
   issues: Issue[];
   stats: StaticStats;
 }

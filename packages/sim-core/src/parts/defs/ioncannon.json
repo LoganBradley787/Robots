@@ -9,8 +9,7 @@
   "build": 2.0,
   "symmetry": 4,
   "inputs": [
-    { "name": "fire", "min": 0, "max": 1, "default": 0 },
-    { "name": "surge", "min": 0, "max": 1, "default": 0 }
+    { "name": "fire", "min": 0, "max": 1, "default": 0 }
   ],
   "outputs": [
     { "name": "sight", "min": 0, "max": 120, "default": 120 },

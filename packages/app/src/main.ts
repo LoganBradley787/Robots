@@ -156,7 +156,7 @@ async function boot(): Promise<void> {
   const blank: Blueprint = { ...blankBlueprint('untitled'), kind: 'yours' };
   const store = createStore<AppState>({
     mode: 'builder',
-    builder: { draft: blank, eraser: false, selection: [], scriptProblems: [], mirror: { on: false, axisHalfCells: 0, axisSet: false }, canUndo: false, canRedo: false, issues: [], stats: staticStats(blank, registry), controls: { bindings: [], scripts: [], autoOn: true }, cores: [{ label: 'main core' }], partFocus: 0 },
+    builder: { draft: blank, eraser: false, selection: [], scriptProblems: [], mirror: { on: false, axisHalfCells: 0, axisSet: false }, canUndo: false, canRedo: false, xray: false, issues: [], stats: staticStats(blank, registry), controls: { bindings: [], scripts: [], autoOn: true }, cores: [{ label: 'main core' }], partFocus: 0 },
     doc: { name: blank.name, dirty: false, files: [] },
     icons: {},
     panel: { tab: 'robot', drawer: 'parts', problemsOpen: true },
@@ -361,8 +361,8 @@ async function boot(): Promise<void> {
   };
 
   const worldKeys = worldScreen.keyActions();
-  // Stress: the X-ray switch is shared by the world and the builder.
-  worldKeys.toggleXray = () => {
+  // Stress: the X-ray switch is shared by the world (View menu) and the builder (a button over the board).
+  const toggleXray = (): void => {
     worldScreen.toggleXray();
     builder.setXray(worldScreen.xray);
   };
@@ -432,10 +432,7 @@ async function boot(): Promise<void> {
     toggleLimp: () => worldScreen.toggleLimp(),
     toggleHeat: () => worldScreen.toggleHeat(),
     toggleStructure: () => worldScreen.toggleStructure(),
-    toggleXray: () => {
-      worldScreen.toggleXray();
-      builder.setXray(worldScreen.xray);
-    },
+    toggleXray,
     toggleDeployTeam: () => worldScreen.toggleDeployTeam(),
     toggleMute: () => worldScreen.sound.set({ muted: !worldScreen.sound.settings.muted }),
     setVolume: (volume) => worldScreen.sound.set({ volume }),
@@ -1038,13 +1035,6 @@ async function boot(): Promise<void> {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || code === '' || worldKeyLabel(code) !== undefined) return;
       if (worldScreen.controlledId !== undefined) e.preventDefault();
       worldScreen.keys.down('keyboard', keyName({ code }));
-      return;
-    }
-    // Stress: / is the X-ray in the builder too (the robot at full throttle on the bench).
-    if (codeOf(e) === 'Slash' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      e.preventDefault();
-      worldScreen.toggleXray();
-      builder.setXray(worldScreen.xray);
       return;
     }
     if (builder.onKeyDown(e)) e.preventDefault();

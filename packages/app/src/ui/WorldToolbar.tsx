@@ -112,7 +112,7 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
         Strip
       </Button>
       {v.brush !== undefined && <BrushTools v={v} actions={actions} />}
-      <BarMenu label="View" title="Camera, background, grid, debug and sound">
+      <BarMenu label="View" title="Camera, background, grid, debug, stress X-ray and sound">
         {() => (
           <>
             <Row
@@ -128,6 +128,13 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
               title={v.scenery ? 'Switch to a plain background and keep the current grid setting' : 'Show the industrial skyline'} />
             <Row label="Grid" state={onOff(v.grid)} on={v.grid} cap={worldKeyCap('toggleGrid')} onPick={actions.worldToggleGrid} />
             <Row label="Debug overlay" state={onOff(v.debug)} on={v.debug} cap={worldKeyCap('toggleDebug')} onPick={actions.worldToggleDebug} title="Physics outlines, what sensors see, and the tick, hash and timing text at the top left" />
+            <Row
+              label="Stress X-ray"
+              state={v.xray && !v.structure ? 'on, needs Structure' : onOff(v.xray)}
+              on={v.xray}
+              onPick={actions.toggleXray}
+              title="Dims the robots and colors every seam by its load: blue light, yellow 65%, white-hot at its rating, red past 150%. Cracks in white. Hover a seam for its numbers. Needs the Structure rule on (Sandbox menu)."
+            />
             <div class="mi-sep" />
             <Row
               label="Sound"
@@ -161,7 +168,6 @@ export function WorldToolbar({ store, actions }: { store: Store<AppState>; actio
             <div class="mi-note">Lasers and guns slow when hot, radiators cool them</div>
             <Row label="Structure: seams crack and snap" state={onOff(v.structure)} on={v.structure} onPick={actions.toggleStructure} title="Every seam between two parts carries a load: thrust, weight, hits and rams, worked out across every line through the robot like a beam. A face holds what its weaker part holds (tougher parts hold more, damaged parts less; wide joints hold bending as width squared). Past that it tires and cracks, and it snaps for good when worn out or hit hard: the robot splits there." />
             <div class="mi-note">Seams carry loads, crack and snap</div>
-            <Row label="Stress X-ray  [/]" state={onOff(v.xray)} on={v.xray} onPick={actions.toggleXray} title="Dims the robots and colors every seam by its load: blue light, yellow 65%, white-hot at its rating, red past 150%. Cracks in white. Hover a seam for its numbers. Needs Structure on." />
             <Row label="Unlimited energy" state={onOff(v.unlimitedEnergy)} on={v.unlimitedEnergy} onPick={actions.toggleUnlimitedEnergy} title="Every part gets all the energy it asks for, and nothing drains" />
             <Row
               label="Smooth: slow scripts may skip ticks"

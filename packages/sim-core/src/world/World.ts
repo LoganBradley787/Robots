@@ -92,8 +92,8 @@ export type WorldEvent =
   | { tick: number; robot: number; kind: 'partDestroyed'; part: string; partType: string; x: number; y: number; exploded: boolean; burntOut?: true; cooked?: true }
   /** A blast went off (`robot` owned the part that exploded). */
   | { tick: number; robot: number; kind: 'explosion'; x: number; y: number; radius: number }
-  /** Ion: a burst landed at (x, y), fired by robot `robot`; `parts` went dead (or surged), on these robots. */
-  | { tick: number; robot: number; kind: 'ionBurst'; x: number; y: number; radius: number; surge: boolean; parts: number; robots: number[] }
+  /** Ion: a burst landed at (x, y), fired by robot `robot`; `parts` went dead, on these robots. */
+  | { tick: number; robot: number; kind: 'ionBurst'; x: number; y: number; radius: number; parts: number; robots: number[] }
   /** A robot broke apart: it keeps one piece, the others are new robots. */
   | { tick: number; robot: number; kind: 'split'; pieces: number[] }
   /** A decoupler fired; `x`, `y` is the middle of its release face. */
@@ -513,7 +513,7 @@ export class World {
    */
   private noSmokeJam = false;
   private pendingNoSmokeJam: boolean | undefined;
-  /** Ion: parts dead or surged now, in the order they were first hit. Derived from their `status`, which is hashed. */
+  /** Ion: parts dead now, in the order they were first hit. Derived from their `status`, which is hashed. */
   private ionized: PartInstance[] = [];
   /** Ion bursts landed this tick, waiting for the end of the gun pass. Transient. */
   private ionHits: { x: number; y: number; robot: number; shot: IonShot }[] = [];
@@ -2881,7 +2881,7 @@ export class World {
           x: m.x, y: m.y, px: m.x, py: m.y, vx: m.vx + sx * spec.speed, vy: m.vy + sy * spec.speed,
           robot: robot.id, gun: part.id, damage: spec.damage, push: spec.recoil, left: Math.max(1, Math.round(spec.life / this.dt)),
           ...(spec.gravity !== undefined ? { fall: spec.gravity } : {}),
-          ...(part.def.ion !== undefined ? { ion: { radius: part.def.ion.radius, ticks: Math.max(1, Math.round(part.def.ion.seconds / this.dt)), surge: (chans?.get(part.id)?.get('surge') ?? 0) > 0.5 } } : {}),
+          ...(part.def.ion !== undefined ? { ion: { radius: part.def.ion.radius, ticks: Math.max(1, Math.round(part.def.ion.seconds / this.dt)) } } : {}),
         });
         part.cooldown = scale === 1 ? Math.max(1, Math.round(1 / (spec.rate * this.dt))) : Math.max(1, Math.round(1 / (spec.rate * Math.max(scale, 0.1) * this.dt)));
         if (this.heatOn && part.def.heat !== undefined) part.temp = (part.temp ?? 0) + part.def.heat.shot / part.def.heat.hold;
@@ -5065,13 +5065,12 @@ export class World {
     return this.pendingNoSmokeJam ?? this.noSmokeJam;
   }
 
-  /** Ion: parts dead (`'ion'`) or held at full (`'surge'`) now, for drawing. Read only. */
-  ionState(part: PartInstance): 'ion' | 'surge' | undefined {
-    const st = part.status;
-    return st === undefined ? undefined : st.ion !== undefined ? 'ion' : st.surge !== undefined ? 'surge' : undefined;
+  /** Ion: parts dead now, for drawing. Read only. */
+  ionState(part: PartInstance): 'ion' | undefined {
+    return part.status?.ion !== undefined ? 'ion' : undefined;
   }
 
-  /** Ion: how many parts are dead or surged now (0: none, the common case, so a drawer can skip looking). */
+  /** Ion: how many parts are dead now (0: none, the common case, so a drawer can skip looking). */
   get ionCount(): number {
     return this.ionized.length;
   }
@@ -5097,7 +5096,7 @@ export class World {
 
   /**
    * Ion: each burst that landed this tick marks every electric part (any robot's, its shooter's too) with a cell within
-   * its radius, dead or surged for its ticks from the next one. Armor shields nothing.
+   * its radius, dead for its ticks from the next one. Armor shields nothing.
    * In the order the shells landed.
    */
   private ionBursts(): void {
@@ -5116,14 +5115,14 @@ export class World {
           (caught ??= []).push(part);
         }
         if (!caught) continue;
-        for (const part of caught) if (ionize(part, until, b.shot.surge)) this.ionized.push(part);
+        for (const part of caught) if (ionize(part, until)) this.ionized.push(part);
         count += caught.length;
         robots.push(robot.id);
         // Its energy parts changed: the behavior list's pools are made again.
         const list = this.behaviorLists.get(robot);
         if (list) list.pools = undefined;
       }
-      this.events.push({ tick: this.tickCount, robot: b.robot, kind: 'ionBurst', x: b.x, y: b.y, radius: b.shot.radius, surge: b.shot.surge, parts: count, robots });
+      this.events.push({ tick: this.tickCount, robot: b.robot, kind: 'ionBurst', x: b.x, y: b.y, radius: b.shot.radius, parts: count, robots });
     }
   }
 
@@ -5151,26 +5150,13 @@ export class World {
 
   /**
    * Ion, after the controllers have settled this tick's channels: a robot whose core is dead rests (its channels are
-   * the defaults, as with no one at the controls), and a surged part has every input at its max.
+   * the defaults, as with no one at the controls).
    */
   private ionChannels(): void {
     for (const robot of this.robots) {
-      const chans = this.channels.get(robot.id);
       if (!this.controllers.has(robot.id)) continue;
       const core = robot.primaryCoreId === undefined ? undefined : robot.parts.get(robot.primaryCoreId);
-      if (core !== undefined && ionDead(core)) {
-        this.channels.set(robot.id, new Map());
-        continue;
-      }
-      let copy: Map<string, Map<string, number>> | undefined;
-      for (const part of this.ionized) {
-        if (part.status?.surge === undefined || robot.parts.get(part.id) !== part || part.def.inputs.length === 0) continue;
-        copy ??= new Map(chans ?? []);
-        const full = new Map<string, number>();
-        for (const c of part.def.inputs) full.set(c.name, c.max);
-        copy.set(part.id, full);
-      }
-      if (copy) this.channels.set(robot.id, copy);
+      if (core !== undefined && ionDead(core)) this.channels.set(robot.id, new Map());
     }
   }
 
@@ -5902,7 +5888,7 @@ export class World {
         // An ion shell's burst and a gun's own gravity. Other shells add nothing.
         if (sh.fall !== undefined) h.addF64(sh.fall);
         if (sh.ion !== undefined) {
-          h.addString(sh.ion.surge ? 'surge' : 'ion');
+          h.addString('ion');
           h.addF64(sh.ion.radius);
           h.addInt(sh.ion.ticks);
         }

@@ -54,7 +54,7 @@ Branch `next/all`, from main `88405283`. Not merged into main, not pushed. Try p
 - **Tech missile changes** (the fin is now the wing, as air's notes said). `enemy-tech-fab-drone` still wins 90 s duels: against `enemy-gun-drone` at 49.9 s (main 42.4 s), against `enemy-armored-gun-drone` at 47.2 s (main 46.5 s).
 - **Woodpecker under Structure now has the rope:** stress measured its titans with the old grapple. In the browser, 40 rope anchors tie on and 25 seams snap in its first 4 s.
 - **Wing, balloon and parachute loads reach Structure:** all three push through `addForceAt`, which Structure records, so they load the cell they act on. Rope pulls load their grapple's cell the same way. Docked seams: Structure honours cut faces, and docking cuts every guest face against the host but the port's, so load crosses at the ports only. Joints pass no load (stress's rule).
-- **`/` in the builder** does two things: stress's X-ray, and main's "jump to the parts search box". Both fire. Not mine to choose: say which one `/` should be.
+- **`/` is the parts search only** (Logan, 2026-12-24). The X-ray is a row in the world's View menu and a button over the builder's board.
 - **Rope against canopy:** a thrown rope end passes through a parachute or balloon (canopies are not physics bodies), as does a shell. Fine by design.
 - **Dock against a missing script file:** a `docked` guest whose script file did not load gets "Move the port or change the guest." on the end of its error, which is the wrong advice. Only seen when I loaded blueprints in the page by hand; the CLI and the app's own loading resolve the files.
 - **limbsPass after an undock** takes effect at the woken guest's next rebuild: its first bodies were made with the host's flag.
@@ -108,7 +108,7 @@ Shared laptop (i5-1240P: 4 fast cores, 8 slow ones). Unpinned runs land on eithe
 
 1. From this worktree: `cd packages/app && pnpm exec vite --port <free port> --host` (5180 is yours; 5190, 5191, 5210 were taken).
 2. Open `http://100.91.244.73:<port>/try.html`. Pick the script engine at the top (your saved setting, QuickJS, or Fast scripts); every link then carries it.
-3. Duel pages open paused: Space plays, `\` is the debug overlay, `.` steps, `/` the stress X-ray. Each row says what to look for and when, and its keys.
+3. Duel pages open paused: Space plays, `\` is the debug overlay, `.` steps. The stress X-ray is in the View menu. Each row says what to look for and when, and its keys.
 
 ## After Logan played it (2026-12-23)
 

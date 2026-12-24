@@ -28,7 +28,7 @@ Everything below this section with a number in it was measured with a solver bug
 - How the load is worked out, in one picture: cut the robot along any straight grid line. Whatever is on one side of the cut hangs on the faces in that cut, so those faces carry everything on that side: its push and its twist. That part is exact (plain statics). How the faces in one cut share the twist is the one guess, and it is the beam one: like a plank, the far edges pull hardest, so a cut twice as wide holds about four times the bending.
 - What a seam holds comes from its two parts, never from the robot: each face holds what the weaker of its two parts holds, which is that part's health times 2000 N (a frame 120 kN, an armor plate 500 kN, a booster 50 kN, a propeller 30 kN). A damaged part holds less, in proportion (a frame at half health holds 60 kN). A part def can set its own `bond` (N per face) to override; none does.
 - Under what it holds: nothing happens, ever (no hidden clock in 30 minute duels). Over it: the seam tires as (load ratio)^4 and cracks show (150%: snaps in about 4 s, 200%: about 1.3 s). Past 250%: it snaps at once. A snap cuts that seam and the robot splits there, like a decoupler, and the piece flies off still burning. Parts lose no health from stress.
-- What you see: the X-ray (`/`) dims the robots and colors each seam by load (blue, yellow at 65%, white-hot at 100%, red past 150%); cracks show on the hull with the X-ray off; a snap flashes, sparks, shakes and cracks (sound). The builder has the same X-ray (`/` in the builder) on a bench solve at full throttle, and `pnpm sim show <bp> --stress` prints the same thing as a digit grid with warnings.
+- What you see: the X-ray (View menu) dims the robots and colors each seam by load (blue, yellow at 65%, white-hot at 100%, red past 150%); cracks show on the hull with the X-ray off; a snap flashes, sparks, shakes and cracks (sound). The builder has the same X-ray (a button over the board) on a bench solve at full throttle, and `pnpm sim show <bp> --stress` prints the same thing as a digit grid with warnings.
 - What it means for building: put engines near the mass they push, keep long arms short or make them wider, do not hang big engines off thin necks, and do not put fragile parts (sensors, propellers, energy cells) in the middle of a load path.
 
 ## Design choices and what I rejected
@@ -150,8 +150,8 @@ Start the dev server from this branch's worktree (`/home/logan/.t3/worktrees/Rob
    - Not watched in a browser this session (see weak points): times are from the headless runs.
 2. Titans ram: `/?duel=titan-anvil-rw,titan-anvil-r&structure&xray`. Around 14 s they meet: the front edges light up red and the outer booster rows tear off. Compare without `&structure`.
 3. Woodpecker cracking down the middle: `/?duel=titan-woodpecker-rw,titan-woodpecker-r&structure&xray`, first 2 s: two cracks in each long hull, then pieces drop for 10 s.
-4. Builder: open `stress-wing` from the library, press `/`: the roots blink red (155%). Open `stress-wing-braced`: no blinking. Delete the bracing frames by hand and watch it start blinking. Open `titan-anvil-r`: the stalks at the top blink.
-5. Sandbox: toolbar, Sandbox menu: "Structure: seams crack and snap" and "Stress X-ray [/]". Hover a seam for its numbers.
+4. Builder: open `stress-wing` from the library, press X-ray over the board: the roots blink red (155%). Open `stress-wing-braced`: no blinking. Delete the bracing frames by hand and watch it start blinking. Open `titan-anvil-r`: the stalks at the top blink.
+5. Sandbox: toolbar, Sandbox menu: "Structure: seams crack and snap" and, in the View menu, "Stress X-ray". Hover a seam for its numbers.
 
 Headless:
 - `pnpm sim show <bp> --stress`: the bench grid and warnings.

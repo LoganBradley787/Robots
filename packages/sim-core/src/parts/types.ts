@@ -217,8 +217,7 @@ export interface GunSpec {
  * An ion shell's burst (`weapons/ion.ts`): where it lands (a part, or the ground), every electric part (`PartDef.electric`)
  * of any robot whose cells reach within `radius` meters goes dead for `seconds`: it makes, holds, gives and uses no
  * energy, and a dead core's scripts sit out and its robot's controls go to rest. Nothing is hurt. A new hit sets the
- * time again (no immunity). With the gun's `surge` input above 0.5 the shot is a surge instead: the same parts are held
- * at full (every input at its max) for `seconds`.
+ * time again (no immunity).
  */
 export interface IonSpec {
   radius: number;

@@ -8,8 +8,7 @@ import { statusOf } from '../damage/status';
  * holds, gives and uses no energy: its behavior runs with no grant and asks the pool for nothing, a dead battery is out
  * of its pool (its charge waits in it), a dead reactor or solar panel makes nothing, a dead gun does not fire, a dead
  * core's scripts sit out and its robot's controls rest at their defaults. Nothing is hurt. A new hit sets the time
- * again from that tick (no immunity). A surge shot holds the same parts at full instead (`status.surge`): every input
- * at its max. Nothing here names a part type: what is electric is worked out from the def (`isElectric`).
+ * again from that tick (no immunity). Nothing here names a part type: what is electric is worked out from the def (`isElectric`).
  */
 
 /** Whether an ion burst reaches this kind of part: its def's `electric`, else it draws, holds, makes or fires power. */
@@ -23,38 +22,23 @@ export function ionDead(part: PartInstance): boolean {
   return part.status?.ion !== undefined;
 }
 
-/** Whether the part is held at full by a surge now. */
-export function surged(part: PartInstance): boolean {
-  return part.status?.surge !== undefined;
-}
-
-/**
- * Marks a part hit by a burst until `until`, as a cut (`ion`) or a surge. A cut ends a surge and a surge a cut: the
- * last hit wins. Returns whether the part was in neither before (the world lists it to clear later).
- */
-export function ionize(part: PartInstance, until: number, surge: boolean): boolean {
-  const had = part.status?.ion !== undefined || part.status?.surge !== undefined;
+/** Marks a part dead from a burst until `until`. Returns whether it was not already (the world lists it to clear later). */
+export function ionize(part: PartInstance, until: number): boolean {
+  const had = part.status?.ion !== undefined;
   const st = statusOf(part);
-  if (surge) {
-    st.surge = Math.max(st.surge ?? 0, until);
-    st.ion = undefined;
-  } else {
-    st.ion = Math.max(st.ion ?? 0, until);
-    st.surge = undefined;
-  }
+  st.ion = Math.max(st.ion ?? 0, until);
   return !had;
 }
 
 /**
- * Ends what has run out at `tick`. Returns whether the part is still dead or surged. A status left with nothing in it
- * is taken off the part, so it hashes as one never hit.
+ * Ends what has run out at `tick`. Returns whether the part is still dead. A status left with nothing in it is taken
+ * off the part, so it hashes as one never hit.
  */
 export function ionExpire(part: PartInstance, tick: number): boolean {
   const st = part.status;
   if (!st) return false;
   if (st.ion !== undefined && st.ion <= tick) st.ion = undefined;
-  if (st.surge !== undefined && st.surge <= tick) st.surge = undefined;
-  const live = st.ion !== undefined || st.surge !== undefined;
+  const live = st.ion !== undefined;
   if (!live && st.sputter === undefined) part.status = undefined;
   return live;
 }

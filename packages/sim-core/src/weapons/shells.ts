@@ -30,11 +30,10 @@ export interface Shell {
   ion?: IonShot;
 }
 
-/** An ion shell's burst: radius in meters, how many ticks it lasts, and whether it surges (full power) or cuts. */
+/** An ion shell's burst: radius in meters, and how many ticks it lasts. */
 export interface IonShot {
   radius: number;
   ticks: number;
-  surge: boolean;
 }
 
 /** A gun's sight after the last physics step (M13). */

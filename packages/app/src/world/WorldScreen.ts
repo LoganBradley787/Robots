@@ -951,7 +951,7 @@ export class WorldScreen {
     this.world.setStructure(on);
   }
 
-  /** Stress: the X-ray view (key /): robots dim, every seam colored by its load. */
+  /** Stress: the X-ray view (View menu): robots dim, every seam colored by its load. */
   toggleXray(): void {
     this.stressView.xray = !this.stressView.xray;
   }
@@ -1160,7 +1160,6 @@ export class WorldScreen {
       toggleDebug: () => {
         this.debugVisible = !this.debugVisible;
       },
-      toggleXray: () => this.toggleXray(),
       camera: () => {
         if (!this.cam.follow) {
           this.cam = setFollow(this.cam, true);
@@ -1589,7 +1588,7 @@ export class WorldScreen {
         this.shake = Math.max(this.shake, 6);
       }
       if (ev?.kind === 'shellHit') this.effects.hit(ev.x, ev.y);
-      if (ev?.kind === 'ionBurst') this.effects.ionBurst(ev.x, ev.y, ev.radius, ev.surge);
+      if (ev?.kind === 'ionBurst') this.effects.ionBurst(ev.x, ev.y, ev.radius);
       // Terrain: cells that crumbled puff dust in their color (a few a frame at most).
       if (ev?.kind === 'terrain') {
         const step = Math.max(1, Math.floor(ev.carved.length / 3 / 12)) * 3;
