@@ -66,7 +66,10 @@ describe('structure (stress)', () => {
     const frame = r.parts.get('frame@1,0')!;
     expect(strengthOf(frame)).toBe(60 * STRENGTH_PER_HEALTH);
     frame.health = 30;
-    expect(strengthOf(frame)).toBe(30 * STRENGTH_PER_HEALTH);
+    expect(strengthOf(frame)).toBe(37.5 * STRENGTH_PER_HEALTH);
+    // Just made by repair, at 1 percent: it still holds a quarter, so a wall can be rebuilt.
+    frame.health = 0.6;
+    expect(strengthOf(frame)).toBeCloseTo((0.25 + 0.75 * 0.01) * 60 * STRENGTH_PER_HEALTH, 6);
   });
 
   it('a wing that holds its engines whole gives way at the root once the root part is shot down', async () => {
@@ -83,8 +86,8 @@ describe('structure (stress)', () => {
     };
     const whole = solve();
     expect(whole).toBeLessThan(1);
-    r.parts.get('frame@12,3')!.health = 15; // a quarter of its 60
-    expect(solve()).toBeCloseTo(whole * 4, 6);
+    r.parts.get('frame@12,3')!.health = 15; // a quarter of its 60: it holds 0.25 + 0.75 / 4 of what it did (HURT_HOLDS)
+    expect(solve()).toBeCloseTo(whole / 0.4375, 6);
     expect(solve()).toBeGreaterThan(1);
     w.dispose();
   });

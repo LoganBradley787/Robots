@@ -143,12 +143,19 @@ export function bondOf(def: PartDef): number {
   return def.bond ?? STRENGTH_PER_HEALTH * def.health;
 }
 
-/** What a face on this part holds now (N): its full strength times the share of its health it has left. */
+/**
+ * The share of its full strength a face keeps however hurt its part is. Repair makes a part at 1 percent health: at no
+ * floor a wall being rebuilt under fire was torn off again within a second or two (Anvil, 90 s: 53 of its 133 snaps
+ * were on parts it had just made, 7 of 27 with this).
+ */
+export const HURT_HOLDS = 0.25;
+
+/** What a face on this part holds now (N): from its full strength down to `HURT_HOLDS` of it as its health goes. */
 export function strengthOf(p: PartInstance): number {
   const full = bondOf(p.def);
   if (!(p.def.health > 0)) return full;
   const share = p.health / p.def.health;
-  return full * (share > 1 ? 1 : share > 0 ? share : 0);
+  return full * (HURT_HOLDS + (1 - HURT_HOLDS) * (share > 1 ? 1 : share > 0 ? share : 0));
 }
 
 /** One seam: every attached face between parts `a` and `b` (a before b in the robot's order). */
