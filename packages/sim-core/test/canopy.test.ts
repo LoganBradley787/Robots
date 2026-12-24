@@ -56,6 +56,11 @@ describe('parachutes and balloons (air)', () => {
     const cp = w.liveCanopies()[0];
     expect(cp?.tie).toBeDefined();
     const mid = (cp?.nodes ?? []).reduce((a, p) => a + p.y, 0) / (cp?.nodes.length ?? 1);
+    // Spread out in order, edge to edge: not folded back on itself (it once hung as a zigzag one panel wide).
+    const xs = (cp?.nodes ?? []).map((p) => p.x);
+    expect(Math.abs((xs[4] ?? 0) - (xs[0] ?? 0))).toBeGreaterThan(4);
+    const way = Math.sign((xs[4] ?? 0) - (xs[0] ?? 0));
+    for (let i = 0; i < 4; i++) expect(((xs[i + 1] ?? 0) - (xs[i] ?? 0)) * way).toBeGreaterThan(0.8);
     // The canopy trails the fall: above its tie, about a line's length up.
     expect(mid - (cp?.tie?.y ?? 0)).toBeGreaterThan(5);
     expect(cp?.nodes.length).toBe(5);
