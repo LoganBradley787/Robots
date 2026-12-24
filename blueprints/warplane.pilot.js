@@ -155,7 +155,7 @@ function tick() {
   const grip = Math.min(maxG * G, (k * v * v * Math.max(0.1, f.area - f.held) * maxAoa * DEG) / self.mass);
   const radius = (v * v) / Math.max(1, grip);
   // How high a half loop goes from here: its circle, or less if it runs out of speed on the way (it then falls over).
-  const tall = Math.min(1.8 * radius, (v * v) / (2 * G));
+  const tall = Math.min(2.15 * radius, (v * v) / (2 * G));
   const top = arena ? Math.min(roof, arena.y - 15) : roof;
   const side = arena ? arena.x : 1e9;
 
@@ -214,18 +214,25 @@ function tick() {
   let delta = wrap(want - path);
   // A turn right round is a half loop: over the top, or under when there is no room above and there is below. The way
   // is kept until it is nearly round, or the nose would hunt at the top.
-  if (state.loop === undefined && state.takeoff !== true && (over || Math.abs(delta) > 110 * DEG)) {
+  let round = over || Math.abs(delta) > 110 * DEG;
+  if (state.loop === undefined && round && v < 1.7 * slowest) {
+    // Too slow to get over the top: speed up first, downhill if there is height to spend.
+    round = false;
+    delta = wrap((right ? 0 : Math.PI) - (right ? 1 : -1) * (low > outAt + 25 ? 20 * DEG : 0) - path);
+  }
+  if (state.loop === undefined && state.takeoff !== true && round) {
     const above = top - self.pos.y - tall;
     const under = low - 2.2 * radius - floor;
     state.loop = (right ? 1 : -1) * (above < 0 && under > above ? -1 : 1);
     state.from = right;
+    state.tight = state.loop * (right ? 1 : -1) > 0 && above < -10;
   }
   if (state.loop !== undefined) {
     if (right !== state.from && Math.abs(delta) < 50 * DEG) state.loop = undefined;
     else delta = state.loop * Math.max(60 * DEG, Math.abs(delta));
   }
   // Under the roof of the arena: a climb it can no longer bend over in time is pushed level.
-  if (vy > 0 && self.pos.y + radius * (1 - Math.abs(Math.cos(path))) > top && (state.loop === undefined || right === state.from)) {
+  if (vy > 0 && self.pos.y + radius * (1 - Math.abs(Math.cos(path))) > top && Math.abs(Math.cos(path)) > 0.5 && (state.loop === undefined || right === state.from)) {
     delta = wrap((right ? -5 * DEG : Math.PI + 5 * DEG) - path);
     state.loop = undefined;
   }
@@ -253,8 +260,8 @@ function tick() {
 
   let throttle = state.loop !== undefined || vy > 5 || v < 75 ? 1 : 0.85;
   if (slow) throttle = 0.1;
-  // A loop that would go through the roof (a wing shot up turns wider): engines off on the way up, so it falls over.
-  if (state.loop !== undefined && vy > 0 && self.pos.y + 0.9 * radius * (right === state.from ? 1 + Math.abs(Math.cos(path)) : 1 - Math.abs(Math.cos(path))) > top + 15) throttle = 0.2;
+  // A loop with no room for it (a wing shot up turns wider): engines off on the way up, so it falls over sooner.
+  if (state.loop !== undefined && state.tight && vy > 0) throttle = 0.2;
   const hand = (keys.down('a') ? 1 : 0) - (keys.down('d') ? 1 : 0);
   if (hand !== 0 || keys.down('f') || keys.down('s')) state.hand = time;
   if (state.hand !== undefined && time - state.hand < 1) {
@@ -275,7 +282,7 @@ function tick() {
   state.pull = Math.cos(path) * (q * wrap(nose - path) * f.area) / self.mass;
   // The spin that brings the nose there, and the tail plates that give it: the sum over the cells of lift times arm.
   const now = wrap(nose - path);
-  const spin = state.takeoff && low < 5 ? 0 : (pull - G * Math.cos(path)) / v;
+  const spin = state.takeoff && low < 5 ? 0 : ((aoa * q * Math.max(0.1, f.area - f.held)) / self.mass - G * Math.cos(path)) / v;
   const acc = quick * quick * (aoa - now) + 1.6 * quick * (spin - self.angVel);
   const torque = f.inertia * acc - f.pushArm * throttle;
   const bent = clamp(now, -14 * DEG, 14 * DEG);
