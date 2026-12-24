@@ -225,7 +225,7 @@ function tick() {
     const under = low - 2.2 * radius - floor;
     state.loop = (right ? 1 : -1) * (above < 0 && under > above ? -1 : 1);
     state.from = right;
-    state.tight = state.loop * (right ? 1 : -1) > 0 && above < -10;
+    state.tight = state.loop * (right ? 1 : -1) > 0 && self.pos.y + 2.15 * radius > top;
   }
   if (state.loop !== undefined) {
     if (right !== state.from && Math.abs(delta) < 50 * DEG) state.loop = undefined;
