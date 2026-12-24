@@ -1456,7 +1456,7 @@ export class WorldScreen {
     this.ropes.draw(this.world.liveRopes(), alpha);
     this.dockClock += simDt;
     this.docks.draw(this.world.liveDocks(), this.world.tick, this.dockClock);
-    this.canopies.draw(this.world.liveCanopies(), alpha);
+    this.canopies.draw(this.world.liveCanopies(), alpha, (this.world.tick + alpha) * this.world.dt, simDt);
     const focus = this.world.robots.find((r) => r.id === this.focusId);
     if (focus) this.cam = followTarget(this.cam, anchorPosition(this.world, focus, alpha), ticker.deltaMS / 1000);
     this.scale.visible = this.grid.visible;

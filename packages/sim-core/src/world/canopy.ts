@@ -42,6 +42,12 @@ const EDGE_ON = 0.35;
 const STREAMER = 0.06;
 /** A loose canopy empties over this many seconds. */
 const COLLAPSE_SECONDS = 2;
+/** Points of one canopy that are not neighbors stay at least this share of the cloth between them apart: it never folds back on itself. */
+const UNFOLD = 0.92;
+/** Share of its full width a packed canopy streams out at. */
+const BUNDLE = 0.12;
+/** For drawing: a point this close (m) to the ground under it lies on it. */
+const RESTING = 0.05;
 /** How close (m) a shell must pass a canopy panel or the edge of a bag to tear it. */
 const HIT_REACH = 0.25;
 
@@ -70,6 +76,8 @@ export interface Canopy {
   loose?: number;
   /** The robot it was on last time anyone looked, for events. */
   robot: number;
+  /** Counted up as canopies open, so a drawing can follow one. Not hashed. */
+  id: number;
 }
 
 /** What the canopy logic needs of the world. */
@@ -110,6 +118,17 @@ export interface CanopyView {
   fill: number;
   /** A bag's radius (a bag has one node), 0 for a parachute. */
   radius: number;
+  /** Which canopy of this world this is: the same number for as long as it is out. */
+  id: number;
+  /** Its size from its def: how wide it is full, and how long its lines are. */
+  width: number;
+  line: number;
+  /** Share of its points resting on the ground (0 all in the air, 1 lying down). */
+  down: number;
+  /** Seconds until it is cleared away, once loose. */
+  left?: number;
+  /** The height of the ground, in a world whose ground is flat. */
+  floor?: number;
 }
 
 /** A bag's radius: half its `width`. */
@@ -129,6 +148,7 @@ export class Canopies {
   readonly list: Canopy[] = [];
   /** Parts whose canopy is out (or gone): a part opens once. Simulation state, hashed through `list` and this. */
   private readonly spent = new Set<PartInstance>();
+  private opened = 0;
 
   /** Every live part's robot, for the parts canopies hang on. */
   private owner(host: CanopyHost, part: PartInstance): Robot | undefined {
@@ -213,8 +233,9 @@ export class Canopies {
       const t = spec.nodes === 1 ? 0 : (2 * i) / (spec.nodes - 1) - 1;
       if (spec.packed) {
         // A bundle just out of the pack, thrown out at `eject` m/s.
-        const x = tie.x + out.x * 0.3 + ax * 0.05 * t;
-        const y = tie.y + out.y * 0.3 + ay * 0.05 * t;
+        const side = (BUNDLE * spec.width * t) / 2;
+        const x = tie.x + out.x * 0.3 + ax * side;
+        const y = tie.y + out.y * 0.3 + ay * side;
         nodes.push({ x, y, vx: tie.vx + out.x * spec.eject, vy: tie.vy + out.y * spec.eject, px: x, py: y });
       } else {
         // Out already (a balloon at the start): its lines straight out, the canopy spread.
@@ -226,7 +247,7 @@ export class Canopies {
     }
     const panels: number[] = [];
     for (let i = 0; i < Math.max(1, spec.nodes - 1); i++) panels.push(spec.health);
-    this.list.push({ part, spec, nodes, panels, line: spec.packed ? 0.3 : spec.line, fill: spec.packed ? 0 : 1, robot: robot.id });
+    this.list.push({ part, spec, nodes, panels, line: spec.packed ? 0.3 : spec.line, fill: spec.packed ? 0 : 1, robot: robot.id, id: this.opened++ });
     host.events.push({ tick: host.tick, robot: robot.id, kind: 'canopyOpen', part: part.id });
   }
 
@@ -245,7 +266,7 @@ export class Canopies {
       const rel = this.relSpeed(cp, tie);
       cp.fill = Math.min(1, cp.fill + (rel * dt) / spec.fill);
     }
-    const spread = (spec.width / Math.max(1, n - 1)) * (0.12 + 0.88 * cp.fill);
+    const spread = (spec.width / Math.max(1, n - 1)) * (BUNDLE + (1 - BUNDLE) * cp.fill);
     const drag = 0.5 * RHO * spec.cd * spec.area * (STREAMER + (1 - STREAMER) * cp.fill);
     // Each point's share of the drag: half of each whole panel next to it (a bag: all of it).
     const share: number[] = [];
@@ -330,6 +351,24 @@ export class Canopies {
           a.y += dy * c;
           b.x -= dx * c;
           b.y -= dy * c;
+        }
+        // Points further along the cloth than neighbors are pushed apart if they come together, or the row would fold
+        // into a zigzag as narrow as one panel.
+        for (let i = 0; i + 2 < n; i++) {
+          for (let j = i + 2; j < n; j++) {
+            const a = cp.nodes[i] as CanopyNode;
+            const b = cp.nodes[j] as CanopyNode;
+            const least = spread * (j - i) * UNFOLD;
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d === 0 || d >= least) continue;
+            const c = (d - least) / d / 2;
+            a.x += dx * c;
+            a.y += dy * c;
+            b.x -= dx * c;
+            b.y -= dy * c;
+          }
         }
         // Bags of one robot apart: each at least its own size from the others is handled by the world (`separate`).
         if (!tie) continue;
@@ -469,6 +508,12 @@ export class Canopies {
         ...(tie ? { tie } : {}),
         fill: cp.fill,
         radius: cp.nodes.length === 1 ? bagRadius(cp.spec) * bagScale(cp) : 0,
+        id: cp.id,
+        width: cp.spec.width,
+        line: cp.spec.line,
+        down: cp.nodes.filter((p) => (host.solid ? host.solid(p.x, p.y - RESTING) : p.y <= RESTING)).length / cp.nodes.length,
+        ...(host.solid ? {} : { floor: 0 }),
+        ...(cp.loose !== undefined ? { left: LOOSE_SECONDS - cp.loose * host.dt } : {}),
       });
     }
     return out;
