@@ -79,5 +79,38 @@ All headless. "Fell" means tilted past 60 degrees or the hull on the ground.
 - **A bomb nearby** (blueprint `bomb`, dropped 9 m above and 5 m ahead) took 3 parts and felled it 4 of 4 times.
 - **About 1 minute in 20 ends in a fall** with nothing touching it, mostly while stopping or changing direction.
 - **The gunner is a weak fighter.** It loses to every armed drone I tried except the strafer, usually within 20 s: the core is bare. It is also a bit less steady (11 of 12 minutes).
-- **`mole` also uses a servo**, so the servo fix changes its runs a little (below).
 
+## Cost (tick time)
+
+Paired runs, before (`next/all`'s servo) and after, with other work running on the laptop:
+- `pnpm sim bench battle`: 4.03 ms before, 3.23 and 3.68 after. `bench big`: 0.45 before, 0.39 and 0.45 after. No servos in either scene, so this is noise: no change.
+- One robot jogging or walking (V8 scripts): `jogger` 0.15 ms a tick, `jogger-gunner` 0.14, `servo-walker` 0.156 before and 0.154 after. The servo fix costs nothing I can measure.
+
+## Hashes
+
+- **No existing hash changed for a robot that does not use a servo.** `golden`, `hashes` and `determinism` tests pass untouched, and `bench battle` (2c7fe5f6) and `bench big` (0b1ebe32) give the same hash before and after. The mole (digging) and `tumbler-gunner` do too.
+- **Changed, on purpose: `servo-walker` and `servo-flipper`**, the only two shipped robots with servos. Old replays of those two will not match.
+- `jogger` is deterministic: `pnpm sim determinism jogger --seconds 20 --keys "d:2-8,a:10-16"` agrees.
+- Full suite: 234 files, 2300 tests, all pass. Typecheck clean.
+- New test file: `packages/sim-core/test/joggerDoneWhen.test.ts` (stands without creeping, the whole minute both ways with flight, hops on one leg).
+
+## How to try it
+
+Start the dev server from this branch (`pnpm dev`), open a link, press `Space` to play.
+
+| demo | what to look for and when | keys |
+| --- | --- | --- |
+| `/?duel=jogger,car&xa=-100&xb=-300&ya=5.3` | **Jogger, empty ground.** Hold D: full speed in about 3 s, both feet off the ground between steps. Let go: it plants both feet within about 5 s. Hold A: the same gait the other way. Swap D for A on the run too. Then strip a leg off (STRIP in the toolbar) while it jogs: it hops on. | D, A jog; W faster, S slower |
+| `/?duel=jogger,car&xa=-100&xb=-70&ya=5.3` | **Jogger meets a car.** Hold D from 2 s: at about 12 s it runs into the parked car, kicks it away and jogs on. | D, A; W, S |
+| `/?duel=jogger-gunner,car&xa=-50&xb=50&ya=5.4` | **Jogger with a gun.** Touch nothing: it jogs at the car while the turret shoots, and the car's core is gone at about 28 s. | none, or D, A to steer |
+| `/?duel=jogger-gunner,enemy-gun-drone&xa=-50&xb=50&ya=5.4` | **A fight it can lose.** It shoots at a circling gun drone while jogging. It may fall over or lose its core. | none, or D, A to steer |
+
+To see the gyro's share: open the script's settings in the builder and set `gyro` to 0.5 or 0.
+
+## Next steps
+
+1. **Steps in the ground:** lift the feet higher for a second after a stub, and read the ground ahead (a laser or a gun's sight can).
+2. **Getting up** after a fall: heavy rotators are strong enough to try.
+3. **Room to go faster than it means to**, so a shove from behind does not end it: longer reach forward, or a jogging speed further under its limit.
+4. **The faster gait** (both knees forward, 4.4 to 5.4 m/s) with a dependable turn round.
+5. Armor over the gunner's core, and a search of its own for its numbers.
