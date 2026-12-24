@@ -34,8 +34,7 @@ function wrap(a) {
 function setup() {
   state.phase = 'attack';
   state.passes = 0;
-  state.count = 0;
-  state.aoa = 0;
+  state.home = self.pos.x;
 }
 
 // The plane as it is now: mass, balance, inertia and wing cells, measured along the nose from the core. Only looked at
@@ -203,7 +202,9 @@ function tick() {
       }
     }
   } else {
+    // Nothing to shoot: back and forth over the place it started.
     want = Math.atan2(clamp(cruise - low, -40, 40), right ? 80 : -80);
+    if ((self.pos.x - state.home) * vx > 0 && Math.abs(self.pos.x - state.home) > 500) over = true;
   }
   // Never out of the arena: turn back while the turn still fits.
   if (Math.abs(self.pos.x) > side - 80 - 1.6 * radius && self.pos.x * vx > 0) {
