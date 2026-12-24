@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "name": "jogger-gunner",
+  "kind": "yours",
+  "limbsPass": true,
+  "grid": [
+    ". . . g . . .",
+    ". . . r . . .",
+    ". . B C B . .",
+    "B F R Y F F B",
+    ". . h . h . .",
+    ". . F . F . .",
+    ". . k . k . .",
+    ". . F . F . ."
+  ],
+  "legend": {
+    "g": { "part": "gun", "tags": ["top.gun"], "auto": false },
+    "r": { "part": "heavyrotator", "tags": ["top.rot"], "auto": false },
+    "R": { "part": "radar" },
+    "Y": { "part": "heavygyro", "tags": ["gyro"], "auto": false },
+    "h": { "part": "heavyrotator", "rot": 180, "tags": ["legs", "hip"], "auto": false },
+    "k": { "part": "heavyrotator", "rot": 180, "tags": ["legs", "knee"], "auto": false }
+  },
+  "scripts": [
+    { "id": "jog", "params": { "hunt": 1 }, "source": { "file": "jogger.jog.js" } },
+    { "id": "turrets", "params": { "swing": 120 }, "source": { "file": "gun-turret.turrets.js" } }
+  ]
+}
