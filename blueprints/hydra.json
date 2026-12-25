@@ -1,0 +1,245 @@
+{
+  "format": 1,
+  "name": "hydra",
+  "kind": "enemy",
+  "grid": [
+    ". . . F a a a a b c c c c F . . .",
+    "= t s F F F Z Z C Z Z F F F d e =",
+    ". . . F a a a a f c c c c F . . .",
+    ". . . . . . g h F i j . . . . . .",
+    ". . . . . . k l F m n . . . . . .",
+    ". . . . . . o p C q r . . . . . .",
+    ". . . . . . . . u . . . . . . . .",
+    ". . . . . . . . v . . . . . . . .",
+    ". . . . . . . . = . . . . . . . .",
+    ". . . . . . . . = . . . . . . . .",
+    ". . . . . . . . = . . . . . . . ."
+  ],
+  "legend": {
+    "a": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "lprop"
+      ],
+      "auto": false
+    },
+    "b": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "stab"
+      ]
+    },
+    "c": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "rprop"
+      ],
+      "auto": false
+    },
+    "d": {
+      "part": "rotator",
+      "rot": 270,
+      "tags": [
+        "laser-turret1",
+        "laser-turret1.rot"
+      ],
+      "auto": false
+    },
+    "e": {
+      "part": "laser",
+      "rot": 270,
+      "tags": [
+        "laser-turret1",
+        "laser-turret1.laser"
+      ]
+    },
+    "f": {
+      "part": "radar",
+      "rot": 0,
+      "tags": [
+        "radar"
+      ]
+    },
+    "g": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare1"
+      ]
+    },
+    "h": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip1"
+      ]
+    },
+    "i": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip1"
+      ]
+    },
+    "j": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare1"
+      ]
+    },
+    "k": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare2"
+      ]
+    },
+    "l": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip2"
+      ]
+    },
+    "m": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip2"
+      ]
+    },
+    "n": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare2"
+      ]
+    },
+    "o": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare3"
+      ]
+    },
+    "p": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip3"
+      ]
+    },
+    "q": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip3"
+      ]
+    },
+    "r": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare3"
+      ]
+    },
+    "s": {
+      "part": "rotator",
+      "rot": 90,
+      "tags": [
+        "laser-turret2",
+        "laser-turret2.rot"
+      ],
+      "auto": false
+    },
+    "t": {
+      "part": "laser",
+      "rot": 90,
+      "tags": [
+        "laser-turret2",
+        "laser-turret2.laser"
+      ]
+    },
+    "u": {
+      "part": "heavyrotator",
+      "rot": 180,
+      "tags": [
+        "lance-turret1",
+        "lance-turret1.rot"
+      ],
+      "auto": false
+    },
+    "v": {
+      "part": "lance",
+      "rot": 180,
+      "tags": [
+        "lance-turret1",
+        "lance-turret1.cannon"
+      ]
+    }
+  },
+  "primaryCore": "core@8,9",
+  "scripts": [
+    {
+      "id": "pilot",
+      "source": {
+        "file": "hydra.pilot.js"
+      },
+      "params": {
+        "standoff": 255,
+        "above": 15,
+        "settle": 0,
+        "jitter": 0,
+        "bob": 4,
+        "bobPeriod": 3,
+        "maxSpeed": 60,
+        "lean": 35
+      }
+    },
+    {
+      "id": "turrets",
+      "source": {
+        "file": "hydra.turrets.js"
+      }
+    },
+    {
+      "id": "lance",
+      "source": {
+        "file": "hydra.lance.js"
+      },
+      "params": {
+        "reach": 400,
+        "track": 500,
+        "speed": 600,
+        "full": 2,
+        "cost": 3000,
+        "swing": 115
+      }
+    },
+    {
+      "id": "flares",
+      "source": {
+        "file": "hydra.flares.js"
+      },
+      "params": {
+        "auto": 1
+      }
+    }
+  ]
+}

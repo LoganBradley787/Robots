@@ -1,0 +1,314 @@
+{
+  "format": 1,
+  "name": "ambusher",
+  "kind": "enemy",
+  "grid": [
+    "A gun-turret3g gun-turret3r F c c c . . . e e e F gun-turret4r gun-turret4g A",
+    "gun-turret3d . . F c c c . . . e e e F . . gun-turret4d",
+    "F F F F c c c . . . e e e F F F F",
+    ". . . F c c c Z d Z e e e F . . .",
+    ". s r F F Z Z Z C Z Z Z F F t u .",
+    ". . . F c c c c n e e e e F . . .",
+    ". . . . . . a b F f g . . . . . .",
+    ". . . . . . h i F j k . . . . . .",
+    ". . . . . . l m F o p . . . . . .",
+    ". . . . . . . . F . . . . . . . .",
+    ". . . . . . . . F . . . . . . . .",
+    ". . . . . . . . hr . . . . . . . .",
+    ". . . . . . . = cn . . . . . . . .",
+    ". . . . . . . = = . . . . . . . .",
+    ". . . . . . . = = . . . . . . . .",
+    ". . . . . . . = = . . . . . . . ."
+  ],
+  "legend": {
+    "c": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "lprop"
+      ],
+      "auto": false
+    },
+    "d": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "stab"
+      ]
+    },
+    "e": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "rprop"
+      ],
+      "auto": false
+    },
+    "n": {
+      "part": "radar",
+      "rot": 0,
+      "tags": [
+        "radar"
+      ]
+    },
+    "a": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare1"
+      ]
+    },
+    "b": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip1"
+      ]
+    },
+    "h": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare2"
+      ]
+    },
+    "i": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip2"
+      ]
+    },
+    "l": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare3"
+      ]
+    },
+    "m": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip3"
+      ]
+    },
+    "f": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip1"
+      ]
+    },
+    "g": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare1"
+      ]
+    },
+    "j": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip2"
+      ]
+    },
+    "k": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare2"
+      ]
+    },
+    "o": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip3"
+      ]
+    },
+    "p": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare3"
+      ]
+    },
+    "r": {
+      "part": "rotator",
+      "rot": 90,
+      "tags": [
+        "gun-turret1",
+        "gun-turret1.rot"
+      ],
+      "auto": false
+    },
+    "s": {
+      "part": "gun",
+      "rot": 90,
+      "tags": [
+        "gun-turret1",
+        "gun-turret1.gun"
+      ]
+    },
+    "t": {
+      "part": "rotator",
+      "rot": 270,
+      "tags": [
+        "gun-turret2",
+        "gun-turret2.rot"
+      ],
+      "auto": false
+    },
+    "u": {
+      "part": "gun",
+      "rot": 270,
+      "tags": [
+        "gun-turret2",
+        "gun-turret2.gun"
+      ]
+    },
+    "gun-turret3r": {
+      "part": "rotator",
+      "rot": 90,
+      "tags": [
+        "gun-turret3",
+        "gun-turret3.rot",
+        "hidden"
+      ],
+      "auto": false
+    },
+    "gun-turret3g": {
+      "part": "gun",
+      "rot": 90,
+      "tags": [
+        "gun-turret3",
+        "gun-turret3.gun",
+        "hidden"
+      ]
+    },
+    "gun-turret3d": {
+      "part": "piston",
+      "rot": 0,
+      "tags": [
+        "gun-turret3.door"
+      ],
+      "auto": false
+    },
+    "gun-turret4r": {
+      "part": "rotator",
+      "rot": 270,
+      "tags": [
+        "gun-turret4",
+        "gun-turret4.rot",
+        "hidden"
+      ],
+      "auto": false
+    },
+    "gun-turret4g": {
+      "part": "gun",
+      "rot": 270,
+      "tags": [
+        "gun-turret4",
+        "gun-turret4.gun",
+        "hidden"
+      ]
+    },
+    "gun-turret4d": {
+      "part": "piston",
+      "rot": 0,
+      "tags": [
+        "gun-turret4.door"
+      ],
+      "auto": false
+    },
+    "A": {
+      "part": "frame",
+      "rot": 0,
+      "tags": [
+        "plate"
+      ]
+    },
+    "Z": {
+      "part": "densebattery",
+      "rot": 0
+    },
+    "hr": {
+      "part": "heavyrotator",
+      "rot": 180,
+      "tags": [
+        "cannon-turret1",
+        "cannon-turret1.rot"
+      ],
+      "auto": false
+    },
+    "cn": {
+      "part": "cannon",
+      "rot": 180,
+      "tags": [
+        "cannon-turret1",
+        "cannon-turret1.cannon"
+      ]
+    }
+  },
+  "scripts": [
+    {
+      "id": "pilot",
+      "source": {
+        "file": "ambusher.pilot.js"
+      },
+      "params": {
+        "standoff": 300,
+        "above": 15,
+        "settle": 0,
+        "jitter": 0,
+        "speed": 30,
+        "dodge": 0,
+        "climb": 6,
+        "groundHeight": 25
+      }
+    },
+    {
+      "id": "turrets",
+      "source": {
+        "file": "ambusher.turrets.js"
+      }
+    },
+    {
+      "id": "cannon",
+      "source": {
+        "file": "ambusher.cannon.js"
+      },
+      "params": {
+        "off": -0.5,
+        "swing": 115,
+        "wide": 1.2,
+        "reach": 500,
+        "track": 900,
+        "early": 300
+      }
+    },
+    {
+      "id": "flares",
+      "source": {
+        "file": "ambusher.flares.js"
+      },
+      "params": {
+        "auto": 1
+      }
+    }
+  ]
+}

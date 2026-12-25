@@ -1,0 +1,263 @@
+{
+  "format": 1,
+  "name": "shieldwall",
+  "kind": "enemy",
+  "grid": [
+    "g1 t1 F  c  c  c  c  d  e  e  e  e  F  t4 g4",
+    ".  .  F  F  A  Z  Z  C  Z  Z  A  F  F  .  . ",
+    "g3 t3 F  c  c  c  c  n  e  e  e  e  F  t2 g2",
+    ".  .  .  .  .  a  b  F  f  g  .  .  .  .  .",
+    ".  .  .  .  .  h  i  F  j  k  .  .  .  .  .",
+    ".  .  .  .  .  l  m  F  o  p  .  .  .  .  .",
+    ".  .  .  .  .  .  .  F  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  F  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  hr .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  ln .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  =  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  =  .  .  .  .  .  .  .",
+    ".  .  .  .  .  .  .  =  .  .  .  .  .  .  ."
+  ],
+  "legend": {
+    "hr": { "part": "heavyrotator", "rot": 180, "tags": ["lance-turret1", "lance-turret1.rot"], "auto": false },
+    "ln": { "part": "lance", "rot": 180, "tags": ["lance-turret1", "lance-turret1.cannon"] },
+    "c": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "lprop"
+      ],
+      "auto": false
+    },
+    "d": {
+      "part": "gyro",
+      "rot": 0,
+      "tags": [
+        "stab"
+      ]
+    },
+    "e": {
+      "part": "propeller",
+      "rot": 0,
+      "tags": [
+        "rprop"
+      ],
+      "auto": false
+    },
+    "n": {
+      "part": "radar",
+      "rot": 0,
+      "tags": [
+        "radar"
+      ]
+    },
+    "a": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare1"
+      ]
+    },
+    "b": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip1"
+      ]
+    },
+    "h": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare2"
+      ]
+    },
+    "i": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip2"
+      ]
+    },
+    "l": {
+      "part": "flare",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.flare3"
+      ]
+    },
+    "m": {
+      "part": "decoupler",
+      "rot": 90,
+      "tags": [
+        "flare-rack1",
+        "flare-rack1.fgrip3"
+      ]
+    },
+    "f": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip1"
+      ]
+    },
+    "g": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare1"
+      ]
+    },
+    "j": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip2"
+      ]
+    },
+    "k": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare2"
+      ]
+    },
+    "o": {
+      "part": "decoupler",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.fgrip3"
+      ]
+    },
+    "p": {
+      "part": "flare",
+      "rot": 270,
+      "tags": [
+        "flare-rack2",
+        "flare-rack2.flare3"
+      ]
+    },
+    "t1": {
+      "part": "rotator",
+      "rot": 90,
+      "tags": [
+        "gun-turret1",
+        "gun-turret1.rot"
+      ],
+      "auto": false
+    },
+    "g1": {
+      "part": "gun",
+      "rot": 90,
+      "tags": [
+        "gun-turret1",
+        "gun-turret1.gun"
+      ]
+    },
+    "t3": {
+      "part": "rotator",
+      "rot": 90,
+      "tags": [
+        "gun-turret3",
+        "gun-turret3.rot"
+      ],
+      "auto": false
+    },
+    "g3": {
+      "part": "gun",
+      "rot": 90,
+      "tags": [
+        "gun-turret3",
+        "gun-turret3.gun"
+      ]
+    },
+    "t4": {
+      "part": "rotator",
+      "rot": 270,
+      "tags": [
+        "gun-turret4",
+        "gun-turret4.rot"
+      ],
+      "auto": false
+    },
+    "g4": {
+      "part": "gun",
+      "rot": 270,
+      "tags": [
+        "gun-turret4",
+        "gun-turret4.gun"
+      ]
+    },
+    "t2": {
+      "part": "rotator",
+      "rot": 270,
+      "tags": [
+        "gun-turret2",
+        "gun-turret2.rot"
+      ],
+      "auto": false
+    },
+    "g2": {
+      "part": "gun",
+      "rot": 270,
+      "tags": [
+        "gun-turret2",
+        "gun-turret2.gun"
+      ]
+    }
+  },
+  "scripts": [
+    {
+      "id": "pilot",
+      "source": {
+        "file": "shieldwall.pilot.js"
+      },
+      "params": {
+        "standoff": 40,
+        "above": 15,
+        "settle": 0,
+        "jitter": 0,
+        "speed": 30,
+        "roam": 1,
+        "groundDodge": 0,
+        "highCeiling": 150,
+        "weave": 6,
+        "weavePeriod": 3,
+        "climb": 14
+      }
+    },
+    {
+      "id": "turrets",
+      "source": {
+        "file": "shieldwall.turrets.js"
+      }
+    },
+    {
+      "id": "lance",
+      "source": { "file": "shieldwall.lance.js" },
+      "params": { "reach": 400, "track": 500, "speed": 600, "full": 2, "cost": 3000, "swing": 115 }
+    },
+    {
+      "id": "flares",
+      "source": {
+        "file": "shieldwall.flares.js"
+      },
+      "params": {
+        "auto": 1,
+        "screen": 300,
+        "ahead": 2.5,
+        "miss": 25,
+        "gap": 1
+      }
+    }
+  ]
+}
