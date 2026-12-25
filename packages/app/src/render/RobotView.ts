@@ -1,5 +1,5 @@
 import { AnimatedSprite, Container, Graphics, Sprite, type Texture } from 'pixi.js';
-import { faceDir, footprintBox, footprintOf, opposite, recipePlacement, rootPartId, rotateCell, rotateFace, rotationRadians, type BodyGroup, type BodyId, type PartInstance, type PartRegistry, type PhysicsWorld, type Robot } from '@robots/sim-core';
+import { faceDir, footprintBox, footprintOf, opposite, recipePlacement, rootPartId, rotateCell, rotateFace, rotationRadians, type Blueprint, type BodyGroup, type BodyId, type PartInstance, type PartRegistry, type PhysicsWorld, type PlacedPart, type Robot } from '@robots/sim-core';
 import { interpolateState } from './interpolate';
 import { bodyOrder, mountLayout, partLayout, type SpriteLayout } from './robotLayout';
 import { burnStep } from './burnRing';
@@ -82,6 +82,18 @@ interface PartView {
   turn?: { sprite: Sprite; base: number; deg: number };
 }
 
+/** What a bay shows while it builds: `box` sits at the bay's place on its body, the faint parts and the bar in it. */
+interface BayPreview {
+  partId: string;
+  /** What it was drawn from. */
+  placed: PlacedPart;
+  recipe: Blueprint;
+  box: Container;
+  ghosts: Container[];
+  bar: Graphics;
+  shown: number;
+}
+
 /** A robot body about to be drawn: its parts, each with the drawing it had if any, and the body view it takes over. */
 interface GroupPlan {
   group: BodyGroup;
@@ -111,7 +123,9 @@ export class RobotView {
    * What each fabricator bay is building (M12): its recipe's parts, bottom row first, shown faint one by one as the
    * build goes, and a progress bar across the bay's floor. Hidden while it holds a finished (real) copy.
    */
-  private builds: { partId: string; ghosts: Container[]; bar: Graphics; shown: number }[] = [];
+  private builds: BayPreview[] = [];
+  /** The same by bay, kept through rebuilds: a robot under fire is rebuilt most ticks, and its bays look the same after. */
+  private previews = new Map<string, BayPreview>();
   /** What holds the ghosts and bars of each body with bays, over its sprites: a group of its own, as they change all the time. */
   private works: Container[] = [];
   /** Batch: the rod of each piston, drawn on the head's body from its rest cell to where the head is now. */
@@ -196,13 +210,17 @@ export class RobotView {
     // What is left is lost: on a body still drawn, part by part; the rest with their bodies.
     for (const pool of pools.values()) for (const pv of pool.values()) if (claimed.has(pv.body)) disposePart(pv);
     for (const b of freed) if (!claimed.has(b)) b.view.destroy({ children: true });
-    for (const v of gone) v.root.destroy({ children: true });
+    for (const v of gone) {
+      for (const p of v.previews.values()) p.box.destroy({ children: true });
+      v.root.destroy({ children: true });
+    }
   }
 
   /** Gives up this view's drawing for a redraw: its parts' drawings (returned) and its bodies (into `freed`). */
   private release(freed: BodyView[]): Map<string, PartView> {
     for (const m of this.mounts) m.destroy();
     for (const r of this.rods) r.rod.destroy();
+    for (const p of this.previews.values()) p.box.removeFromParent();
     for (const w of this.works) w.destroy({ children: true });
     this.mounts = [];
     this.rods = [];
@@ -258,6 +276,12 @@ export class RobotView {
     for (const { group, body } of order) {
       this.addRod(group, body.view);
       if (this.drawing.registry) this.addBuilds(group, body.view, this.drawing.frame, this.drawing.registry);
+    }
+    // Bays lost, or on a piece that broke off.
+    for (const [id, p] of this.previews) {
+      if (p.box.parent) continue;
+      p.box.destroy({ children: true });
+      this.previews.delete(id);
     }
     this.bodies = order.map((o) => o.body);
     const views = this.bodies.map((b) => b.view);
@@ -386,68 +410,33 @@ export class RobotView {
     this.rods.push({ partId: part.id, jointId: joint.jointId, rod, dx: -way.x, dy: -way.y });
   }
 
-  /** The ghost of each bay's recipe on this body (M12), laid out where the finished copy will sit. */
+  /** The preview of each bay on this body, over its sprites: the one it had, or a new one. */
   private addBuilds(group: number, view: Container, frame: (name: string) => Texture, registry: PartRegistry): void {
     let works: Container | undefined;
     for (const placed of this.robot.blueprint.parts) {
+      if (placed.makes === undefined) continue;
       const bay = this.robot.parts.get(placed.id);
-      const recipe = placed.makes === undefined ? undefined : this.robot.blueprint.recipes?.find((r) => r.name === placed.makes);
-      if (!bay || bay.group !== group || !bay.def.fabricate || !recipe) continue;
-      const where = recipePlacement(placed, recipe.blueprint, registry);
-      const rootId = rootPartId(recipe.blueprint, registry);
-      const root = recipe.blueprint.parts.find((p) => p.id === rootId);
-      if (!where.ok || !root) continue;
+      if (!bay || bay.group !== group || !bay.def.fabricate) continue;
+      const recipe = this.robot.blueprint.recipes?.find((r) => r.name === placed.makes)?.blueprint;
+      if (!recipe) continue;
+      let preview = this.previews.get(placed.id);
+      if (preview?.placed !== placed || preview.recipe !== recipe) {
+        preview?.box.destroy({ children: true });
+        this.previews.delete(placed.id);
+        preview = bayPreview(bay, placed, recipe, frame, registry);
+        if (!preview) continue;
+        this.previews.set(placed.id, preview);
+      }
       if (works === undefined) {
         works = new Container();
         works.enableRenderGroup();
         view.addChild(works);
         this.works.push(works);
       }
-      const over = works;
-      // Cells to this body's frame: the bay's cell sits at its localX, localY.
-      const ox = bay.x - bay.localX;
-      const oy = bay.y - bay.localY;
-      const ghosts = recipe.blueprint.parts
-        .filter((p) => registry.has(p.part))
-        .map((p) => {
-          const off = rotateCell({ x: p.x - root.x, y: p.y - root.y }, where.rot);
-          const rot = ((p.rot + where.rot) % 360) as 0 | 90 | 180 | 270;
-          const def = registry.get(p.part);
-          // One ghost per part, drawn as the part is (a sized bay in a recipe too).
-          const c = new Container();
-          for (const t of partSprites(def, rot, footprintOf(def, p.size))) {
-            const s = new Sprite(frame(t.frame));
-            s.anchor.set(0.5);
-            s.width = PIXELS_PER_METER * t.w;
-            s.height = PIXELS_PER_METER * t.h;
-            if (t.flip) s.scale.x *= -1;
-            const pos = toScreen({ x: where.at.x + off.x - ox + t.x, y: where.at.y + off.y - oy + t.y });
-            s.position.set(pos.x, pos.y);
-            s.rotation = toScreenAngle(rotationRadians(rot));
-            c.addChild(s);
-          }
-          c.alpha = 0.4;
-          c.visible = false;
-          over.addChild(c);
-          // The recipe sits in the bay as it is (turned only with the bay), so its own rows are the bay's, bottom first.
-          return { s: c, order: p.y };
-        })
-        .sort((a, b) => a.order - b.order)
-        .map((g) => g.s);
-      // Drawn once at its full width and stretched to the progress.
-      const bar = new Graphics();
-      // Across the floor under the whole hollow, however wide the bay is.
-      const width = footprintBox(bay.def, bay.footprint).w - 2;
-      const floor = rotateCell({ x: (width - 1) / 2, y: -0.38 }, bay.rot);
-      const p = toScreen({ x: bay.localX + floor.x, y: bay.localY + floor.y });
-      bar.rotation = toScreenAngle(rotationRadians(bay.rot));
-      const barW = PIXELS_PER_METER * (width + 1.6);
-      // From its left end, so stretching grows it to the right.
-      bar.position.set(p.x - (Math.cos(bar.rotation) * barW) / 2, p.y - (Math.sin(bar.rotation) * barW) / 2);
-      bar.rect(0, -3, barW, 6).fill({ color: 0x38d6ff, alpha: 0.9 });
-      bar.visible = false;
-      over.addChild(bar);
-      this.builds.push({ partId: bay.id, ghosts, bar, shown: 0 });
+      const at = toScreen({ x: bay.localX, y: bay.localY });
+      preview.box.position.set(at.x, at.y);
+      works.addChild(preview.box);
+      this.builds.push(preview);
     }
   }
 
@@ -562,6 +551,55 @@ export class RobotView {
 }
 
 /** A body's view: its container, with the container of its flames and glows first, so they draw behind its sprites. */
+/** The faint copy of a bay's recipe, laid out where the finished one will sit, and its bar. Undefined when it does not fit. */
+function bayPreview(bay: PartInstance, placed: PlacedPart, recipe: Blueprint, frame: (name: string) => Texture, registry: PartRegistry): BayPreview | undefined {
+  const where = recipePlacement(placed, recipe, registry);
+  const rootId = rootPartId(recipe, registry);
+  const root = recipe.parts.find((p) => p.id === rootId);
+  if (!where.ok || !root) return undefined;
+  const box = new Container();
+  const ghosts = recipe.parts
+    .filter((p) => registry.has(p.part))
+    .map((p) => {
+      const off = rotateCell({ x: p.x - root.x, y: p.y - root.y }, where.rot);
+      const rot = ((p.rot + where.rot) % 360) as 0 | 90 | 180 | 270;
+      const def = registry.get(p.part);
+      // One ghost per part, drawn as the part is (a sized bay in a recipe too).
+      const c = new Container();
+      for (const t of partSprites(def, rot, footprintOf(def, p.size))) {
+        const s = new Sprite(frame(t.frame));
+        s.anchor.set(0.5);
+        s.width = PIXELS_PER_METER * t.w;
+        s.height = PIXELS_PER_METER * t.h;
+        if (t.flip) s.scale.x *= -1;
+        const pos = toScreen({ x: where.at.x + off.x - bay.x + t.x, y: where.at.y + off.y - bay.y + t.y });
+        s.position.set(pos.x, pos.y);
+        s.rotation = toScreenAngle(rotationRadians(rot));
+        c.addChild(s);
+      }
+      c.alpha = 0.4;
+      c.visible = false;
+      box.addChild(c);
+      // The recipe sits in the bay as it is (turned only with the bay), so its own rows are the bay's, bottom first.
+      return { s: c, order: p.y };
+    })
+    .sort((a, b) => a.order - b.order)
+    .map((g) => g.s);
+  // Drawn once at its full width and stretched to the progress.
+  const bar = new Graphics();
+  // Across the floor under the whole hollow, however wide the bay is.
+  const width = footprintBox(bay.def, bay.footprint).w - 2;
+  const p = toScreen(rotateCell({ x: (width - 1) / 2, y: -0.38 }, bay.rot));
+  bar.rotation = toScreenAngle(rotationRadians(bay.rot));
+  const barW = PIXELS_PER_METER * (width + 1.6);
+  // From its left end, so stretching grows it to the right.
+  bar.position.set(p.x - (Math.cos(bar.rotation) * barW) / 2, p.y - (Math.sin(bar.rotation) * barW) / 2);
+  bar.rect(0, -3, barW, 6).fill({ color: 0x38d6ff, alpha: 0.9 });
+  bar.visible = false;
+  box.addChild(bar);
+  return { partId: bay.id, placed, recipe, box, ghosts, bar, shown: 0 };
+}
+
 function newBody(): BodyView {
   const view = new Container();
   const flames = new Container();

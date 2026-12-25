@@ -4,8 +4,8 @@ import libmUrl from '../../../cli/libm/libm.wasm?url';
 
 /**
  * Fast scripts: robot scripts on the browser's own engine instead of QuickJS (sim-core `script/v8.ts`, the same host
- * the CLI runs on Node). Each script gets a realm of its own: a hidden frame made for it, stripped to the language's
- * own globals, and taken out of the page before any of the script's code runs.
+ * the CLI runs on Node). Each script gets a realm of its own: a hidden frame, stripped to the language's own globals
+ * and taken out of the page before any code but the page's own runs in it. A few are made ahead (`realmPool`).
  *
  * Why that is safe for scripts from someone else (blueprints get shared):
  * - Taken out of the page, the frame has no parent or top (both read null), its storage reads null, its cookie is
@@ -59,7 +59,10 @@ function strip(o: object, keep: (k: string | symbol) => boolean): void {
   }
 }
 
-/** A realm for one script (see the top of this file). */
+/**
+ * A realm for one script (see the top of this file): cut off from the page as soon as it is made, before even the
+ * host's own setup runs in it. `close` then cuts off code made while running, which the prelude still needs.
+ */
 export function frameRealm(): V8Realm {
   const frame = document.createElement('iframe');
   frame.style.display = 'none';
@@ -69,23 +72,53 @@ export function frameRealm(): V8Realm {
   const w = frame.contentWindow as unknown as Record<string, unknown>;
   // Indirect eval of the frame's: global code of that realm, and it still runs once the frame is gone.
   const run = w.eval as (code: string) => unknown;
-  // What the realm's global object holds at first, taken before any script runs (the prelude's globals stay).
-  const first = new Set<string | symbol>(Reflect.ownKeys(w));
+  const objectProto = (w.Object as ObjectConstructor).prototype;
+  const doc = w.document as object;
+  const place = Object.getPrototypeOf(w.location) as object;
+  strip(w, (k) => typeof k === 'string' && KEEP.has(k));
+  for (let p = Object.getPrototypeOf(w) as object | null; p && p !== objectProto; p = Object.getPrototypeOf(p) as object | null) strip(p, () => false);
+  for (let p: object | null = doc; p && p !== objectProto; p = Object.getPrototypeOf(p) as object | null) strip(p, () => false);
+  strip(place, () => false);
+  frame.remove();
   return {
     global: w,
     run: (code: string) => run(code),
-    close() {
-      (run(SEAL) as () => void)();
-      const objectProto = (w.Object as ObjectConstructor).prototype;
-      const doc = w.document as object;
-      const place = Object.getPrototypeOf(w.location) as object;
-      strip(w, (k) => !first.has(k) || (typeof k === 'string' && KEEP.has(k)));
-      for (let p = Object.getPrototypeOf(w) as object | null; p && p !== objectProto; p = Object.getPrototypeOf(p) as object | null) strip(p, () => false);
-      for (let p: object | null = doc; p && p !== objectProto; p = Object.getPrototypeOf(p) as object | null) strip(p, () => false);
-      strip(place, () => false);
-      frame.remove();
-    },
+    close: () => (run(SEAL) as () => void)(),
   };
+}
+
+/** Realms kept ready: a titan can launch a few dozen small robots at once, each with a script of its own. */
+const READY = 32;
+
+/**
+ * Realms made ahead, one per idle moment of the page: making one takes a millisecond or two (a whole frame of the
+ * page's), and a launch of many small robots needs them all in one tick. An empty pool makes one on the spot.
+ */
+export function realmPool(make: () => V8Realm = frameRealm, idle: (f: () => void) => void = whenIdle): () => V8Realm {
+  const ready: V8Realm[] = [];
+  let waiting = false;
+  const fill = (): void => {
+    waiting = false;
+    if (ready.length < READY) ready.push(make());
+    refill();
+  };
+  const refill = (): void => {
+    if (waiting || ready.length >= READY) return;
+    waiting = true;
+    idle(fill);
+  };
+  refill();
+  return () => {
+    const realm = ready.pop() ?? make();
+    refill();
+    return realm;
+  };
+}
+
+/** `f` when the page has nothing to do, or within a fifth of a second (a page that is never idle still gets its realms). */
+function whenIdle(f: () => void): void {
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(() => f(), { timeout: 200 });
+  else setTimeout(f, 50);
 }
 
 /** What a closed realm's global still has besides the language: they cannot be deleted. */
@@ -137,5 +170,5 @@ export async function createBrowserV8Host(): Promise<V8Host | undefined> {
   const [quick, syntax, bytes] = await Promise.all([createQuickJsHost(quickjsBrowser), createQuickJsSyntaxCheck(quickjsBrowser), fetch(libmUrl).then((r) => r.arrayBuffer())]);
   const { instance } = await WebAssembly.instantiate(bytes, {});
   const libm = libmFrom(instance.exports as Record<string, unknown>);
-  return createV8HostWith({ realm: frameRealm, libm, quick, syntax, guard: true });
+  return createV8HostWith({ realm: realmPool(), libm, quick, syntax, guard: true });
 }

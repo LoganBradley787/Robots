@@ -236,6 +236,47 @@ describe('RobotView.syncAll', () => {
     s.w.dispose();
   });
 
+  it('a bay half way through a build keeps its preview when its robot loses parts, and loses it with the bay', async () => {
+    const bayBot = {
+      format: 1,
+      name: 'bay bot',
+      parts: [
+        { part: 'core', x: 0, y: 0 },
+        { part: 'densebattery', x: -1, y: 0 },
+        { part: 'densebattery', x: 1, y: 0 },
+        { part: 'frame', x: 2, y: 0 },
+        { part: 'fabbay', x: 0, y: 1, tags: ['bay'], makes: 'item' },
+      ],
+      recipes: { item: { format: 1, name: 'post', grid: ['F', 'F', 'C'] } },
+    };
+    const s = await scene(bayBot, { x: 0, y: 0.5 });
+    const bay = (): PartInstance => [...(s.w.robotById(1) as Robot).parts.values()].find((p) => p.def.fabricate !== undefined) as PartInstance;
+    const faint = (): Sprite[] => [...sprites(s.layer)].filter((x) => x.parent?.alpha === 0.4);
+    for (let i = 0; i < 900 && (bay().progress ?? 0) < 0.4; i++) s.w.step();
+    s.sync();
+    const ghosts = faint();
+    expect(ghosts).toHaveLength(3);
+    expect(ghosts.filter((x) => x.parent?.visible)).toHaveLength(2);
+    expectFresh(s);
+    // The frame first; then the core, which the body's origin was, so the bay sits elsewhere on its body.
+    for (const id of ['frame@2,0', 'core@0,0']) {
+      const was = bay().localX;
+      s.lose(1, id);
+      s.w.step();
+      s.sync();
+      if (id === 'core@0,0') expect(bay().localX).not.toBe(was);
+      expect(faint()).toEqual(ghosts);
+      expectFresh(s);
+    }
+    const id = bay().id;
+    for (const r of s.w.robots) if (r.parts.has(id)) s.lose(r.id, id);
+    s.w.step();
+    s.sync();
+    expect(faint()).toHaveLength(0);
+    expect(ghosts.every((x) => x.destroyed)).toBe(true);
+    s.w.dispose();
+  });
+
   it('a burnt fuse gets one brown sprite that steps with its burn, keeps its tint, and goes where the part goes', async () => {
     const s = await scene({ format: 1, name: 'bar', grid: ['C Z F Z Z'] });
     s.sync();

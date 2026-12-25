@@ -205,4 +205,6 @@ export type CompileResult = { ok: true; instance: ScriptInstance } | { ok: false
 /** A script backend. The world only ever sees this interface. */
 export interface ScriptHost {
   compile(source: string, opts: CompileOptions): CompileResult;
+  /** Does what a first `compile` of this source would do once and keep, ahead of time. Changes nothing but when. */
+  prepare?(source: string, name: string): void;
 }

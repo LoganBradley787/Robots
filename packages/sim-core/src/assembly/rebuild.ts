@@ -1,7 +1,7 @@
 import type { Blueprint } from '../blueprint/types';
 import type { BodyId, PhysicsWorld } from '../physics/PhysicsWorld';
 import type { BodyGroup, PartInstance, Robot } from '../world/Robot';
-import { assembleParts, type AssemblyLinks } from './assemble';
+import { assembleParts, assemblyOfChunk, type AssemblyLinks } from './assemble';
 import { faceDir, opposite, rotateCell, rotateFace } from '../parts/faces';
 import type { Face } from '../parts/types';
 import { buildBodies, type BuildGroup, type GroupPose } from './build';
@@ -116,7 +116,7 @@ export function rebuildRobot(host: RebuildHost, robot: Robot): Robot[] {
   const active = robot.primaryCoreId !== undefined && all.has(robot.primaryCoreId) ? robot.primaryCoreId : undefined;
   const before = host.full === true ? undefined : kept.get(robot);
   const whole = before === undefined ? undefined : stillWhole(robot, before, active);
-  const pieces = whole !== undefined ? [whole] : assemblePieces(robot, active);
+  const pieces = whole !== undefined ? [whole] : assemblePieces(robot, active, host.full === true);
   if (host.tally) host.tally[whole !== undefined ? 'whole' : 'assembled']++;
 
   /** Where a part is now, from the body it was on. */
@@ -193,9 +193,9 @@ export function rebuildRobot(host: RebuildHost, robot: Robot): Robot[] {
  * The pieces of a robot worked out from scratch: its live parts assembled, the piece it keeps first. The parts are
  * taken as the robot holds them, which is blueprint order (`Robot.parts`).
  */
-function assemblePieces(robot: Robot, active: string | undefined): Piece[] {
+function assemblePieces(robot: Robot, active: string | undefined, full: boolean): Piece[] {
   const live = [...robot.parts.values()];
-  const assembled = (pieceParts: PartInstance[], isKept: boolean): { piece: Piece; chunkOf: Int32Array; chunks: number } => {
+  const rootOf = (pieceParts: PartInstance[], isKept: boolean): { rootId: string; cores: number } => {
     let cores = 0;
     let firstCore: string | undefined;
     for (const p of pieceParts) {
@@ -203,28 +203,39 @@ function assemblePieces(robot: Robot, active: string | undefined): Piece[] {
       cores++;
       firstCore ??= p.id;
     }
-    const rootId = isKept && active !== undefined ? active : (firstCore ?? (pieceParts[0]?.id as string));
-    const a = assembleParts(pieceParts, rootId);
-    const piece: Piece = { ids: pieceParts.map((p) => p.id), groups: a.groups, rootId, cores };
-    if (a.links !== undefined && a.chunks.length === 1) piece.keep = keepFor(robot.blueprint, pieceParts, a.links, a.groups.length);
-    return { piece, chunkOf: a.chunkOf, chunks: a.chunks.length };
+    return { rootId: isKept && active !== undefined ? active : (firstCore ?? (pieceParts[0]?.id as string)), cores };
+  };
+  const pieceOf = (pieceParts: PartInstance[], root: { rootId: string; cores: number }, groups: BuildGroup[], links: AssemblyLinks | undefined): Piece => {
+    const piece: Piece = { ids: pieceParts.map((p) => p.id), groups, ...root };
+    if (links !== undefined) piece.keep = keepFor(robot.blueprint, pieceParts, links, groups.length);
+    return piece;
   };
 
   // The usual rebuild leaves one piece: assembled as that piece (rooted at its own root), it needs no second pass.
-  const first = assembled(live, true);
-  if (first.chunks === 1) return [first.piece];
+  const liveRoot = rootOf(live, true);
+  const first = assembleParts(live, liveRoot.rootId);
+  if (first.chunks.length === 1) return [pieceOf(live, liveRoot, first.groups, first.links)];
 
-  const members: PartInstance[][] = [];
-  for (let c = 0; c < first.chunks; c++) members.push([]);
+  const members: number[][] = first.chunks.map(() => []);
   let keep = -1;
   live.forEach((p, i) => {
     const c = first.chunkOf[i] as number;
-    (members[c] as PartInstance[]).push(p);
+    (members[c] as number[]).push(i);
     if (p.id === active) keep = c;
   });
   if (keep < 0) keep = members.reduce((best, list, i) => (list.length > (members[best]?.length ?? 0) ? i : best), 0);
   const order = [keep, ...members.map((_, i) => i).filter((i) => i !== keep)];
-  return order.map((i) => assembled(members[i] as PartInstance[], i === keep).piece);
+  const scratch = new Int32Array(live.length);
+  return order.map((c) => {
+    const at = members[c] as number[];
+    const pieceParts = at.map((i) => live[i] as PartInstance);
+    const root = rootOf(pieceParts, c === keep);
+    // Each piece out of the first pass, which has all its links; assembled on its own only when that cannot be told.
+    const cut = full ? undefined : assemblyOfChunk(live, first, at, root.rootId, scratch);
+    if (cut) return pieceOf(pieceParts, root, cut.groups, cut.links);
+    const a = assembleParts(pieceParts, root.rootId);
+    return pieceOf(pieceParts, root, a.groups, a.links);
+  });
 }
 
 /** What a robot keeps of a piece just assembled (`Kept`, less its bodies). */

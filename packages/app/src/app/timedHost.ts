@@ -37,6 +37,7 @@ export function timedHost(host: ScriptHost, now: () => number = () => performanc
   return {
     clock,
     host: {
+      prepare: (source, name) => host.prepare?.(source, name),
       compile(source, opts) {
         const r = host.compile(source, opts);
         if (!r.ok) return r;

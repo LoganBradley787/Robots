@@ -353,3 +353,50 @@ export function assembleParts(parts: readonly AssemblyPart[], rootId: string | u
   out.links = { welds, jointed, groupOf };
   return out;
 }
+
+/**
+ * One chunk of an assembly as assembling its parts alone would find it (`members` by index into `parts`, in order),
+ * without looking at a cell: no face reaches from one chunk to another, so its links are the whole's. Undefined when
+ * the whole has a locked joint (which joint of a loop locks is worked out in full). `at` is scratch, one slot a part,
+ * the same for every chunk of a split: a chunk reads only the slots it wrote.
+ */
+export function assemblyOfChunk(parts: readonly AssemblyPart[], whole: Assembly, members: readonly number[], rootId: string | undefined, at: Int32Array): { groups: GroupPlan[]; links: AssemblyLinks } | undefined {
+  const from = whole.links;
+  if (from === undefined) return undefined;
+  const n = members.length;
+  const idOf = (i: number): string => (parts[i] as AssemblyPart).id;
+  for (let k = 0; k < n; k++) at[members[k] as number] = k;
+  const welds: number[][] = [];
+  const jointed = new Uint8Array(n);
+  const groupOf = new Int32Array(n);
+  /** Each group's new number by its old one: groups go by their first parts, so they keep their order. */
+  const newIndex = new Map<number, number>();
+  const lists: string[][] = [];
+  let root = -1;
+  for (let k = 0; k < n; k++) {
+    const i = members[k] as number;
+    welds.push((from.welds[i] as number[]).map((j) => at[j] as number));
+    jointed[k] = from.jointed[i] as number;
+    const old = from.groupOf[i] as number;
+    let g = newIndex.get(old);
+    if (g === undefined) {
+      g = lists.length;
+      newIndex.set(old, g);
+      lists.push([]);
+    }
+    groupOf[k] = g;
+    const id = idOf(i);
+    (lists[g] as string[]).push(id);
+    if (root < 0 && id === rootId) root = k;
+  }
+  const groups: GroupPlan[] = [];
+  for (const [old, index] of newIndex) {
+    const partIds = lists[index] as string[];
+    const joint = (whole.groups[old] as GroupPlan).joint;
+    const originId = joint?.partId ?? (root >= 0 && groupOf[root] === index ? (rootId as string) : (partIds[0] as string));
+    const g: GroupPlan = { index, partIds, originId };
+    if (joint) g.joint = { partId: joint.partId, parentGroup: newIndex.get(joint.parentGroup) as number };
+    groups.push(g);
+  }
+  return { groups, links: { welds, jointed, groupOf } };
+}

@@ -497,26 +497,34 @@ export function createV8HostWith(env: V8Env): V8Host {
     unsure ??= why;
     return { kind: 'throw', message: `V8 cannot match QuickJS here: ${why}` };
   };
+  /** Where a script runs, and its code with the guard in: worked out once per source (it parses the script twice). */
+  const judge = (source: string, scriptName: string): { why: string | undefined; code: string; name: string } => {
+    let verdict = verdicts.get(source);
+    if (!verdict) {
+      const bad = syntax(source, scriptName);
+      let why = bad !== undefined ? 'QuickJS cannot compile it' : quickJsOnly(source);
+      let code = source;
+      let name = '';
+      if (why === undefined && env.guard) {
+        const g = guardScript(source);
+        if (typeof g === 'string') why = g;
+        else ({ code, name } = g);
+      }
+      verdict = { why, code, name };
+      verdicts.set(source, verdict);
+    }
+    return verdict;
+  };
   const host: V8Host = {
     get unsure() {
       return unsure;
     },
     counts,
+    prepare(source: string, name: string): void {
+      judge(source, name);
+    },
     compile(source: string, opts: CompileOptions): CompileResult {
-      let verdict = verdicts.get(source);
-      if (!verdict) {
-        const bad = syntax(source, opts.name);
-        let why = bad !== undefined ? 'QuickJS cannot compile it' : quickJsOnly(source);
-        let code = source;
-        let name = '';
-        if (why === undefined && env.guard) {
-          const g = guardScript(source);
-          if (typeof g === 'string') why = g;
-          else ({ code, name } = g);
-        }
-        verdict = { why, code, name };
-        verdicts.set(source, verdict);
-      }
+      const verdict = judge(source, opts.name);
       const why = verdict.why;
       if (why !== undefined) {
         counts.quickjs[why] = (counts.quickjs[why] ?? 0) + 1;

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { expandBlueprint } from '../src/blueprint/expand';
 import type { Blueprint } from '../src/blueprint/types';
-import { assemble } from '../src/assembly/assemble';
+import { assemble, assembleParts, assemblyOfChunk, type AssemblyPart } from '../src/assembly/assemble';
+import { footprintOf } from '../src/parts/footprint';
 import { defaultRegistry } from '../src/parts/registry';
+import type { Face } from '../src/parts/types';
 import { Prng } from '../src/rng/Prng';
 import { assembleReference } from './reference/assembleReference';
 
@@ -129,6 +131,29 @@ describe('assemble on live parts (M6)', () => {
 
 describe('assemble agrees with the reference (rewritten for speed)', () => {
   const FACES = ['N', 'E', 'S', 'W'] as const;
+  /** Each chunk taken out of the whole's assembly (as a split does) is that chunk assembled on its own. */
+  let cutOut = 0;
+  function pieces(bp: Blueprint, cut: ReadonlyMap<string, readonly Face[]>, holding: ReadonlySet<string>, label: string): void {
+    const parts: AssemblyPart[] = bp.parts.map((p) => {
+      const def = reg.get(p.part);
+      return { id: p.id, def, x: p.x, y: p.y, rot: p.rot, footprint: footprintOf(def, p.size), cut: cut.get(p.id) ?? [], holding: holding.has(p.id) };
+    });
+    const whole = assembleParts(parts, parts[0]?.id);
+    const at = new Int32Array(parts.length);
+    // The first of a titan shot to thousands of crumbs, and its biggest piece.
+    const big = whole.chunks.reduce((best, ch, c) => (ch.partIds.length > (whole.chunks[best]?.partIds.length ?? 0) ? c : best), 0);
+    [...new Set([big, ...whole.chunks.keys()])].slice(0, 40).forEach((c) => {
+      const members = parts.map((_p, i) => i).filter((i) => whole.chunkOf[i] === c);
+      const own = members.map((i) => parts[i] as AssemblyPart);
+      const root = own[own.length >> 1]?.id;
+      const alone = assembleParts(own, root);
+      const out = assemblyOfChunk(parts, whole, members, root, at);
+      if (whole.links === undefined) return void expect(out, label).toBeUndefined();
+      expect({ groups: out?.groups, links: out?.links }, label).toEqual({ groups: alone.groups, links: alone.links });
+      if (whole.chunks.length > 1) cutOut++;
+    });
+  }
+
   /** The same plan from both, for the blueprint as it is and with random parts lost, faces cut, and bays holding. */
   function check(whole: Blueprint, rng: Prng, label: string): void {
     for (let round = 0; round < 6; round++) {
@@ -144,6 +169,7 @@ describe('assemble agrees with the reference (rewritten for speed)', () => {
       }
       const root = round % 2 === 0 ? undefined : parts[Math.floor(rng.next() * parts.length)]?.id;
       const fast = root === undefined ? assemble(live, reg, undefined, cut, holding) : assemble(live, reg, root, cut, holding);
+      pieces(live, cut, holding, `${label} pieces`);
       const plain = root === undefined ? assembleReference(live, reg, undefined, cut, holding) : assembleReference(live, reg, root, cut, holding);
       expect(fast.edges, label).toEqual(plain.edges);
       expect(fast.chunks, label).toEqual(plain.chunks);
@@ -191,6 +217,7 @@ describe('assemble agrees with the reference (rewritten for speed)', () => {
     }
     // The grids do reach the hard cases.
     expect(locked).toBeGreaterThan(20);
+    expect(cutOut).toBeGreaterThan(200);
   });
 
   it('on a big hollow ring on wheels (so sparse its cells are looked up in a map, not a table)', () => {

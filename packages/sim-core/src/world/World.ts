@@ -820,6 +820,7 @@ export class World {
       this.channels.set(robot.id, controller.values());
       this.startScripts(robot, robot.blueprint.scripts);
     }
+    this.prepareScripts(robot.blueprint);
     this.primeSights(robot);
     this.spawnLog.push({ tick: this.tickCount, name: robot.name, at: { x: at.x, y: at.y }, blueprint: raw, ...(team !== 0 ? { team } : {}) });
     return robot;
@@ -3951,6 +3952,14 @@ export class World {
   }
 
   /** Starts a robot's scripts. Each gets its own random stream from the world seed, the robot, and its place in the list. */
+  /** Has the script host read the scripts this robot may start later (what its bays build, its dormant cores), not at the launch. */
+  private prepareScripts(bp: Blueprint): void {
+    const host = this.scriptHost;
+    if (host?.prepare === undefined) return;
+    for (const s of [...bp.scripts, ...(bp.cores ?? []).flatMap((c) => c.scripts)]) if (typeof s.source === 'string') host.prepare(s.source, s.id);
+    for (const r of bp.recipes ?? []) this.prepareScripts(r.blueprint);
+  }
+
   private startScripts(robot: Robot, scripts: readonly ScriptSpec[]): void {
     // A remote core runs no script of its own (the validator says so as REMOTE_SCRIPTS): a teammate drives it.
     if (scripts.length === 0 || isRemote(robot)) return;
