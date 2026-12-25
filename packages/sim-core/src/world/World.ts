@@ -3467,11 +3467,12 @@ export class World {
     if (base === undefined) return this.blocked(robot, bay, 'it has no tag to name what it builds');
     const scope = `${base}${(bay.built ?? 0) + 1}`;
     const live: Blueprint = { ...robot.blueprint, parts: robot.blueprint.parts.filter((p) => robot.parts.has(p.id)) };
-    const result = placeBlueprint(live, recipe.blueprint, where.at, this.registry, { rot: where.rot, scope, reservedIds: new Set(robot.blueprint.parts.map((p) => p.id)) });
+    const ids = this.blueprintIds(robot.blueprint.parts);
+    const result = placeBlueprint(live, recipe.blueprint, where.at, this.registry, { rot: where.rot, scope, reservedIds: ids, reservesTarget: true });
     if (!result.ok) return this.blocked(robot, bay, result.error);
-    const liveIds = new Set(live.parts.map((p) => p.id));
+    // The copy's parts come after the target's (`placeBlueprint`).
     const added = result.blueprint.parts
-      .filter((p) => !liveIds.has(p.id))
+      .slice(live.parts.length)
       .map((p) => {
         const extra = (this.registry.get(p.part).defaultTags ?? []).filter((t) => !p.tags.includes(t));
         return extra.length > 0 ? { ...p, tags: [...p.tags, ...extra] } : p;
@@ -3479,7 +3480,10 @@ export class World {
     const oldCores = new Set((robot.blueprint.cores ?? []).map((k) => k.core));
     const cores = [...(robot.blueprint.cores ?? []), ...(result.blueprint.cores ?? []).filter((k) => !oldCores.has(k.core))];
     robot.firstCopy ??= robot.blueprint.parts.length;
+    this.idsOf.delete(robot.blueprint.parts);
     robot.blueprint = { ...robot.blueprint, parts: [...robot.blueprint.parts, ...added], ...(cores.length > 0 ? { cores } : {}) };
+    for (const p of added) ids.add(p.id);
+    this.idsOf.set(robot.blueprint.parts, ids);
     const origin = robot.parts.get(group.originId);
     // New parts go last in the blueprint and last in the robot: `Robot.parts` stays in blueprint order.
     for (const p of added) {
@@ -3502,6 +3506,15 @@ export class World {
     this.jamCache = undefined;
     this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'built', part: bay.id, recipe: recipe.name, scope });
   }
+
+  /** The ids of a blueprint's parts, kept by its list of them: a bay's build hands them on to the longer list it makes. */
+  private blueprintIds(parts: readonly PlacedPart[]): Set<string> {
+    let ids = this.idsOf.get(parts);
+    if (!ids) this.idsOf.set(parts, (ids = new Set(parts.map((p) => p.id))));
+    return ids;
+  }
+
+  private readonly idsOf = new WeakMap<readonly PlacedPart[], Set<string>>();
 
   /**
    * `recipePlacement` for a bay and a recipe, worked out once: it reads only them and the registry, and a bay waiting on

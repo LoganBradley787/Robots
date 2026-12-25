@@ -27,6 +27,9 @@ export class Renderer {
     this.app.stage.addChild(this.sky, this.world, this.builder);
     this.builder.visible = false;
     this.world.addChild(this.backdrop, this.bodies, this.debug);
+    // A render group keeps its own list of what to draw, and moves as one on the graphics card. Without them a flame
+    // that lights anywhere has Pixi list every sprite of the world again, every frame (two titans: about 6000).
+    for (const group of [this.world, this.backdrop, this.bodies, this.builder]) group.enableRenderGroup();
   }
 
   showScene(scene: 'world' | 'builder'): void {

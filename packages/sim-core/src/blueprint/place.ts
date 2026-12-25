@@ -15,6 +15,8 @@ export interface PlaceOptions {
   scope?: string;
   /** M12: ids the copy's parts must not take, besides the target's (parts of the robot that are gone). */
   reservedIds?: ReadonlySet<string>;
+  /** `reservedIds` holds the ids of every part of the target too: they need not be gathered again (a titan's bays build often). */
+  reservesTarget?: boolean;
 }
 
 export type PlaceResult = { ok: true; blueprint: Blueprint; scope?: string; warnings: string[] } | { ok: false; error: string };
@@ -47,7 +49,8 @@ export function placeBlueprint(target: Blueprint, source: Blueprint, at: { x: nu
   const unmirrored = opts.mirror ? mirrorProblem(source, registry) : undefined;
   if (unmirrored) return { ok: false, error: unmirrored };
   // Where each source part goes.
-  const taken = new Set([...target.parts.map((p) => p.id), ...(opts.reservedIds ?? [])]);
+  const taken = new Set(opts.reservesTarget === true ? [] : target.parts.map((p) => p.id));
+  const reserved = opts.reservedIds;
   const newId = new Map<string, string>();
   // Flipped across the column the root's own cells are symmetric about, so it keeps them, as `orientBlueprint` does
   // (review E5): across its origin's column a cannon or a bay root lands a cell to the side.
@@ -69,7 +72,7 @@ export function placeBlueprint(target: Blueprint, source: Blueprint, at: { x: nu
     const y = at.y + d.y;
     const part = p.part;
     let id = partId(part, x, y);
-    for (let n = 2; taken.has(id); n++) id = `${partId(part, x, y)}#${n}`;
+    for (let n = 2; taken.has(id) || reserved?.has(id) === true; n++) id = `${partId(part, x, y)}#${n}`;
     taken.add(id);
     newId.set(p.id, id);
     const out: PlacedPart = { id, part, x, y, rot: ((r + rot) % 360) as Rotation, tags: p.tags.filter((t) => t !== p.id) };
@@ -81,16 +84,27 @@ export function placeBlueprint(target: Blueprint, source: Blueprint, at: { x: nu
     return out;
   });
 
-  const occupied = new Map<string, string>();
-  for (const p of target.parts) {
-    const cells = registry.has(p.part) ? partCells(p, registry).map((c) => c.cell) : [{ x: p.x, y: p.y }];
-    for (const c of cells) occupied.set(`${c.x},${c.y}`, p.id);
+  // The target's part on each of the copy's cells: only those cells are kept, as a titan has thousands of others.
+  const cells = moved.flatMap((p) => partCells(p, registry).map((c) => c.cell));
+  const hits = new Map<number, Map<number, string | undefined>>();
+  for (const c of cells) {
+    let column = hits.get(c.x);
+    if (!column) hits.set(c.x, (column = new Map()));
+    column.set(c.y, undefined);
   }
-  for (const p of moved) {
-    for (const { cell } of partCells(p, registry)) {
-      const hit = occupied.get(`${cell.x},${cell.y}`);
-      if (hit !== undefined) return { ok: false, error: `${source.name} would overlap ${hit} at (${cell.x}, ${cell.y})` };
-    }
+  const occupy = (x: number, y: number, id: string): void => {
+    const column = hits.get(x);
+    if (column?.has(y) === true) column.set(y, id);
+  };
+  for (const p of target.parts) {
+    const def = registry.has(p.part) ? registry.get(p.part) : undefined;
+    const only = def !== undefined && p.size === undefined && def.footprint.length === 1 ? def.footprint[0] : undefined;
+    if (def === undefined || (only !== undefined && only.x === 0 && only.y === 0)) occupy(p.x, p.y, p.id);
+    else for (const { cell } of partCells(p, registry)) occupy(cell.x, cell.y, p.id);
+  }
+  for (const c of cells) {
+    const hit = hits.get(c.x)?.get(c.y);
+    if (hit !== undefined) return { ok: false, error: `${source.name} would overlap ${hit} at (${c.x}, ${c.y})` };
   }
 
   const rename = (b: Binding): Binding => (b.target !== undefined && newId.has(b.target) ? { ...b, target: newId.get(b.target) as string } : { ...b });

@@ -333,6 +333,10 @@ export class WorldScreen {
       this.gridTerrain.root,
       this.scale,
     );
+    // Each layer lists what it draws on its own (`Renderer.init`): most of them change every frame.
+    for (const layer of [this.effects, this.drills, this.stressView, this.shells, this.smoke, this.ropes, this.docks, this.canopies, this.beams, this.bolts, this.repairs, this.gridTerrain]) layer.root.enableRenderGroup();
+    this.trails.back.enableRenderGroup();
+    this.trails.front.enableRenderGroup();
     this.gridTerrain.bind(world.terra);
   }
 
@@ -1392,7 +1396,8 @@ export class WorldScreen {
       sm.restMs += (Math.max(0, took - this.stepScriptMs) - sm.restMs) * 0.1;
       this.afterStep?.();
       if (this.world.tick % 60 === 0) {
-        this.lastHash = this.world.hash();
+        // Only the debug text shows it, and hashing two titans takes several milliseconds.
+        if (this.debugVisible) this.lastHash = this.world.hash();
         this.costs.keep(this.world.robots.filter((r) => this.world.scripts(r.id).some((sc) => sc.enabled)).map((r) => r.id));
       }
       // Smooth: the next tick is expected to take the rest of a tick and at most its script budget (or, at the floor,

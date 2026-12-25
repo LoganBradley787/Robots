@@ -89,6 +89,12 @@ interface GroupPlan {
   body?: BodyView;
 }
 
+/**
+ * Parts from which a body is a render group of its own (its flames another): Pixi lists it again only when it changes,
+ * and moves it without touching its sprites. Each costs a draw call, so small robots share the layer's.
+ */
+const OWN_GROUP = 60;
+
 /** One Container per rigid body, one Sprite per part at its body-local offset. Only containers move per frame. */
 export class RobotView {
   readonly root = new Container();
@@ -105,9 +111,11 @@ export class RobotView {
    * What each fabricator bay is building (M12): its recipe's parts, bottom row first, shown faint one by one as the
    * build goes, and a progress bar across the bay's floor. Hidden while it holds a finished (real) copy.
    */
-  private builds: { partId: string; ghosts: Container[]; bar: Graphics; barW: number }[] = [];
+  private builds: { partId: string; ghosts: Container[]; bar: Graphics; shown: number }[] = [];
+  /** What holds the ghosts and bars of each body with bays, over its sprites: a group of its own, as they change all the time. */
+  private works: Container[] = [];
   /** Batch: the rod of each piston, drawn on the head's body from its rest cell to where the head is now. */
-  private rods: { partId: string; jointId: number; rod: Graphics; dx: number; dy: number }[] = [];
+  private rods: { partId: string; jointId: number; rod: Graphics; dx: number; dy: number; len?: number }[] = [];
   private frames = 0;
 
   /** A view of the robot drawn from scratch; `syncAll` keeps views up to date as robots are rebuilt. */
@@ -195,13 +203,11 @@ export class RobotView {
   private release(freed: BodyView[]): Map<string, PartView> {
     for (const m of this.mounts) m.destroy();
     for (const r of this.rods) r.rod.destroy();
-    for (const b of this.builds) {
-      for (const g of b.ghosts) g.destroy({ children: true });
-      b.bar.destroy();
-    }
+    for (const w of this.works) w.destroy({ children: true });
     this.mounts = [];
     this.rods = [];
     this.builds = [];
+    this.works = [];
     freed.push(...this.bodies);
     this.bodies = [];
     const parts = this.parts;
@@ -234,6 +240,10 @@ export class RobotView {
     groups.forEach((g, i) => {
       const body = bodies[i] as BodyView;
       for (const { part, view } of g.parts) parts.set(part.id, view ? movePart(view, part, body) : this.drawPart(part, body));
+      if (g.parts.length >= OWN_GROUP) {
+        body.view.enableRenderGroup();
+        body.flames.enableRenderGroup();
+      }
     });
     this.parts = parts;
     for (const g of robot.groups) {
@@ -378,6 +388,7 @@ export class RobotView {
 
   /** The ghost of each bay's recipe on this body (M12), laid out where the finished copy will sit. */
   private addBuilds(group: number, view: Container, frame: (name: string) => Texture, registry: PartRegistry): void {
+    let works: Container | undefined;
     for (const placed of this.robot.blueprint.parts) {
       const bay = this.robot.parts.get(placed.id);
       const recipe = placed.makes === undefined ? undefined : this.robot.blueprint.recipes?.find((r) => r.name === placed.makes);
@@ -386,6 +397,13 @@ export class RobotView {
       const rootId = rootPartId(recipe.blueprint, registry);
       const root = recipe.blueprint.parts.find((p) => p.id === rootId);
       if (!where.ok || !root) continue;
+      if (works === undefined) {
+        works = new Container();
+        works.enableRenderGroup();
+        view.addChild(works);
+        this.works.push(works);
+      }
+      const over = works;
       // Cells to this body's frame: the bay's cell sits at its localX, localY.
       const ox = bay.x - bay.localX;
       const oy = bay.y - bay.localY;
@@ -410,21 +428,26 @@ export class RobotView {
           }
           c.alpha = 0.4;
           c.visible = false;
-          view.addChild(c);
+          over.addChild(c);
           // The recipe sits in the bay as it is (turned only with the bay), so its own rows are the bay's, bottom first.
           return { s: c, order: p.y };
         })
         .sort((a, b) => a.order - b.order)
         .map((g) => g.s);
+      // Drawn once at its full width and stretched to the progress.
       const bar = new Graphics();
       // Across the floor under the whole hollow, however wide the bay is.
       const width = footprintBox(bay.def, bay.footprint).w - 2;
       const floor = rotateCell({ x: (width - 1) / 2, y: -0.38 }, bay.rot);
       const p = toScreen({ x: bay.localX + floor.x, y: bay.localY + floor.y });
-      bar.position.set(p.x, p.y);
       bar.rotation = toScreenAngle(rotationRadians(bay.rot));
-      view.addChild(bar);
-      this.builds.push({ partId: bay.id, ghosts, bar, barW: PIXELS_PER_METER * (width + 1.6) });
+      const barW = PIXELS_PER_METER * (width + 1.6);
+      // From its left end, so stretching grows it to the right.
+      bar.position.set(p.x - (Math.cos(bar.rotation) * barW) / 2, p.y - (Math.sin(bar.rotation) * barW) / 2);
+      bar.rect(0, -3, barW, 6).fill({ color: 0x38d6ff, alpha: 0.9 });
+      bar.visible = false;
+      over.addChild(bar);
+      this.builds.push({ partId: bay.id, ghosts, bar, shown: 0 });
     }
   }
 
@@ -457,12 +480,17 @@ export class RobotView {
       const building = bay !== undefined && bay.holding !== true && (bay.progress ?? 0) > 0;
       const progress = building ? (bay?.progress ?? 0) : 0;
       const shown = building ? Math.min(b.ghosts.length, Math.floor(progress * b.ghosts.length) + 1) : 0;
+      // Nothing building, and nothing of the last build still showing.
+      if (shown === 0 && b.shown === 0) continue;
+      b.shown = shown;
       b.ghosts.forEach((g, i) => (g.visible = i < shown));
-      b.bar.clear();
-      if (building) b.bar.rect(-b.barW / 2, -3, b.barW * progress, 6).fill({ color: 0x38d6ff, alpha: 0.9 });
+      b.bar.visible = building;
+      b.bar.scale.x = progress;
     }
     for (const r of this.rods) {
       const len = physics.sliderPosition(r.jointId);
+      if (r.len !== undefined && Math.abs(len - r.len) < 0.002) continue;
+      r.len = len;
       r.rod.clear();
       if (len < 0.02) continue;
       const w = 0.22 * PIXELS_PER_METER;
@@ -520,6 +548,8 @@ export class RobotView {
       }
       if (e.flame) {
         e.flame.visible = t > 0;
+        // Out of sight: nothing about it matters until it lights.
+        if (t === 0) continue;
         e.flame.alpha = 0.45 + 0.55 * t;
         e.flame.height = PIXELS_PER_METER * (0.45 + 0.75 * t);
         if (e.swivel) {
