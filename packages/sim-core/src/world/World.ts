@@ -3467,7 +3467,7 @@ export class World {
     const base = scopeBase(placed, bay.def);
     if (base === undefined) return this.blocked(robot, bay, 'it has no tag to name what it builds');
     const scope = `${base}${(bay.built ?? 0) + 1}`;
-    const live: Blueprint = { ...robot.blueprint, parts: robot.blueprint.parts.filter((p) => robot.parts.has(p.id)) };
+    const live: Blueprint = { ...robot.blueprint, parts: this.partsAround(robot, placed) };
     const ids = this.blueprintIds(robot.blueprint.parts);
     const result = placeBlueprint(live, recipe.blueprint, where.at, this.registry, { rot: where.rot, scope, reservedIds: ids, reservesTarget: true });
     if (!result.ok) return this.blocked(robot, bay, result.error);
@@ -3507,6 +3507,37 @@ export class World {
     this.jamCache = undefined;
     this.events.push({ tick: this.tickCount, robot: robot.id, kind: 'built', part: bay.id, recipe: recipe.name, scope });
   }
+
+  /**
+   * The live parts a copy built in this bay could overlap, in blueprint order, with the core in charge: all `placeBlueprint`
+   * asks of its target (a titan's bays can finish dozens of copies in a tick, and it has thousands of parts elsewhere).
+   */
+  private partsAround(robot: Robot, bay: PlacedPart): PlacedPart[] {
+    const pilot = robot.primaryCoreId;
+    const all = robot.blueprint.parts;
+    if (pilot === undefined || !robot.parts.has(pilot)) return all.filter((p) => robot.parts.has(p.id));
+    // The copy fits in the hollow (`recipePlacement`). A part reaches into it from `reach` cells away at most, but for a
+    // sized one, which can be any size.
+    const reach = this.footprintReach();
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let y0 = Infinity;
+    let y1 = -Infinity;
+    for (const c of hollowAt(bay, this.registry.get(bay.part))) {
+      x0 = Math.min(x0, c.x - reach);
+      x1 = Math.max(x1, c.x + reach);
+      y0 = Math.min(y0, c.y - reach);
+      y1 = Math.max(y1, c.y + reach);
+    }
+    return all.filter((p) => ((p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) || p.size !== undefined || p.id === pilot) && robot.parts.has(p.id));
+  }
+
+  /** How far any part's cells (at its own size) go from its place, in cells along either axis. */
+  private footprintReach(): number {
+    return (this.reachCells ??= Math.max(0, ...this.registry.list().flatMap((d) => d.footprint.map((c) => Math.max(Math.abs(c.x), Math.abs(c.y))))));
+  }
+
+  private reachCells: number | undefined;
 
   /** The ids of a blueprint's parts, kept by its list of them: a bay's build hands them on to the longer list it makes. */
   private blueprintIds(parts: readonly PlacedPart[]): Set<string> {
@@ -3951,7 +3982,6 @@ export class World {
     return this.robotLogs.get(robotId) ?? [];
   }
 
-  /** Starts a robot's scripts. Each gets its own random stream from the world seed, the robot, and its place in the list. */
   /** Has the script host read the scripts this robot may start later (what its bays build, its dormant cores), not at the launch. */
   private prepareScripts(bp: Blueprint): void {
     const host = this.scriptHost;
@@ -3960,6 +3990,7 @@ export class World {
     for (const r of bp.recipes ?? []) this.prepareScripts(r.blueprint);
   }
 
+  /** Starts a robot's scripts. Each gets its own random stream from the world seed, the robot, and its place in the list. */
   private startScripts(robot: Robot, scripts: readonly ScriptSpec[]): void {
     // A remote core runs no script of its own (the validator says so as REMOTE_SCRIPTS): a teammate drives it.
     if (scripts.length === 0 || isRemote(robot)) return;
